@@ -4,6 +4,7 @@
 #include <limits>
 
 #include "rove/ai.h"
+#include "rove/damage.h"
 #include "rove/race.h"
 
 namespace rove {
@@ -63,8 +64,8 @@ bool updatePit(Race& race, Car& car, double dt) {
       car.accelLong = -6; car.steer = 0;
       if (p.trav >= p.dist) {
         p.phase = PitState::Phase::Service;
-        p.repair = car.damage > 0.05;
-        p.t = p.total = 2.2 + race.rand() * 0.6 + (p.repair ? 5.5 + car.damage * 3 : 0);
+        p.repair = needsRepair(car.dmg);
+        p.t = p.total = 2.2 + race.rand() * 0.6 + repairTime(car.dmg);
       }
       return true;
     }
@@ -75,7 +76,8 @@ bool updatePit(Race& race, Car& car, double dt) {
       if (p.t <= 0) {
         Compound old = car.tyres.compound;
         car.tyres = freshTyres(p.plan);
-        if (p.repair) car.damage = 0;
+        repairInPits(car.dmg);
+        car.damage = severity(car.dmg);
         p.phase = PitState::Phase::None; p.want = false; p.servedAt = car.progress; p.stops++;
         p.history.push_back(p.plan);
         if (car.ai) car.ai->passSide = 0;
@@ -96,8 +98,11 @@ double stintLaps(Compound c, double wearMult) {
 
 void aiStrategy(Race& race, Car& car) {
   PitState& p = car.pit;
-  if (car.isPlayer || car.finished || p.phase != PitState::Phase::None) return;
+  if (car.isPlayer || car.finished || car.retired || car.isSafetyCar || p.phase != PitState::Phase::None) return;
   const double u = car.q.u;
+  const Damage& dm = car.dmg;
+  const bool urgent = dm.punct[0] > 0 || dm.punct[1] > 0 || dm.punct[2] > 0 || dm.punct[3] > 0 || dm.wingL > 0.4 || dm.wingR > 0.4 || dm.rear > 0.4;
+  if (urgent && !p.want && race.laps - car.lapsDone >= 1 && (u < -350 || u > 0)) { p.want = true; return; }
   if (u < -950 || u > -430) { if (u > 0) p.decided = false; return; }
   if (p.decided) return;
   p.decided = true;
@@ -107,7 +112,7 @@ void aiStrategy(Race& race, Car& car) {
   const double wMin = std::min(car.tyres.wearF, car.tyres.wearR);
   const double left = wm > 0 ? (wMin - CLIFF) / (compoundInfo(car.tyres.compound).wear * wm * WEAR_PER_LAP_1X)
                              : std::numeric_limits<double>::infinity();
-  const bool damaged = car.damage > 0.35;
+  const bool damaged = car.damage > 0.35 && needsRepair(car.dmg);
   if (!damaged && (left >= lapsAfter + 0.15 || left >= 1.3)) return;
   Compound plan = Compound::Hard;
   for (Compound c : COMPOUND_ORDER) if (stintLaps(c, wm) >= lapsAfter + 0.2) { plan = c; break; }

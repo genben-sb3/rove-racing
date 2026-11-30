@@ -38,7 +38,7 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
     else desired = std::min(q.hw - 2, std::max(desired, q.hw - 3.5));
   }
   const double lineCurv = line.curv[iLook];
-  const bool canPass = lineCurv < 0.0065 || vf < 20;
+  const bool canPass = (lineCurv < 0.0065 || vf < 20) && !car.noPass;
 
   // ---- traffic
   const double range = 16 + vf * 0.55;
@@ -47,7 +47,7 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
   double target = desired;
   bool guardLeft = false, guardRight = false;
   for (Car* o : cars) {
-    if (o == &car || o->q.i < 0) continue;
+    if (o == &car || o->q.i < 0 || o->recovered) continue;
     double dso = o->q.s - q.s;
     if (dso > L / 2) dso -= L; else if (dso < -L / 2) dso += L;
     const double dLat = o->q.d - q.d;
@@ -125,6 +125,9 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
   if (dn > 1e-6) vt = std::min(vt, std::sqrt((0.84 * PHYS::gripBase * sg) / dn));
   if (car.surface == Surface::Grass || car.surface == Surface::Gravel) vt = std::min(vt, 38.0);
   if (mode == Mode::Cooldown) vt = std::min(vt, 42.0);
+  if (car.yellowHere) vt *= 0.9;
+  if (car.speedCap < 1e299) vt = std::min(vt, car.speedCap - 0.5);
+  if (car.isSafetyCar) vt = std::min(vt, 58.0);
   if (pitting) {
     const double toLimiter = PIT::limiterU0 - q.u;
     if (q.u < PIT::limiterU1) vt = std::min(vt, PHYS::pitLimit - 0.6 + std::sqrt(2 * 11 * std::max(0.0, toLimiter - 8)));

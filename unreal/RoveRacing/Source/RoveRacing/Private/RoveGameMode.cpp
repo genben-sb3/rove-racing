@@ -204,11 +204,40 @@ void ARoveGameMode::HandleEvents()
 		case rove::RaceEvent::Type::Respawn:
 			if (E.car == Player) ShowToast(TEXT("Back on track"), FLinearColor::White, 1.2f);
 			break;
+		case rove::RaceEvent::Type::Part:
+			if (E.car == Player && PlayerCar) PlayerCar->AddShake(0.8);
+			break;
+		case rove::RaceEvent::Type::Puncture:
+			if (E.car == Player) ShowToast(TEXT("PUNCTURE!  BOX THIS LAP"), FLinearColor(1.f, 0.25f, 0.2f), 3.f);
+			break;
+		case rove::RaceEvent::Type::Retire:
+			if (E.car == Player && (Phase == ERovePhase::Racing || Phase == ERovePhase::Countdown))
+			{
+				Phase = ERovePhase::Finishing;
+				FinishTimer = 0;
+				Banner = FString::Printf(TEXT("RETIRED  -  %s"), *FString(UTF8_TO_TCHAR(E.reason.c_str())).ToUpper());
+			}
+			else if (E.car != Player)
+				ShowToast(FString::Printf(TEXT("%s OUT  -  %s"), UTF8_TO_TCHAR(E.car->code.c_str()), UTF8_TO_TCHAR(E.reason.c_str())), FLinearColor(1.f, 0.4f, 0.3f), 2.5f);
+			break;
 		default:
 			break;
 		}
 	}
 	if (Phase == ERovePhase::Racing && Banner == TEXT("FINAL LAP") && Player->lapsDone < int(Race->laps) - 1) Banner.Reset();
+	// race control messages (flags, VSC, safety car) and the persistent neutralisation banner
+	for (const rove::RaceMessage& M : Race->rc.messages)
+	{
+		const FLinearColor C = M.kind == "green" ? FLinearColor(0.3f, 1.f, 0.5f) : FLinearColor(1.f, 0.8f, 0.1f);
+		ShowToast(UTF8_TO_TCHAR(M.text.c_str()), C, 2.5f);
+	}
+	Race->rc.messages.clear();
+	if (Phase == ERovePhase::Racing)
+	{
+		if (Race->rc.scCar) Banner = Race->rc.scIn ? TEXT("SAFETY CAR IN THIS LAP") : TEXT("SAFETY CAR  -  NO OVERTAKING");
+		else if (Race->rc.vsc) Banner = Race->rc.vscEnding ? TEXT("VSC ENDING") : TEXT("VIRTUAL SAFETY CAR  -  SLOW DOWN");
+		else if (Banner.StartsWith(TEXT("SAFETY")) || Banner.StartsWith(TEXT("VIRTUAL")) || Banner.StartsWith(TEXT("VSC"))) Banner.Reset();
+	}
 }
 
 void ARoveGameMode::ShowToast(const FString& Text, const FLinearColor& Color, float Seconds)

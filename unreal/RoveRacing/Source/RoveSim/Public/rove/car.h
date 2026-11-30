@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "rove/config.h"
+#include "rove/damage.h"
 #include "rove/track.h"
 #include "rove/tyres.h"
 
@@ -16,6 +17,7 @@ namespace rove {
 struct Controls {
   double steer = 0, throttle = 0, brake = 0;  // steer -1..1 (+ = right), pedals 0..1
   bool handbrake = false;
+  bool drs = false;  // player: open DRS when available
 };
 
 struct Assists {
@@ -80,9 +82,18 @@ class ROVESIM_API Car {
   Tyres tyres;
   double wearMult = 0;
   double fuel = 0;      // kg
-  double damage = 0;    // front wing 0..1
+  double damage = 0;    // overall severity 0..1 (HUD / AI)
+  Damage dmg;           // per component
   bool damageOn = true;
   int damageEvents = 0;
+  bool retired = false, recovered = false, isSafetyCar = false;
+  std::string retireReason;
+  double drs = 0;       // DRS flap 0 closed .. 1 open
+  bool drsOpen = false, drsAvail = false;
+  bool drsEligible[2] = {false, false};
+  double prevU = 0;
+  bool noPass = false, yellowHere = false;
+  double speedCap = 1e300;  // VSC / safety car limit (m/s), "infinite" by default
   double lockF = 0, lockR = 0, slipF = 0, slipR = 0, tcCut = 0, absOn = 0;
 
   // race state (managed by Race)
@@ -105,8 +116,8 @@ class ROVESIM_API Car {
 
 /** Advance one car by dt. */
 ROVESIM_API void stepCar(Car& car, double dt, const Track& track, const Controls& ctl);
-ROVESIM_API void collideWalls(Car& car, const Track& track, std::vector<RaceEvent>& events);
-ROVESIM_API void collideCars(Car& a, Car& b, std::vector<RaceEvent>& events);
+ROVESIM_API void collideWalls(Car& car, const Track& track, std::vector<RaceEvent>& events, Rng& rand);
+ROVESIM_API void collideCars(Car& a, Car& b, std::vector<RaceEvent>& events, Rng& rand);
 
 /** Lateral acceleration limit (m/s^2) of a fresh car at speed v. */
 ROVESIM_API double latLimit(double v);

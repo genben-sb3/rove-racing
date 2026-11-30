@@ -5,12 +5,14 @@
 #include <limits>
 
 #include "rove/pit.h"
+#include "rove/race_control.h"
 
 namespace rove {
 
 namespace {
 constexpr double STUCK_AI_RESPAWN = 3.5;
 const Controls IDLE{};
+const Controls RETIRED_CTL{0, 0, 0.7, false, false};
 
 const Difficulty& findDifficulty(const std::string& id) {
   for (const auto& d : DIFFICULTIES) if (id == d.id) return d;
@@ -77,6 +79,13 @@ Race::Race(const Track& tr, const RaceSettings& s)
   std::stable_sort(cars.begin(), cars.end(), [](Car* a, Car* b) { return a->slot < b->slot; });
   for (Car* c : cars) placeOnGrid(*c);
   updatePositions();
+  initRaceControl(*this);
+}
+
+std::vector<Car*> Race::traffic() const {
+  std::vector<Car*> t = cars;
+  if (rc.scCar) t.push_back(rc.scCar.get());
+  return t;
 }
 
 void Race::placeOnGrid(Car& car) {
@@ -107,26 +116,40 @@ void Race::step(double dt, const Controls& playerCtl) {
   const bool racing = state == State::Racing;
   if (racing) time += dt;
   simTime += dt;
+  const size_t evStart = events.size();
+  const std::vector<Car*> traf = traffic();
 
   for (Car* car : cars) {
+    if (car->recovered) continue;
     if (updatePit(*this, *car, dt)) { car->inPitCrew = true; continue; }
     car->inPitCrew = false;
     if (racing && !car->isPlayer) aiStrategy(*this, *car);
-    const Controls* ctl;
-    if (car->hold) ctl = car->isPlayer ? &playerCtl : &IDLE;
-    else if (car->finished) ctl = &car->ai->control(dt, cars, AIDriver::Mode::Cooldown);
-    else if (car->isPlayer) ctl = &playerCtl;
-    else ctl = &car->ai->control(dt, cars, AIDriver::Mode::Race);
-    stepCar(*car, dt, track, *ctl);
+    Controls ctl;
+    if (car->retired) ctl = RETIRED_CTL;
+    else if (car->hold) ctl = car->isPlayer ? playerCtl : IDLE;
+    else if (car->finished) ctl = car->ai->control(dt, traf, AIDriver::Mode::Cooldown);
+    else if (car->isPlayer) ctl = playerCtl;
+    else {
+      ctl = car->ai->control(dt, traf, AIDriver::Mode::Race);
+      if (aiControlHook) aiControlHook(*car, ctl);
+    }
+    stepCar(*car, dt, track, ctl);
   }
-  for (Car* c : cars) if (!c->inPitCrew) collideWalls(*c, track, events);
-  for (size_t i = 0; i < cars.size(); i++)
-    for (size_t j = i + 1; j < cars.size(); j++) collideCars(*cars[i], *cars[j], events);
-  for (Car* c : cars) if (!c->inPitCrew) collideWalls(*c, track, events);
+  Car* sc = rc.scCar.get();
+  if (sc) stepCar(*sc, dt, track, sc->ai->control(dt, traf, AIDriver::Mode::Race));
+  std::vector<Car*> solid;
+  for (Car* c : traf) if (!c->recovered) solid.push_back(c);
+  for (Car* c : solid) if (!c->inPitCrew) collideWalls(*c, track, events, rand);
+  for (size_t i = 0; i < solid.size(); i++)
+    for (size_t j = i + 1; j < solid.size(); j++) collideCars(*solid[i], *solid[j], events, rand);
+  for (Car* c : solid) if (!c->inPitCrew) collideWalls(*c, track, events, rand);
+  if (sc) { track.query(sc->x, sc->z, sc->hint, sc->q); sc->hint = sc->q.i; }
 
   for (Car* c : cars) updateProgress(*c, dt);
   if (racing) { updateSlipstream(dt); updateStuck(dt); }
   updatePositions();
+  handleIncidents(*this, events, evStart);
+  updateRaceControl(*this, dt, playerCtl.drs);
 }
 
 void Race::updateProgress(Car& car, double dt) {
@@ -187,6 +210,7 @@ void Race::updatePositions() {
   std::stable_sort(order.begin(), order.end(), [](Car* a, Car* b) {
     if (a->finished && b->finished) return a->finishTime < b->finishTime;
     if (a->finished != b->finished) return a->finished;
+    if (a->retired != b->retired) return b->retired;
     return b->progress < a->progress;
   });
   for (size_t i = 0; i < order.size(); i++) {
@@ -220,7 +244,7 @@ void Race::updateSlipstream(double dt) {
 
 void Race::updateStuck(double dt) {
   for (Car* car : cars) {
-    if (car->finished || car->inPitCrew || car->limiter) { car->stuckTimer = 0; continue; }
+    if (car->finished || car->retired || car->inPitCrew || car->limiter) { car->stuckTimer = 0; continue; }
     const bool offRoad = car->surface == Surface::Grass || car->surface == Surface::Gravel;
     if (car->speed < 2.2 || (offRoad && car->speed < 5)) car->stuckTimer += dt; else car->stuckTimer = 0;
     if (!car->isPlayer && car->stuckTimer > STUCK_AI_RESPAWN) respawn(*car);
@@ -261,7 +285,7 @@ void Race::respawn(Car& car) {
 void Race::finishAll(double maxSeconds) {
   const double dt = 1.0 / 60;
   double t = 0;
-  auto anyRunning = [&] { for (Car* c : cars) if (!c->finished) return true; return false; };
+  auto anyRunning = [&] { for (Car* c : cars) if (!c->finished && !c->retired) return true; return false; };
   while (t < maxSeconds && anyRunning()) { step(dt, IDLE); t += dt; }
   events.clear();
 }
@@ -271,7 +295,7 @@ std::vector<RaceResult> Race::results() const {
   for (size_t i = 0; i < order.size(); i++) {
     Car* c = order[i];
     RaceResult r{c, (int)i + 1, c->finished, c->finished ? c->finishTime : std::numeric_limits<double>::infinity(),
-                 0, c->bestLap, false, c->lapsDone, c->pit.stops, c->pit.history};
+                 0, c->bestLap, false, c->lapsDone, c->pit.stops, c->pit.history, c->retired, c->retireReason};
     out.push_back(r);
   }
   if (!out.empty()) {

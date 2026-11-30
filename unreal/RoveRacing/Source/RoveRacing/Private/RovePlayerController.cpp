@@ -33,6 +33,7 @@ void ARovePlayerController::PlayerTick(float DeltaTime)
 	C.throttle = FMath::Max(Down(EKeys::W) || Down(EKeys::Up) ? 1.0 : 0.0, (double)GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis));
 	C.brake = FMath::Max(Down(EKeys::S) || Down(EKeys::Down) ? 1.0 : 0.0, (double)GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis));
 	C.handbrake = Down(EKeys::SpaceBar) || Down(EKeys::Gamepad_FaceButton_Bottom);
+	C.drs = Down(EKeys::E) || Down(EKeys::Gamepad_RightShoulder);
 	GM->SetPlayerControls(C);
 
 	if (Pressed(EKeys::C) || Pressed(EKeys::Gamepad_FaceButton_Top)) GM->CycleCamera();

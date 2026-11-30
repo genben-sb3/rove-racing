@@ -1,6 +1,7 @@
 // Race logic: grid, laps, checkpoints, positions, slipstream, pit stops, results.
 // No rendering. Ported from web/src/game/race.js.
 #pragma once
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -8,6 +9,7 @@
 #include "rove/ai.h"
 #include "rove/car.h"
 #include "rove/events.h"
+#include "rove/race_control.h"
 #include "rove/track.h"
 
 namespace rove {
@@ -32,6 +34,8 @@ struct RaceResult {
   bool hasGap;
   int laps, stops;
   std::vector<Compound> tyres;
+  bool retired;
+  std::string reason;
 };
 
 class ROVESIM_API Race {
@@ -60,6 +64,12 @@ class ROVESIM_API Race {
   std::vector<Car*> cars;   // sorted by grid slot
   std::vector<Car*> order;  // current race order
   Car* player = nullptr;
+  RaceControl rc;
+  /** Test hook: lets tools override AI controls after the AI decided (nullptr in the game). */
+  std::function<void(Car&, Controls&)> aiControlHook;
+
+  /** Cars the AI must see as traffic (includes the safety car). */
+  std::vector<Car*> traffic() const;
 
   void start();
   std::vector<RaceEvent> drainEvents();

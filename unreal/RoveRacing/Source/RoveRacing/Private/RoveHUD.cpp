@@ -83,7 +83,7 @@ void ARoveHUD::DrawHUD()
 			Text(UTF8_TO_TCHAR(C->code.c_str()), 78 * S, Y, C->isPlayer ? Yellow : White, 0.6f);
 			DrawRect(CompoundColor(C->tyres.compound), 140 * S, Y + 6 * S, 12 * S, 12 * S);
 			const bool InPit = !C->finished && (C->limiter || C->inPitCrew);
-			const FString Gap = InPit ? TEXT("PIT") : i == 0 ? (C->finished ? TEXT("FIN") : TEXT("LEAD")) : FString::Printf(TEXT("+%.1f"), C->gapLeader);
+			const FString Gap = C->retired ? TEXT("OUT") : InPit ? TEXT("PIT") : i == 0 ? (C->finished ? TEXT("FIN") : TEXT("LEAD")) : FString::Printf(TEXT("+%.1f"), C->gapLeader);
 			Text(Gap, 272 * S, Y, InPit ? Yellow : Muted, 0.6f, false, true);
 		}
 
@@ -133,8 +133,9 @@ void ARoveHUD::DrawHUD()
 			Aid(TEXT("TC"), P.assist.tc, P.tcCut > 0.05, LX + 14 * S);
 			Aid(TEXT("ABS"), P.assist.abs, P.absOn > 0.05, LX + 72 * S);
 			Aid(TEXT("ESP"), P.assist.stab, false, LX + 130 * S);
+			if (R.rc.drsEnabled) Aid(TEXT("DRS"), P.drsAvail || P.drs > 0.5, P.drs > 0.5, LX + 188 * S);
 		}
-		if (P.damage >= 0.05) Text(FString::Printf(TEXT("WING %d%%"), FMath::RoundToInt(P.damage * 100)), LX + 200 * S, LY + 106 * S, Accent, 0.6f);
+		if (P.damage >= 0.05) Text(FString::Printf(TEXT("DMG %d%%"), FMath::RoundToInt(P.damage * 100)), LX + 250 * S, LY + 106 * S, Accent, 0.6f);
 		Text(FString::Printf(TEXT("FUEL %.1f kg"), P.fuel), LX + 200 * S, LY + 78 * S, Muted, 0.5f);
 
 		// ---- start lights
@@ -188,7 +189,7 @@ void ARoveHUD::DrawHUD()
 			Text(FString::Printf(TEXT("%d"), Rr.pos), PX + 40 * S, Y, White, 0.75f);
 			DrawRect(RoveCoords::Hex(rove::TEAMS[Rr.car->teamIndex].color), PX + 80 * S, Y + 4 * S, 6 * S, 22 * S);
 			Text(FString::Printf(TEXT("%s  %s"), UTF8_TO_TCHAR(Rr.car->code.c_str()), UTF8_TO_TCHAR(Rr.car->name.c_str())), PX + 96 * S, Y, White, 0.75f);
-			Text(Rr.finished ? FormatTime(Rr.time) : TEXT("DNF"), PX + 520 * S, Y, White, 0.75f, false, true);
+			Text(Rr.finished ? FormatTime(Rr.time) : Rr.retired ? FString::Printf(TEXT("DNF %s"), UTF8_TO_TCHAR(Rr.reason.c_str())) : FString(TEXT("DNF")), PX + 520 * S, Y, White, 0.75f, false, true);
 			Text(Rr.pos == 1 ? TEXT("-") : Rr.hasGap ? FString::Printf(TEXT("+%.3f"), Rr.gap) : TEXT("-"), PX + 650 * S, Y, Muted, 0.75f, false, true);
 			Text(FormatTime(Rr.bestLap), PX + 790 * S, Y, Muted, 0.75f, false, true);
 			for (int32 t = 0; t < (int32)Rr.tyres.size(); t++) DrawRect(CompoundColor(Rr.tyres[t]), PX + 810 * S + t * 18 * S, Y + 8 * S, 14 * S, 14 * S);
