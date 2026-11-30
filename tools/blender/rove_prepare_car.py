@@ -4,7 +4,9 @@ Rove Racing - prepare the "F1 2022 Monopost" Blender model for Unreal Engine.
 The source model (by Peter Kiss, CC BY-NC-SA, not redistributable) is NOT part of
 this repository. Download it yourself, then run (Blender 4.2+):
 
-    blender -b "F1-2022-Monopost-3D-Model/Blender.blend" --python tools/blender/rove_prepare_car.py -- --out "<output folder>" [--preview]
+    blender -b "F1-2022-Monopost-3D-Model/Blender.blend" --python tools/blender/rove_prepare_car.py -- --out "unreal/RoveRacing/ThirdParty/rove_car_export" [--preview]
+
+The Unreal setup script (unreal/RoveRacing/Scripts/setup_project.py) imports from exactly that folder.
 
 What it does
   * drops scene props, rig widgets, hidden helper objects and every branded asset

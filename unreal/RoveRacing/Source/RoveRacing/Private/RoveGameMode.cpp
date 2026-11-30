@@ -1,0 +1,243 @@
+#include "RoveGameMode.h"
+
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "RoveCarPawn.h"
+#include "RoveCoords.h"
+#include "RoveEnvironment.h"
+#include "RoveHUD.h"
+#include "RovePlayerController.h"
+#include "RoveTrackActor.h"
+#include "rove/pit.h"
+
+namespace
+{
+	constexpr double SimStep = 1.0 / 120.0;
+	std::string ToStd(const FString& S) { return std::string(TCHAR_TO_UTF8(*S)); }
+}
+
+ARoveGameMode::ARoveGameMode()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup = TG_PrePhysics;
+	DefaultPawnClass = nullptr;  // cars are spawned and possessed by the game mode
+	PlayerControllerClass = ARovePlayerController::StaticClass();
+	HUDClass = ARoveHUD::StaticClass();
+}
+
+void ARoveGameMode::BeginPlay()
+{
+	Super::BeginPlay();
+
+	Track = MakeUnique<rove::Track>();
+	rove::RaceSettings S;
+	S.laps = FMath::Clamp(Laps, 1, 50);
+	S.difficulty = ToStd(Difficulty);
+	S.teamId = ToStd(TeamId);
+	S.physics = ToStd(Physics);
+	S.wear = ToStd(Wear);
+	S.startTyre = ToStd(StartTyre);
+	S.tc = bTractionControl; S.abs = bABS; S.stab = bStability; S.damage = bDamage;
+	S.seed = (uint32)FMath::RandRange(1, 1 << 30);
+	Race = MakeUnique<rove::Race>(*Track, S);
+
+	UWorld* World = GetWorld();
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	TrackActor = World->SpawnActor<ARoveTrackActor>(FVector::ZeroVector, FRotator::ZeroRotator, P);
+	TrackActor->Build(*Track);
+	Environment = World->SpawnActor<ARoveEnvironment>(FVector::ZeroVector, FRotator::ZeroRotator, P);
+	Environment->Setup(TimeOfDay);
+
+	SpawnCars();
+	CdHold = FMath::FRandRange(0.8f, 1.8f);
+	Banner = TEXT("GET READY");
+}
+
+void ARoveGameMode::EndPlay(const EEndPlayReason::Type Reason)
+{
+	Race.Reset();
+	Track.Reset();
+	Super::EndPlay(Reason);
+}
+
+void ARoveGameMode::SpawnCars()
+{
+	UWorld* World = GetWorld();
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Prev.SetNum((int32)Race->cars.size());
+	for (int32 i = 0; i < (int32)Race->cars.size(); i++)
+	{
+		rove::Car* Car = Race->cars[i];
+		ARoveCarPawn* A = World->SpawnActor<ARoveCarPawn>(RoveCoords::ToUE(Car->x, Car->z), RoveCoords::ToRot(Car->heading), P);
+		A->InitCar(Car);
+		CarActors.Add(A);
+		Prev[i] = {Car->x, Car->z, Car->heading};
+		if (Car->isPlayer) PlayerCar = A;
+	}
+	if (APlayerController* PC = World->GetFirstPlayerController())
+	{
+		if (PlayerCar) PC->Possess(PlayerCar);
+	}
+}
+
+void ARoveGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!Race) return;
+	const float Dt = FMath::Min(DeltaSeconds, 0.1f);
+	ToastTime -= Dt;
+	if (ToastTime <= 0) Toast.Reset();
+
+	switch (Phase)
+	{
+	case ERovePhase::Countdown:
+	{
+		CdTime += Dt;
+		const float Start = 1.2f, Gap = 0.9f;
+		const int32 N = CdTime < Start ? 0 : FMath::Min(5, FMath::FloorToInt((CdTime - Start) / Gap) + 1);
+		CdLights = N;
+		if (N > 0) Banner.Reset();
+		if (N == 5 && CdTime > Start + 4 * Gap + CdHold)
+		{
+			CdLights = 0;
+			bLightsOut = true;
+			LightsOutTimer = 1.5f;
+			Race->start();
+			Phase = ERovePhase::Racing;
+			ShowToast(TEXT("GO!"), FLinearColor(0.2f, 1.f, 0.5f), 1.4f);
+		}
+		StepSimulation(Dt);
+		break;
+	}
+	case ERovePhase::Racing:
+	case ERovePhase::Finishing:
+		StepSimulation(Dt);
+		LightsOutTimer -= Dt;
+		if (LightsOutTimer <= 0) bLightsOut = false;
+		if (Phase == ERovePhase::Finishing)
+		{
+			FinishTimer += Dt;
+			if (FinishTimer > 3.6f)
+			{
+				Race->finishAll();
+				Phase = ERovePhase::Results;
+				Banner.Reset();
+			}
+		}
+		break;
+	case ERovePhase::Results:
+		StepSimulation(Dt);  // cars keep cruising behind the results screen
+		break;
+	}
+}
+
+void ARoveGameMode::StepSimulation(float DeltaSeconds)
+{
+	Accumulator += DeltaSeconds;
+	int32 Steps = 0;
+	const rove::Controls Idle{};
+	while (Accumulator >= SimStep && Steps < 24)
+	{
+		for (int32 i = 0; i < (int32)Race->cars.size(); i++) Prev[i] = {Race->cars[i]->x, Race->cars[i]->z, Race->cars[i]->heading};
+		const bool PlayerDriving = Phase == ERovePhase::Countdown || Phase == ERovePhase::Racing;
+		Race->step(SimStep, PlayerDriving ? PlayerControls : Idle);
+		Accumulator -= SimStep;
+		Steps++;
+	}
+	if (Steps == 24) Accumulator = 0;  // running far behind: drop time instead of spiralling
+	HandleEvents();
+	SyncVisuals(float(Accumulator / SimStep), DeltaSeconds);
+}
+
+void ARoveGameMode::SyncVisuals(float Alpha, float DeltaSeconds)
+{
+	for (int32 i = 0; i < CarActors.Num(); i++)
+	{
+		const rove::Car* Car = Race->cars[i];
+		const FRovePrevState& P = Prev[i];
+		const double X = FMath::Lerp(P.X, Car->x, (double)Alpha);
+		const double Z = FMath::Lerp(P.Z, Car->z, (double)Alpha);
+		const double H = P.Heading + rove::wrapAngle(Car->heading - P.Heading) * Alpha;
+		CarActors[i]->SyncFromSim(X, Z, H, DeltaSeconds);
+	}
+}
+
+void ARoveGameMode::HandleEvents()
+{
+	const rove::Car* Player = Race->player;
+	for (const rove::RaceEvent& E : Race->drainEvents())
+	{
+		switch (E.type)
+		{
+		case rove::RaceEvent::Type::Wall:
+		case rove::RaceEvent::Type::CarHit:
+		{
+			const bool Involved = E.car == Player || E.other == Player;
+			if (Involved && PlayerCar) PlayerCar->AddShake(FMath::Min(0.9, E.strength / 20.0));
+			break;
+		}
+		case rove::RaceEvent::Type::Lap:
+			if (E.car == Player && E.lap < Race->laps)
+			{
+				const FString Tag = E.fastest ? TEXT("  FASTEST LAP") : E.personalBest ? TEXT("  PERSONAL BEST") : TEXT("");
+				ShowToast(FString::Printf(TEXT("LAP %d   %d:%06.3f%s"), E.lap, int(E.time) / 60, FMath::Fmod(E.time, 60.0), *Tag),
+					E.fastest ? FLinearColor(0.8f, 0.4f, 1.f) : FLinearColor::White, 3.f);
+				if (E.lap == int(Race->laps) - 1) Banner = TEXT("FINAL LAP");
+			}
+			break;
+		case rove::RaceEvent::Type::Finish:
+			if (E.car == Player)
+			{
+				Phase = ERovePhase::Finishing;
+				FinishTimer = 0;
+				Banner = FString::Printf(TEXT("CHEQUERED FLAG  -  P%d"), E.position);
+			}
+			break;
+		case rove::RaceEvent::Type::PitOut:
+			if (E.car == Player)
+				ShowToast(FString::Printf(TEXT("PIT STOP %.1fs  -  %s%s"), E.time, UTF8_TO_TCHAR(rove::compoundInfo(E.compound).label),
+					E.repaired ? TEXT("  -  NEW WING") : TEXT("")), FLinearColor(0.3f, 1.f, 0.6f), 3.f);
+			break;
+		case rove::RaceEvent::Type::Respawn:
+			if (E.car == Player) ShowToast(TEXT("Back on track"), FLinearColor::White, 1.2f);
+			break;
+		default:
+			break;
+		}
+	}
+	if (Phase == ERovePhase::Racing && Banner == TEXT("FINAL LAP") && Player->lapsDone < int(Race->laps) - 1) Banner.Reset();
+}
+
+void ARoveGameMode::ShowToast(const FString& Text, const FLinearColor& Color, float Seconds)
+{
+	Toast = Text;
+	ToastColor = Color;
+	ToastTime = Seconds;
+}
+
+void ARoveGameMode::CycleCamera()
+{
+	if (PlayerCar) ShowToast(FString::Printf(TEXT("Camera: %s"), *PlayerCar->CycleCamera()), FLinearColor::White, 1.f);
+}
+
+void ARoveGameMode::CyclePitPlan()
+{
+	if (!Race || Phase == ERovePhase::Results) return;
+	rove::PitState& Pit = Race->player->pit;
+	Pit.plan = (rove::Compound)(((int)Pit.plan + 1) % 3);
+	ShowToast(FString::Printf(TEXT("Next stop: %s tyres"), UTF8_TO_TCHAR(rove::compoundInfo(Pit.plan).label)), FLinearColor::White, 1.3f);
+}
+
+void ARoveGameMode::ResetPlayer()
+{
+	if (Race && Phase == ERovePhase::Racing && !Race->player->finished && Race->player->pit.phase == rove::PitState::Phase::None)
+		Race->respawn(*Race->player);
+}
+
+void ARoveGameMode::RestartRace()
+{
+	UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)));
+}

@@ -1,0 +1,79 @@
+// Race logic: grid, laps, checkpoints, positions, slipstream, pit stops, results.
+// No rendering. Ported from web/src/game/race.js.
+#pragma once
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "rove/ai.h"
+#include "rove/car.h"
+#include "rove/events.h"
+#include "rove/track.h"
+
+namespace rove {
+
+struct RaceSettings {
+  int laps = 3;
+  std::string difficulty = "normal";   // easy | normal | hard
+  std::string teamId = "vortex";
+  std::string mode = "race";           // race | trial
+  uint32_t seed = 1337;
+  std::string physics = "sim";         // sim | arcade
+  bool tc = true, abs = true, stab = true, damage = true;
+  std::string wear = "race";           // off | real | race
+  std::string startTyre = "medium";    // soft | medium | hard
+};
+
+struct RaceResult {
+  Car* car;
+  int pos;
+  bool finished;
+  double time, gap, bestLap;
+  bool hasGap;
+  int laps, stops;
+  std::vector<Compound> tyres;
+};
+
+class ROVESIM_API Race {
+ public:
+  enum class State { Grid, Racing };
+
+  Race(const Track& tr, const RaceSettings& s);
+  Race(const Race&) = delete;
+  Race& operator=(const Race&) = delete;
+
+  const Track& track;
+  RaceSettings settings;
+  bool trial = false;
+  double laps = 3;          // +inf in time trial
+  State state = State::Grid;
+  double time = 0, simTime = 0;
+  std::vector<RaceEvent> events;
+  int finishCount = 0;
+  double bestLapTime = 1e18;
+  Car* bestLapCar = nullptr;
+  double cpLen = 0;
+  double wearMult = 0;
+  Rng rand;
+
+  std::vector<std::unique_ptr<Car>> carStore;
+  std::vector<Car*> cars;   // sorted by grid slot
+  std::vector<Car*> order;  // current race order
+  Car* player = nullptr;
+
+  void start();
+  std::vector<RaceEvent> drainEvents();
+  void step(double dt, const Controls& playerCtl);
+  void respawn(Car& car);
+  void finishAll(double maxSeconds = 150);
+  std::vector<RaceResult> results() const;
+
+ private:
+  void placeOnGrid(Car& car);
+  void updateProgress(Car& car, double dt);
+  void updatePositions();
+  void updateSlipstream(double dt);
+  void updateStuck(double dt);
+};
+
+}  // namespace rove

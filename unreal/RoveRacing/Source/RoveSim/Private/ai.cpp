@@ -1,0 +1,142 @@
+#include "rove/ai.h"
+
+#include <cmath>
+#include <limits>
+
+#include "rove/pit.h"
+
+namespace rove {
+
+AIDriver::AIDriver(Car& car, const Track& track, double skill_, double aggression_, double phase_)
+    : skill(skill_), aggression(aggression_), phase(phase_), car_(car), track_(track) {}
+
+const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode mode) {
+  Car& car = car_;
+  const Track& track = track_;
+  const RacingLine& line = track.line;
+  const int N = track.N;
+  const double L = track.length, ds = L / N;
+  const TrackQuery& q = car.q;
+  Controls& ctl = ctl_;
+  ctl.handbrake = false;
+  if (q.i < 0) { ctl.steer = 0; ctl.throttle = 0; ctl.brake = 0; return ctl; }
+  time += dt;
+
+  const double vf = std::max(car.vf, 0.0);
+  const int iLook = (q.i + std::max(1, (int)std::round((6 + vf * 0.32) / ds))) % N;
+  if (!hasStartD_) { startD_ = q.d; hasStartD_ = true; }
+  const double lineD = line.off[iLook];
+  const double bl = clampd((time - 3.2) / 5, 0, 1);
+  double desired = bl >= 1 ? lineD : startD_ + (lineD - startD_) * (bl * bl * (3 - 2 * bl));
+  const double minSep = CAR::width + 1.15 - 0.55 * aggression;
+  const double lim = std::max(2.0, q.hw - 1.7);
+  double limR = lim;
+  const bool onPitRoad = q.pit && q.d > q.hw + 0.5;
+  const bool pitting = mode == Mode::Race && ((car.pit.want && q.u > PIT::u0 - 170 && q.u < PIT::u1) || onPitRoad);
+  if (pitting) {
+    if (track.pitActive[iLook]) { desired = fastLane(track, iLook); limR = track.pitOuter[iLook] - 1.4; }
+    else desired = std::min(q.hw - 2, std::max(desired, q.hw - 3.5));
+  }
+  const double lineCurv = line.curv[iLook];
+  const bool canPass = lineCurv < 0.0065 || vf < 20;
+
+  // ---- traffic
+  const double range = 16 + vf * 0.55;
+  Car* blocker = nullptr;
+  double blockGap = std::numeric_limits<double>::infinity(), trafficLimit = std::numeric_limits<double>::infinity();
+  double target = desired;
+  bool guardLeft = false, guardRight = false;
+  for (Car* o : cars) {
+    if (o == &car || o->q.i < 0) continue;
+    double dso = o->q.s - q.s;
+    if (dso > L / 2) dso -= L; else if (dso < -L / 2) dso += L;
+    const double dLat = o->q.d - q.d;
+    if (dso > -5.5 && dso < 5.5 && std::abs(dLat) < minSep + 0.9) {
+      if (dLat > 0) guardRight = true; else guardLeft = true;
+    }
+    if (dso > -1 && dso < range) {
+      const double gap = dso - CAR::length;
+      const double sepToTarget = std::abs(o->q.d - target);
+      const double sepNow = std::abs(dLat);
+      if ((sepToTarget < minSep || sepNow < minSep) && gap < blockGap) { blocker = o; blockGap = gap; }
+      const double margin = minSep + 0.3 + clampd((vf - std::max(0.0, o->vf) - 12) * 0.12, 0, 5.5);
+      if (sepNow < margin) {
+        const double l2 = std::max(0.0, o->vf) + std::sqrt(2 * 14 * std::max(0.0, gap - 4));
+        if (l2 < trafficLimit) trafficLimit = l2;
+      }
+    }
+  }
+
+  if (blocker && canPass && !pitting) {
+    const double od = blocker->q.d;
+    if (passSide == 0 || passTimer <= 0) {
+      const double leftT = od - minSep - 0.2, rightT = od + minSep + 0.2;
+      const bool leftOk = leftT > -lim, rightOk = rightT < lim;
+      int side = 0;
+      if (leftOk && rightOk) side = std::abs(leftT - desired) <= std::abs(rightT - desired) ? -1 : 1;
+      else if (leftOk) side = -1;
+      else if (rightOk) side = 1;
+      passSide = side;
+      passTimer = 1.6;
+    }
+    if (passSide != 0) {
+      target = passSide < 0 ? od - minSep - 0.2 : od + minSep + 0.2;
+      target = clampd(target, -lim, lim);
+    }
+    clearTimer = 0;
+  } else {
+    clearTimer += dt;
+    if (clearTimer > 0.7) passSide = 0;
+  }
+  passTimer -= dt;
+
+  if (pitting) target = desired;
+  if (guardRight) target = std::min(target, q.d - 0.6);
+  if (guardLeft) target = std::max(target, q.d + 0.6);
+  target = clampd(target, -lim, std::max(lim, limR));
+
+  const double extraTarget = clampd(target - desired, -2 * lim, 2 * lim);
+  const double rate = 4.2 + 2.5 * aggression;
+  extra += clampd(extraTarget - extra, -rate * dt, rate * dt);
+
+  // ---- steering (pure pursuit)
+  const double tx = track.cx[iLook] + track.nx[iLook] * (desired + extra);
+  const double tz = track.cz[iLook] + track.nz[iLook] * (desired + extra);
+  const double fx = std::sin(car.heading), fz = std::cos(car.heading);
+  const double rx = -fz, rz = fx;
+  const double dx = tx - car.x, dz = tz - car.z;
+  const double fwd = dx * fx + dz * fz;
+  const double right = dx * rx + dz * rz;
+  const double L2 = std::max(1.0, dx * dx + dz * dz);
+  double steer, kappa;
+  if (fwd < 0.5 && L2 > 4) { steer = right > 0 ? 1 : right < 0 ? -1 : 1; kappa = 0.06; }
+  else { kappa = std::abs((2 * right) / L2); steer = ((2 * right) / L2) * std::max(vf, 2.5) / car.yawCap; }
+  ctl.steer = clampd(steer, -1, 1);
+
+  // ---- speed
+  const int iSpd = (q.i + (int)std::round((4 + vf * 0.28) / ds)) % N;
+  const double wob = 1 + 0.012 * std::sin(time * 0.35 + phase);
+  const double gripK = car.gripFactor() * (1 - 0.18 * car.damage);
+  double vt = line.speed[iSpd] * skill * wob * std::sqrt(gripK);
+  const double offLine = std::abs(q.d - line.off[q.i]);
+  vt *= 1 - clampd((offLine - 1.5) * 0.035, 0, 0.25);
+  const double sg = surfaceInfo(car.surface).grip * gripK;
+  const double dn = kappa - 0.84 * PHYS::gripAero * sg;
+  if (dn > 1e-6) vt = std::min(vt, std::sqrt((0.84 * PHYS::gripBase * sg) / dn));
+  if (car.surface == Surface::Grass || car.surface == Surface::Gravel) vt = std::min(vt, 38.0);
+  if (mode == Mode::Cooldown) vt = std::min(vt, 42.0);
+  if (pitting) {
+    const double toLimiter = PIT::limiterU0 - q.u;
+    if (q.u < PIT::limiterU1) vt = std::min(vt, PHYS::pitLimit - 0.6 + std::sqrt(2 * 11 * std::max(0.0, toLimiter - 8)));
+  }
+
+  following = false;
+  if (trafficLimit < vt) { vt = trafficLimit; following = true; }
+  if (std::abs(car.vl) > 4) vt = std::min(vt, std::max(20.0, vf - 3));
+
+  if (vf > vt + 0.6) { ctl.brake = clampd((vf - vt) / 2.6, 0, 1); ctl.throttle = 0; }
+  else { ctl.brake = 0; ctl.throttle = clampd(0.35 + (vt - vf) * 0.45, 0, 1); }
+  return ctl;
+}
+
+}  // namespace rove

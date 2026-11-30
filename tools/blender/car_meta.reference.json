@@ -1,0 +1,165 @@
+{
+  "source": "F1 2022 Monopost by Peter Kiss (CC BY-NC-SA) - not redistributable",
+  "units": "Unreal cm, X forward, Y right, Z up; car origin = ground, centred between the axles",
+  "pivots": {
+    "SM_Wheel_FL": [
+      180.44,
+      -83.39,
+      35.45
+    ],
+    "SM_Hub_FL": [
+      180.44,
+      -83.39,
+      35.45
+    ],
+    "SM_Wheel_FR": [
+      179.25,
+      85.74,
+      35.45
+    ],
+    "SM_Hub_FR": [
+      179.25,
+      85.74,
+      35.45
+    ],
+    "SM_Wheel_RL": [
+      -179.36,
+      -84.66,
+      35.49
+    ],
+    "SM_Hub_RL": [
+      -179.36,
+      -84.66,
+      35.49
+    ],
+    "SM_Wheel_RR": [
+      -180.33,
+      82.31,
+      36.1
+    ],
+    "SM_Hub_RR": [
+      -180.33,
+      82.31,
+      36.1
+    ],
+    "SM_SteeringWheel": [
+      94.42,
+      0.61,
+      59.38
+    ],
+    "SM_DRSFlap": [
+      -222.99,
+      -1.47,
+      96.46
+    ],
+    "SM_Body": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "SM_Driver": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "tyre_radius_front_cm": 35.45,
+  "tyre_radius_rear_cm": 35.45,
+  "wheelbase_cm": 359.8,
+  "track_front_cm": 169.1,
+  "track_rear_cm": 167.0,
+  "steering_axis_ue": [
+    -100.0,
+    -0.66,
+    0.02
+  ],
+  "drs_axis_ue": [
+    0.02,
+    0.0,
+    100.0
+  ],
+  "part_size_cm": {
+    "SM_Body": [
+      552.0,
+      200.0,
+      112.5
+    ],
+    "SM_DRSFlap": [
+      11.0,
+      93.0,
+      8.8
+    ],
+    "SM_Driver": [
+      112.1,
+      42.4,
+      67.7
+    ],
+    "SM_Hub_FL": [
+      65.0,
+      37.8,
+      67.3
+    ],
+    "SM_Hub_FR": [
+      64.8,
+      38.1,
+      67.3
+    ],
+    "SM_Hub_RL": [
+      62.1,
+      59.9,
+      56.1
+    ],
+    "SM_Hub_RR": [
+      62.0,
+      60.2,
+      56.1
+    ],
+    "SM_SteeringWheel": [
+      21.1,
+      27.6,
+      17.2
+    ],
+    "SM_Wheel_FL": [
+      70.9,
+      34.9,
+      70.9
+    ],
+    "SM_Wheel_FR": [
+      70.9,
+      34.9,
+      70.9
+    ],
+    "SM_Wheel_RL": [
+      70.9,
+      43.9,
+      70.9
+    ],
+    "SM_Wheel_RR": [
+      70.9,
+      43.9,
+      70.9
+    ]
+  },
+  "materials": [
+    "M_Paint",
+    "M_PaintAccent",
+    "M_Carbon",
+    "M_CarbonMatte",
+    "M_Rim",
+    "M_Tyre",
+    "M_Rubber",
+    "M_Metal",
+    "M_Chrome",
+    "M_PlasticBlack",
+    "M_PlasticWhite",
+    "M_Glass",
+    "M_Visor",
+    "M_LightRed",
+    "M_Display",
+    "M_LED",
+    "M_Suit",
+    "M_Leather",
+    "M_Fabric",
+    "M_Helmet"
+  ]
+}
