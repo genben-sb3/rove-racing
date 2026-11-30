@@ -64,18 +64,19 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
 
   // steering: full input = a bit beyond the grip limit at this speed (pad/keyboard friendly)
   const double vv = std::max(std::abs(u), 1.0);
-  const double dFull = std::min(CAR::steerLock, (SIM.L * latLimit(vv) * 0.98) / (vv * vv) + 0.11);
+  // full lock = geometric angle for the grip limit + a slip allowance that shrinks with speed
+  const double dFull = std::min(CAR::steerLock, (SIM.L * latLimit(vv) * 0.98) / (vv * vv) + 0.035 + 0.075 * clampd(1 - vv / 50, 0, 1));
   const Damage& dm = car.dmg;
   double delta = car.steer * dFull + 0.05 * (dm.susp[1] - dm.susp[0]);  // bent front suspension pulls
   const double uAbs = std::max(std::abs(u), 5.0);
   const double vFa = v - r * SIM.a, vRa = v + r * SIM.b;
   const double betaF = std::atan2(vFa, uAbs), betaR = std::atan2(vRa, uAbs);
-  if (car.assist.stab && u > 3) delta = clampd(delta, betaF - 0.16, betaF + 0.16);
+  if (car.assist.stab && u > 3) delta = clampd(delta, betaF - 0.13, betaF + 0.13);
   const double aF = betaF - delta * (u >= 0 ? 1 : -1);
   const double aR = betaR;
 
   // loads
-  const double down = SIM.baseMass * G * SIM.down * speed * speed;
+  const double down = SIM.baseMass * SIM.down * speed * speed;  // N  (SIM.down is m/s^2 per (m/s)^2)
   const AeroFactors af = aeroFactors(dm);
   const double downF = down * SIM.aeroF * af.front, downR = down * (1 - SIM.aeroF) * af.rear * (1 - 0.35 * car.drs);
   const double dz = (m * car.axF * SIM.h) / SIM.L;

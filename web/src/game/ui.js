@@ -163,6 +163,10 @@ const TEMPLATE = `
           <button role="radio" data-v="soft"><span class="cmp c-soft">S</span>Soft</button><button role="radio" data-v="medium"><span class="cmp c-medium">M</span>Med</button><button role="radio" data-v="hard"><span class="cmp c-hard">H</span>Hard</button>
         </div>
       </div>
+      <div class="field race-only tyre-guide-field">
+        <label>Tyre guide <span class="tg-track"></span></label>
+        <div class="tyre-guide"></div>
+      </div>
       <div class="field">
         <label id="lbl-line">Racing line</label>
         <div class="seg" role="radiogroup" aria-labelledby="lbl-line" data-seg="line">
@@ -173,6 +177,12 @@ const TEMPLATE = `
         <label id="lbl-controls">Steering</label>
         <div class="seg" role="radiogroup" aria-labelledby="lbl-controls" data-seg="controls">
           <button role="radio" data-v="tilt">Tilt</button><button role="radio" data-v="swipe">Swipe</button><button role="radio" data-v="buttons">Buttons</button>
+        </div>
+      </div>
+      <div class="field touch-only">
+        <label id="lbl-tiltSens">Steering sensitivity</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-tiltSens" data-seg="tiltSens">
+          <button role="radio" data-v="low">Low</button><button role="radio" data-v="normal">Normal</button><button role="radio" data-v="high">High</button>
         </div>
       </div>
       <div class="field touch-only">
@@ -231,12 +241,6 @@ const TEMPLATE = `
           <button role="radio" data-v="on">On</button><button role="radio" data-v="off">Off</button>
         </div>
       </div>
-      <div class="field touch-only">
-        <label id="lbl-tiltSens">Tilt sensitivity</label>
-        <div class="seg" role="radiogroup" aria-labelledby="lbl-tiltSens" data-seg="tiltSens">
-          <button role="radio" data-v="low">Low</button><button role="radio" data-v="normal">Normal</button><button role="radio" data-v="high">High</button>
-        </div>
-      </div>
       </div>
     </div>
 
@@ -269,6 +273,7 @@ const TEMPLATE = `
 <section class="screen pause" hidden role="dialog" aria-modal="true" aria-labelledby="pttl">
   <div class="panel menu-panel">
     <h2 id="pttl">Paused</h2>
+    <div class="tyre-guide pause-guide"></div>
     <div class="menu">
       <button class="btn primary" data-act="resume">Resume</button>
       <button class="btn" data-act="restart">Restart race</button>
@@ -293,9 +298,13 @@ const TEMPLATE = `
     <div class="res-hero"><span class="res-pos">P1</span><span class="res-msg"></span></div>
     <div class="res-scroll">
       <table class="res-table">
-        <thead><tr><th>Pos</th><th>Driver</th><th class="c-team">Team</th><th>Time</th><th>Gap</th><th>Best lap</th><th class="c-stops">Tyres</th></tr></thead>
+        <thead><tr><th>Pos</th><th>Driver</th><th class="c-team">Team</th><th>Time</th><th>Gap</th><th>Best lap</th><th class="c-stops">Tyres</th><th>Pts</th></tr></thead>
         <tbody></tbody>
       </table>
+      <div class="corners" hidden>
+        <h3>Corner analysis <small>your best apex speed vs. the racing line</small></h3>
+        <div class="corner-list"></div>
+      </div>
     </div>
     <div class="title-actions">
       <button class="btn primary" data-act="again">Race again</button>
@@ -330,7 +339,7 @@ export class UI {
       trialbox: q('.trialbox'), tbGhost: q('.tb-ghost'), tbNext: q('.tb-next'), speedfx: q('.speedfx'),
       trialVal: q('.trial-val'), trialMedal: q('.trial-medal'), stats: q('.stats'), options: q('.options'), rotate: q('.rotate'), wheel: q('.t-wheel'),
       pad: q('.t-steerpad'), knobBase: q('.t-knob-base'), knob: q('.t-knob'),
-      resPos: q('.res-pos'), resMsg: q('.res-msg'), resBody: q('.res-table tbody'),
+      resPos: q('.res-pos'), resMsg: q('.res-msg'), resBody: q('.res-table tbody'), corners: q('.corners'), cornerList: q('.corner-list'),
     };
     // rev lights + tower rows
     this.el.revs.innerHTML = Array.from({ length: 16 }, (_, i) => `<i class="${i < 7 ? 'g' : i < 12 ? 'r' : 'b'}"></i>`).join('');
@@ -459,7 +468,7 @@ export class UI {
   initSteerPad() {
     const { pad, knobBase, knob } = this.el;
     let pid = null, ox = 0;
-    const range = () => Math.max(46, Math.min(110, this.root.clientWidth * 0.085));
+    const range = () => Math.max(60, Math.min(150, this.root.clientWidth * 0.12));
     const setKnob = (dx) => { knob.style.transform = `translateX(${dx}px)`; };
     const release = () => {
       if (pid === null) return;
@@ -779,8 +788,34 @@ export class UI {
         <td>${r.pos === 1 ? '—' : r.finished && r.gap != null ? '+' + r.gap.toFixed(3) : '—'}</td>
         <td class="${r === fastest ? 'fl' : ''}">${isFinite(r.bestLap) ? formatTime(r.bestLap) : '--'}</td>
         <td class="c-stops">${(r.tyres || []).map((c) => `<span class="cmp c-${c}">${COMPOUNDS[c].short}</span>`).join('')}</td>
+        <td class="c-pts">${r.points || ''}${r.penalty ? ` <small class="pen">+${r.penalty}s</small>` : ''}</td>
       </tr>`).join('');
     void laps;
+  }
+
+  /** Tyre guide: laps per compound for this race + why (from the circuit). */
+  setTyreGuide(g, mandatory) {
+    if (!g) return;
+    const fmtLaps = (l) => (l === Infinity ? 'no wear' : l >= 100 ? '100+' : l >= 10 ? Math.round(l) : l.toFixed(1));
+    const html = `<div class="tg-rows">${g.rows.map((r) => `
+      <div class="tg-row"><span class="cmp c-${r.id}">${r.label[0]}</span><b>${r.label}</b><small>${r.cId}</small>
+      <span class="tg-laps">≈ ${fmtLaps(r.laps)} laps</span>
+      <span class="tg-delta">${r.delta === 0 ? 'reference' : (r.delta < 0 ? '' : '+') + r.delta.toFixed(1) + ' s/lap'}</span></div>`).join('')}</div>
+      <ul class="tg-why">${g.reasons.map((x) => `<li>${x}</li>`).join('')}${mandatory ? '<li><b>FIA:</b> you must use two different dry compounds in the race (else +30 s).</li>' : ''}</ul>`;
+    this.root.querySelectorAll('.tyre-guide').forEach((el) => { el.innerHTML = html; });
+    this.root.querySelectorAll('.tg-track').forEach((el) => { el.textContent = `- ${g.track} (${g.laps} laps)`; });
+  }
+
+  /** Corner analysis table: [{ n, you, line }] in km/h (you = null if not driven). */
+  showCorners(rows) {
+    const e = this.el;
+    e.corners.hidden = !rows || !rows.length;
+    if (!rows || !rows.length) return;
+    e.cornerList.innerHTML = rows.map((r) => {
+      const d = r.you == null ? null : r.you - r.line;
+      const cls = d == null ? '' : d >= -3 ? 'good' : d >= -12 ? 'ok' : 'slow';
+      return `<div class="corner ${cls}"><b>T${r.n}</b><span>${r.you == null ? '--' : r.you}</span><i>${r.line}</i><em>${d == null ? '' : (d >= 0 ? '+' : '') + d}</em></div>`;
+    }).join('');
   }
 
   dispose() {

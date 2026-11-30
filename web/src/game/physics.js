@@ -7,7 +7,7 @@
 // Positive yaw rate = heading increasing = turning LEFT. steer > 0 = steer RIGHT.
 import { CAR, PHYS, SURFACES, GEAR_LIMITS } from './config.js';
 import { PIT } from './track.js';
-import { freshTyres, axleGrip, updateAxle } from './tyres.js';
+import { freshTyres, axleGrip, updateAxle, wobble } from './tyres.js';
 import { freshDamage, aeroFactors, severity, applyImpact, updateDamage } from './damage.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -24,12 +24,12 @@ export const SIM = {
   a: 1.87,          // CG -> front axle (m)  => 45 % static weight on the front
   b: 1.53,          // CG -> rear axle (m)
   L: 3.4,
-  h: 0.30,          // CG height (m) for load transfer
+  h: 0.27,          // CG height (m) for load transfer
   mu: PHYS.gripBase / G,
   down: PHYS.gripAero / (PHYS.gripBase / G), // downforce per kg per (m/s)^2, in units of g-equivalent
-  aeroF: 0.43,      // aero balance (front share)
+  aeroF: 0.40,      // aero balance (front share) - a touch rear-biased for braking stability
   B: 17, C: 1.45,   // tyre curve: peak slip ~6.5 deg, ~76 % grip when fully sliding
-  brakeBias: 0.58,
+  brakeBias: 0.6,
   baseMass: CAR.mass,
 };
 const pac = (alpha, fmax) => fmax * Math.sin(SIM.C * Math.atan(SIM.B * alpha));
@@ -87,7 +87,7 @@ export class Car {
 }
 
 /** Advance one car by dt. ctl = { steer(-1..1, + = right), throttle, brake, handbrake } */
-export function stepCar(car, dt, track, ctl) {
+export function stepCar(car, dt, track, ctl, events) {
   // where are we?
   const q = track.query(car.x, car.z, car.hint, car.q);
   car.q = q; car.hint = q.i;
@@ -95,7 +95,7 @@ export function stepCar(car, dt, track, ctl) {
   const surf = SURFACES[car.surface];
   car.limiter = car.isPlayer || car.limitPit ? track.inPitLane(q) : false;
   car.drs += ((car.drsOpen ? 1 : 0) - car.drs) * Math.min(1, 9 * dt);
-  updateDamage(car, dt);
+  updateDamage(car, dt, events);
 
   // grid hold (countdown): car stays put, engine can still rev
   if (car.hold) {
@@ -127,13 +127,13 @@ export function stepCar(car, dt, track, ctl) {
 }
 
 /** Split a longitudinal force request against the remaining tyre force (friction ellipse). */
-function combine(req, fy, fmax, assist, out) {
+function combine(req, fy, fmax, assist, out, minFrac = 0.22, roomFrac = 0.96) {
   if (fmax < 1) { out.fx = 0; out.fy = 0; out.slip = 0; out.cut = 0; return out; }
   out.cut = 0;
   if (assist) {
     // ABS / TC: only use what the ellipse has left, never lock or spin
     const room = Math.sqrt(Math.max(0, fmax * fmax - fy * fy));
-    const lim = Math.max(0.22 * fmax, 0.96 * room);
+    const lim = Math.max(minFrac * fmax, roomFrac * room);
     if (Math.abs(req) > lim) { out.cut = 1 - lim / Math.abs(req); req = Math.sign(req) * lim; }
   }
   const ra = Math.abs(req);
@@ -165,30 +165,36 @@ function stepSim(car, dt, surf) {
 
   // ---- steering: full input = a bit beyond the grip limit at this speed (pad/keyboard friendly)
   const vv = Math.max(Math.abs(u), 1);
-  const dFull = Math.min(CAR.steerLock, (SIM.L * latLimit(vv) * 0.98) / (vv * vv) + 0.11);
+  // full lock = geometric angle for the grip limit + a slip allowance that shrinks with speed,
+  // so the same input is calm at 300 km/h and still lively in hairpins
+  const dFull = Math.min(CAR.steerLock, (SIM.L * latLimit(vv) * 0.98) / (vv * vv) + 0.035 + 0.075 * clamp(1 - vv / 50, 0, 1));
   const dm = car.dmg;
   let delta = car.steer * dFull + 0.05 * (dm.susp[1] - dm.susp[0]);  // bent front suspension pulls
 
   const uAbs = Math.max(Math.abs(u), 5);
   const vFa = v - r * SIM.a, vRa = v + r * SIM.b;  // sideways speed at the axles
   const betaF = Math.atan2(vFa, uAbs), betaR = Math.atan2(vRa, uAbs);
-  if (car.assist.stab && u > 3) delta = clamp(delta, betaF - 0.16, betaF + 0.16);
+  if (car.assist.stab && u > 3) delta = clamp(delta, betaF - 0.13, betaF + 0.13);
   // slip angles: direction of the tyre's sideways sliding relative to where it points
   const aF = betaF - delta * (u >= 0 ? 1 : -1);
   const aR = betaR;
 
   // ---- loads: static + downforce + longitudinal transfer
-  const down = SIM.baseMass * G * SIM.down * speed * speed;
+  const down = SIM.baseMass * SIM.down * speed * speed;  // N  (SIM.down is m/s^2 per (m/s)^2)
   const af = aeroFactors(dm);
   const downF = down * SIM.aeroF * af.front, downR = down * (1 - SIM.aeroF) * af.rear * (1 - 0.35 * car.drs);
   const dz = (m * car.axF * SIM.h) / SIM.L;
   const FzF = Math.max(0.15 * m * G, (m * G * SIM.b) / SIM.L + downF - dz);
   const FzR = Math.max(0.15 * m * G, (m * G * SIM.a) / SIM.L + downR + dz);
-  const gF = axleGrip(car.tyres, true) * surf.grip, gR = axleGrip(car.tyres, false) * surf.grip;
+  // worn-out tyres: grip flickers and the car twitches
+  car.tyreClock = (car.tyreClock || 0) + dt;
+  const wbF = wobble(car.tyres.wearF), wbR = wobble(car.tyres.wearR), tck = car.tyreClock;
+  const gF = axleGrip(car.tyres, true) * surf.grip * (1 - 0.14 * wbF * (0.5 + 0.5 * Math.sin(tck * 11.3)));
+  const gR = axleGrip(car.tyres, false) * surf.grip * (1 - 0.14 * wbR * (0.5 + 0.5 * Math.sin(tck * 9.7 + 1.3)));
   // punctured / bent corners lose grip on their axle
   const pF = Math.max(dm.punct[0], dm.punct[1]), pR = Math.max(dm.punct[2], dm.punct[3]);
-  const FmF = SIM.mu * FzF * gF * (1 - 0.55 * pF) * (1 - 0.15 * Math.max(dm.susp[0], dm.susp[1]));
-  const FmR = SIM.mu * FzR * gR * (1 - 0.55 * pR) * (1 - 0.15 * Math.max(dm.susp[2], dm.susp[3]));
+  const FmF = SIM.mu * FzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * Math.max(dm.susp[0], dm.susp[1]));
+  const FmR = SIM.mu * FzR * gR * (1 - 0.45 * pR) * (1 - 0.15 * Math.max(dm.susp[2], dm.susp[3]));
 
   // ---- pure lateral tyre forces (+ right)
   const FyF0 = -pac(aF, FmF);
@@ -212,7 +218,8 @@ function stepSim(car, dt, surf) {
   combine(-sgnU * bF, FyF0, FmF, car.assist.abs, CF);
   const rearReq = drive - sgnU * bR;
   const rearAssist = car.hb > 0.05 ? false : rearReq > 0 ? car.assist.tc : car.assist.abs;
-  combine(rearReq, FyR0, FmR, rearAssist, CR);
+  // rear: TC keeps almost no floor; ABS leaves extra room for side grip (the rear goes light under braking)
+  combine(rearReq, FyR0, FmR, rearAssist, CR, rearReq > 0 ? 0.06 : 0.15, rearReq > 0 ? 0.96 : 0.85);
   car.tcCut = rearReq > 0 ? CR.cut : 0;
   car.absOn = Math.max(CF.cut, rearReq < 0 ? CR.cut : 0);
 
@@ -226,11 +233,12 @@ function stepSim(car, dt, surf) {
   if (u > 0.5) {
     for (let w = 0; w < 4; w++) {
       if (!dm.punct[w]) continue;
-      const res = m * 1.6 * dm.punct[w];
+      const res = m * 0.8 * dm.punct[w];
       Ff -= res;
       Mr += (w & 1 ? 0.8 : -0.8) * res;
     }
     Mr += 9000 * (dm.susp[3] - dm.susp[2]) * Math.min(1, u / 30);
+    Mr += 7000 * Math.max(wbF, wbR) * Math.sin(tck * 7.1) * Math.min(1, u / 30);
   }
   if (car.assist.stab && u > 5) {
     const ex = aR - clamp(aR, -0.1, 0.1);              // rear sliding beyond the peak

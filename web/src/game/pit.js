@@ -1,10 +1,11 @@
 // Pit stops: team boxes, the automated stop/service/release sequence, and AI strategy.
 import { TEAMS } from './config.js';
 import { PIT } from './track.js';
-import { COMPOUNDS, COMPOUND_ORDER, freshTyres } from './tyres.js';
+import { COMPOUNDS, COMPOUND_ORDER, freshTyres, MEDIUM_LIFE_1X } from './tyres.js';
 import { needsRepair, repairTime, repairInPits, severity } from './damage.js';
+import { compoundsUsed } from './rules.js';
 
-const WEAR_PER_LAP_1X = 0.038;  // medium, measured at racing pace (see tools)
+const WEAR_PER_LAP_1X = 0.7 / MEDIUM_LIFE_1X;  // medium wear per lap at 1x (cliff at 30 % left)
 const CLIFF = 0.3;
 const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 
@@ -109,11 +110,19 @@ export function aiStrategy(race, car) {
   const wMin = Math.min(car.tyres.wearF, car.tyres.wearR);
   const left = wm > 0 ? (wMin - CLIFF) / (COMPOUNDS[car.tyres.compound].wear * wm * WEAR_PER_LAP_1X) : Infinity;
   const damaged = car.damage > 0.35 && needsRepair(car.dmg);
+  // FIA: two different dry compounds - make the mandatory stop by half distance at the latest
+  if (race.rules && race.rules.mandatoryCompounds && compoundsUsed(car) < 2 && lapsAfter <= Math.max(1, Math.floor(race.laps / 2))) {
+    let mplan = null;
+    for (const c of COMPOUND_ORDER) { if (c !== car.tyres.compound && stintLaps(c, wm) >= lapsAfter + 0.6) { mplan = c; break; } }
+    if (!mplan) mplan = car.tyres.compound === 'hard' ? 'medium' : 'hard';
+    p.plan = mplan; p.want = true;
+    return;
+  }
   // stay out while the tyres reach the flag, or at least survive another lap
-  if (!damaged && (left >= lapsAfter + 0.15 || left >= 1.3)) return;
+  if (!damaged && (left >= lapsAfter + 0.4 || left >= 1.5)) return;
   // softest compound that reaches the flag, otherwise the hardest (and stop again later)
   let plan = 'hard';
-  for (const c of COMPOUND_ORDER) { if (stintLaps(c, wm) >= lapsAfter + 0.2) { plan = c; break; } }
+  for (const c of COMPOUND_ORDER) { if (stintLaps(c, wm) >= lapsAfter + 0.6) { plan = c; break; } }
   if (damaged && left >= lapsAfter + 0.15) plan = car.tyres.compound;
   p.plan = plan; p.want = true;
 }

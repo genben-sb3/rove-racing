@@ -29,9 +29,9 @@ export const DRIVERS = [
 export const PLAYER = { name: 'You', code: 'YOU', num: 7 };
 
 export const DIFFICULTY = {
-  easy:   { label: 'Rookie',   skill: 0.82, spread: 0.035, aggression: 0.35 },
-  normal: { label: 'Pro',      skill: 0.90, spread: 0.030, aggression: 0.55 },
-  hard:   { label: 'Champion', skill: 0.965, spread: 0.020, aggression: 0.80 },
+  easy:   { label: 'Rookie',   skill: 0.86, spread: 0.025, aggression: 0.45 },
+  normal: { label: 'Pro',      skill: 0.92, spread: 0.015, aggression: 0.65 },
+  hard:   { label: 'Champion', skill: 0.955, spread: 0.008, aggression: 0.85 },
 };
 
 export const GRID_SIZE = 8;          // player + 7 AI

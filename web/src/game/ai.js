@@ -75,7 +75,9 @@ export class AIDriver {
         // much slower cars (spun, rejoining) get a wider berth since they may move across
         const margin = minSep + 0.3 + clamp((vf - Math.max(0, o.vf) - 12) * 0.12, 0, 5.5);
         if (sepNow < margin) {
-          const lim = Math.max(0, o.vf) + Math.sqrt(2 * 14 * Math.max(0, gap - 4));
+          // watch the brake lights: expect the car ahead to keep slowing for a moment
+          const ahead = Math.max(0, o.vf + Math.min(0, o.accelLong) * 0.45);
+          const lim = ahead + Math.sqrt(2 * 14 * Math.max(0, gap - 5));
           if (lim < trafficLimit) trafficLimit = lim;
         }
       }
@@ -136,7 +138,9 @@ export class AIDriver {
     let vt = line.speed[iSpd] * this.skill * wob * Math.sqrt(gripK);
     // cautious when away from the racing line (e.g. while overtaking)
     const offLine = Math.abs(q.d - line.off[q.i]);
-    vt *= 1 - clamp((offLine - 1.5) * 0.035, 0, 0.25);
+    vt *= 1 - clamp((offLine - 1.0) * 0.05, 0, 0.3);
+    // opening lap: everyone is bunched up and off line - brake a little earlier
+    if (car.lapsDone === 0 && this.time < 30) vt *= 0.95;
     // grip-aware limit from the curvature we are actually commanding
     const sg = (SURFACES[car.surface] ? SURFACES[car.surface].grip : 1) * gripK;
     const dn = kappa - 0.84 * PHYS.gripAero * sg;
@@ -144,6 +148,7 @@ export class AIDriver {
     if (car.surface === 'grass' || car.surface === 'gravel') vt = Math.min(vt, 38);
     if (mode === 'cooldown') vt = Math.min(vt, 42);
     if (car.yellowHere) vt *= 0.9;                                   // lift under yellow
+    if (car.blue) vt *= 0.93;                                        // blue flag: let the leaders by
     if (car.speedCap < Infinity) vt = Math.min(vt, car.speedCap - 0.5); // VSC delta
     if (car.isSafetyCar) vt = Math.min(vt, 58);
     if (pitting) {

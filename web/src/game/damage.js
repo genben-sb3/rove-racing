@@ -102,8 +102,12 @@ export function retire(car, reason, events) {
   events.push({ type: 'retire', car, reason, x: car.x, z: car.z });
 }
 
-/** Per-step evolution: punctured tyres go flat. */
-export function updateDamage(car, dt) {
+/** Per-step evolution: punctured tyres go flat; a tyre worn down to the canvas blows. */
+export function updateDamage(car, dt, events) {
   const p = car.dmg.punct;
   for (let w = 0; w < 4; w++) if (p[w] > 0 && p[w] < 1) p[w] = Math.min(1, p[w] + dt * 0.5);
+  if (car.damageOn && car.speed > 15) {
+    const w = car.tyres.wearF <= 0 && !p[0] ? 0 : car.tyres.wearR <= 0 && !p[2] ? 2 : -1;
+    if (w >= 0) { p[w] = 0.05; if (events) events.push({ type: 'puncture', car, wheel: w, blowout: true }); }
+  }
 }

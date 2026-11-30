@@ -16,7 +16,10 @@ const TILT_DEAD_DEG = 1.8;
  */
 class TiltSensor {
   constructor() {
-    this.supported = typeof window !== 'undefined' && 'DeviceMotionEvent' in window;
+    this.supported = typeof window !== 'undefined' && ('DeviceMotionEvent' in window || 'DeviceOrientationEvent' in window);
+    this.problem = '';      // why tilt does not work: insecure | denied | unsupported | no-data
+    this.motionAlive = false;
+    this.angle = 0;         // raw roll angle relative to the calibration (rad, + = turned right)
     this.enabled = false;   // listener attached
     this.alive = false;     // received real data
     this.gx = 0; this.gy = 0;
@@ -26,6 +29,17 @@ class TiltSensor {
     this.onMotion = (e) => {
       const g = e.accelerationIncludingGravity;
       if (!g || g.x == null || g.y == null) return;
+      this.motionAlive = true;
+      this.feed(g.x, g.y);
+    };
+    // fallback: the orientation sensor gives the same gravity direction (some browsers only allow this one)
+    this.onOrientation = (e) => {
+      if (this.motionAlive || e.beta == null || e.gamma == null) return;
+      const b = (e.beta * Math.PI) / 180, gm = (e.gamma * Math.PI) / 180;
+      this.feed(-9.81 * Math.cos(b) * Math.sin(gm), 9.81 * Math.sin(b));
+    };
+    this.feed = (x, y) => {
+      const g = { x, y };
       // light low-pass filter against hand jitter
       const k = this.alive ? 0.35 : 1;
       this.gx += (g.x - this.gx) * k;
@@ -39,16 +53,21 @@ class TiltSensor {
 
   /** Must be called from a user gesture on iOS. Resolves true when tilt is usable. */
   async enable() {
-    if (!this.supported) return false;
-    try {
-      const DME = window.DeviceMotionEvent;
-      if (DME && typeof DME.requestPermission === 'function') {
-        const res = await DME.requestPermission();
-        if (res !== 'granted') return false;
-      }
-    } catch (e) { return false; }
+    if (!this.supported) { this.problem = 'unsupported'; return false; }
+    if (typeof window.isSecureContext === 'boolean' && !window.isSecureContext) this.problem = 'insecure';
+    // ask where the browser wants it (iOS, newer Chrome); a refusal is noted but we still listen -
+    // some browsers refuse the prompt and deliver data anyway
+    for (const Ev of [window.DeviceMotionEvent, window.DeviceOrientationEvent]) {
+      try {
+        if (Ev && typeof Ev.requestPermission === 'function') {
+          const res = await Ev.requestPermission();
+          if (res !== 'granted') this.problem = this.problem || 'denied';
+        }
+      } catch (e) { this.problem = this.problem || 'denied'; }
+    }
     if (!this.enabled) {
       window.addEventListener('devicemotion', this.onMotion);
+      window.addEventListener('deviceorientation', this.onOrientation);
       window.addEventListener('orientationchange', this.onOrient);
       if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', this.onOrient);
       this.enabled = true;
@@ -71,13 +90,15 @@ class TiltSensor {
     // device turned clockwise (like a wheel to the right) => gravity turns counter-clockwise in device frame
     const cross = r.x * this.gy - r.y * this.gx;
     const dot = r.x * this.gx + r.y * this.gy;
-    const deg = (Math.atan2(cross, dot) * 180) / Math.PI;
+    this.angle = Math.atan2(cross, dot);
+    const deg = (this.angle * 180) / Math.PI;
     const mag = Math.max(0, Math.abs(deg) - TILT_DEAD_DEG) / (this.fullDeg - TILT_DEAD_DEG);
     this.value = Math.sign(deg) * Math.min(1, mag);
   }
 
   dispose() {
     window.removeEventListener('devicemotion', this.onMotion);
+    window.removeEventListener('deviceorientation', this.onOrientation);
     window.removeEventListener('orientationchange', this.onOrient);
     if (screen.orientation && screen.orientation.removeEventListener) screen.orientation.removeEventListener('change', this.onOrient);
     this.enabled = false;
@@ -97,6 +118,7 @@ export class Input {
     this.mode = 'swipe';       // 'tilt' | 'swipe' | 'buttons'
     this.autoGas = false;
     this.swipe = 0;            // analog steer from the swipe pad (-1..1)
+    this.steerScale = 0.8;     // touch steering sensitivity (max lock fraction)
     this.tilt = new TiltSensor();
     this.onKeyDown = (e) => {
       if (e.repeat) { if (this.capture && (KEY_MAP[e.code] || e.code === 'Escape')) e.preventDefault(); return; }
@@ -133,9 +155,12 @@ export class Input {
   read() {
     const d = this.down, t = this.touch, c = this.ctl;
     let steer = (d.has('right') || t.right ? 1 : 0) - (d.has('left') || t.left ? 1 : 0);
+    if (steer !== 0 && (t.left || t.right)) steer *= this.steerScale;
     if (steer === 0 && this.touchActive) {
       if (this.mode === 'tilt' && this.tilt.alive) steer = this.tilt.value;
       else if (this.mode === 'swipe') steer = this.swipe;
+      // softer response around the centre for thumbs and tilting (fine corrections at speed)
+      steer = Math.sign(steer) * Math.pow(Math.abs(steer), 1.6) * this.steerScale;
     }
     let throttle = d.has('up') || t.gas ? 1 : 0;
     let brake = d.has('down') || t.brake ? 1 : 0;

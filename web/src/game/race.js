@@ -6,6 +6,7 @@ import { mulberry32 } from './util.js';
 import { freshTyres, wearMultiplier, FUEL_PER_LAP, COMPOUNDS } from './tyres.js';
 import { initPit, updatePit, aiStrategy } from './pit.js';
 import { initRaceControl, handleIncidents, updateRaceControl, trafficCars } from './raceControl.js';
+import { initRules, updateRules, onFinish, POINTS } from './rules.js';
 
 const STUCK_AI_RESPAWN = 3.5;
 
@@ -81,6 +82,7 @@ export class Race {
     this.cars.forEach((c) => this.placeOnGrid(c));
     this.updatePositions();
     initRaceControl(this);
+    initRules(this);
   }
 
   placeOnGrid(car) {
@@ -129,7 +131,7 @@ export class Race {
       else if (car.finished) ctl = car.ai.control(dt, traffic, 'cooldown');
       else if (car.isPlayer) ctl = playerCtl;
       else ctl = car.ai.control(dt, traffic, 'race');
-      stepCar(car, dt, track, ctl);
+      stepCar(car, dt, track, ctl, this.events);
     }
     const sc = this.rc.sc && this.rc.sc.car;
     if (sc) stepCar(sc, dt, track, sc.ai.control(dt, traffic, 'race'));
@@ -149,6 +151,7 @@ export class Race {
     this.updatePositions();
     handleIncidents(this, this.events.slice(evStart));
     updateRaceControl(this, dt, !!(playerCtl && playerCtl.drs));
+    updateRules(this);
   }
 
   updateProgress(car, dt) {
@@ -184,19 +187,22 @@ export class Race {
         car.lastLap = lapTime;
         car.lapStart = tCross;
         let personalBest = false;
-        if (lapTime < car.bestLap) {
+        const invalid = !!car.lapInvalid;   // track limits: lap time deleted
+        car.lapInvalid = false;
+        if (!invalid && lapTime < car.bestLap) {
           car.bestLap = lapTime; personalBest = true;
           car.bestSplits = car.curSplits.slice();
         }
         car.curSplits = [];
         let fastest = false;
-        if (lapTime < this.bestLap.time) { this.bestLap = { time: lapTime, car }; fastest = true; }
-        this.events.push({ type: 'lap', car, lap: car.lapsDone, time: lapTime, personalBest, fastest });
+        if (!invalid && lapTime < this.bestLap.time) { this.bestLap = { time: lapTime, car }; fastest = true; }
+        this.events.push({ type: 'lap', car, lap: car.lapsDone, time: lapTime, personalBest, fastest, invalid });
         if (car.lapsDone >= this.laps && !car.finished) {
           car.finished = true;
           car.finishTime = tCross;
           car.finishOrder = ++this.finishCount;
           this.events.push({ type: 'finish', car, time: tCross, position: car.finishOrder });
+          onFinish(this, car);
         }
       }
     }
@@ -291,11 +297,18 @@ export class Race {
   }
 
   results() {
-    const out = this.order.map((car, i) => ({
+    // classification: time penalties are added to the race time
+    const ordered = this.order.slice().sort((a, b) => {
+      if (a.finished && b.finished) return (a.finishTime + a.penalty) - (b.finishTime + b.penalty);
+      return this.order.indexOf(a) - this.order.indexOf(b);
+    });
+    const out = ordered.map((car, i) => ({
       car,
       pos: i + 1,
       finished: car.finished,
-      time: car.finished ? car.finishTime : Infinity,
+      time: car.finished ? car.finishTime + car.penalty : Infinity,
+      penalty: car.penalty || 0,
+      points: car.finished && !this.trial ? POINTS[i] || 0 : 0,
       bestLap: car.bestLap,
       laps: car.lapsDone,
       retired: !!car.retired,

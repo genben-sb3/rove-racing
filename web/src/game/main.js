@@ -13,7 +13,8 @@ import { UI } from './ui.js';
 import { GRID_SIZE, TEAMS, DIFFICULTY, medalFor } from './config.js';
 import { GhostRecorder, GhostCar, loadGhost, saveGhost } from './ghost.js';
 import { createRacingLine } from './assists.js';
-import { COMPOUNDS, COMPOUND_ORDER } from './tyres.js';
+import { COMPOUNDS, COMPOUND_ORDER, tyreGuide, wearMultiplier } from './tyres.js';
+import { compoundsUsed, TL_FREE } from './rules.js';
 import { formatTime } from './util.js';
 
 // Saved data from before the rename (apexline.*) is carried over once.
@@ -27,7 +28,8 @@ const STORE_SETTINGS = 'rove.settings.v1';
 const STORE_RECORD = 'rove.record.v1';
 const STORE_TRIAL = 'rove.trial.v1';
 const STORE_STATS = 'rove.stats.v1';
-const TILT_DEG = { low: 32, normal: 24, high: 16 };
+const TILT_DEG = { low: 34, normal: 26, high: 18 };
+const STEER_SCALE = { low: 0.6, normal: 0.8, high: 1.0 };
 
 const IS_MOBILE = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 const CONTROL_MODES = ['tilt', 'swipe', 'buttons'];
@@ -85,6 +87,7 @@ export function createGame(container) {
   input.mode = settings.controls;
   input.autoGas = settings.autoGas;
   input.tilt.fullDeg = TILT_DEG[settings.tiltSens];
+  input.steerScale = STEER_SCALE[settings.tiltSens];
   let booted = false;
 
   const cb = {
@@ -104,11 +107,12 @@ export function createGame(container) {
       saveSettings(s);
       if (key === 'controls') { input.mode = s.controls; input.clear(); if (s.controls === 'tilt') enableTilt(true); }
       if (key === 'autoGas') input.autoGas = s.autoGas;
-      if (key === 'tiltSens') input.tilt.fullDeg = TILT_DEG[s.tiltSens];
+      if (key === 'tiltSens') { input.tilt.fullDeg = TILT_DEG[s.tiltSens]; input.steerScale = STEER_SCALE[s.tiltSens]; }
       if (key === 'tod') applyTimeOfDay();
       if (key === 'line') updateLineVisibility();
       if ((key === 'tc' || key === 'abs' || key === 'stab') && race) race.player.assist[key] = s[key];
       if ((key === 'team' || key === 'mode') && state === 'title') setupRace();
+      if (key === 'laps' || key === 'wear') refreshGuide();
       if (key === 'sound') audio.setMuted(!s.sound);
       if (key === 'quality') applyQuality(true);
     },
@@ -118,6 +122,7 @@ export function createGame(container) {
   ui.setRecord(loadRecord());
   ui.setTrialRecord(loadTrialBest());
   ui.setStats(loadStats());
+  const refreshGuide = () => ui.setTyreGuide(tyreGuide(track, settings.laps, wearMultiplier(settings.wear, settings.laps)), settings.wear !== 'off' && settings.laps >= 2);
 
   const renderer = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -130,6 +135,7 @@ export function createGame(container) {
 
   const track = buildTrack();
   ui.buildMinimap(track);
+  refreshGuide();
   const world = buildWorld(scene, track, { shadows: settings.quality !== 'low', shadowSize: IS_MOBILE ? 1024 : 2048 });
   const fx = new CarEffects(scene);
   const racingLine = createRacingLine(scene, track);
@@ -187,7 +193,7 @@ export function createGame(container) {
   function useSwipeInstead(msg) {
     settings.controls = 'swipe'; input.mode = 'swipe';
     ui.syncSettings(); saveSettings(settings);
-    ui.toast(msg, 'bad', 2600);
+    ui.toast(msg, 'bad', 6000);
   }
   function enableTilt(announce) {
     input.tilt.enable().then((ok) => {
@@ -199,8 +205,14 @@ export function createGame(container) {
   function checkTiltAlive() {
     setTimeout(() => {
       if (disposed || settings.controls !== 'tilt' || input.tilt.alive || !ui.touchMode) return;
-      useSwipeInstead('No tilt sensor found — using swipe steering');
-    }, 1500);
+      const why = {
+        insecure: 'Tilt blocked: this browser only allows motion sensors on https pages',
+        denied: 'Tilt blocked: allow "Motion sensors" in the browser settings',
+        unsupported: 'This browser has no motion sensors',
+      }[input.tilt.problem] || 'No tilt data - in Brave: Settings > Site settings > Motion sensors > Allow';
+      ui.toast(why, 'bad', 6000);
+      useSwipeInstead(why);
+    }, 2000);
   }
   const portraitMq = window.matchMedia ? window.matchMedia('(orientation: portrait)') : null;
   function checkPortrait() {
@@ -315,6 +327,7 @@ export function createGame(container) {
     wrongWay = 0;
     recorder.reset();
     racingLine.reset();
+    resetCorners();
     ghost = race.trial ? loadGhost() : null;
     if (race.trial) spawnGhostCar(); else disposeGhostCar();
     ui.setTrial(race.trial, ghost ? ghost.time : Infinity, loadTrialBest());
@@ -482,6 +495,12 @@ export function createGame(container) {
           fx.sparks(e.x, e.z, 18);
           if (e.car === player) { rig.addShake(0.8); vibrate([40, 30, 80]); }
           break;
+        case 'penalty':
+          if (e.car === player) { ui.toast(`${e.seconds} SECOND PENALTY  •  ${e.reason.toUpperCase()}`, 'bad', 4000); vibrate([60, 40, 60]); audio.beep(300, 0.4, 0.2); }
+          break;
+        case 'trackLimits':
+          if (e.car === player) ui.toast(e.warning ? `TRACK LIMITS  •  WARNING ${e.count}/${TL_FREE}  •  LAP TIME DELETED` : 'TRACK LIMITS  •  LAP TIME DELETED', 'yellow', 3000);
+          break;
         case 'puncture':
           if (e.car === player) { ui.toast('PUNCTURE!  BOX THIS LAP', 'bad', 3000); vibrate(120); }
           break;
@@ -521,6 +540,35 @@ export function createGame(container) {
     ui.setTrial(true, ghost ? ghost.time : Infinity, loadTrialBest());
   }
 
+  // ------------------------------------------------------------------ corner analysis (player telemetry)
+  let corners = [];
+  function buildCorners() {
+    const L = track.line, N = track.N, f = L.fast;
+    corners = [];
+    for (let i = 0; i < N; i++) {
+      if (!(f[i] < 62 && f[i] <= f[(i + N - 1) % N] && f[i] <= f[(i + 1) % N])) continue;
+      // a real corner: at least 10 m/s slower than the fastest point in the 250 m before it
+      let before = 0;
+      for (let k = 1; k <= 80; k++) before = Math.max(before, f[(i - k + N) % N]);
+      if (before - f[i] >= 10) corners.push({ i, line: f[i], best: Infinity, cur: Infinity });
+    }
+    corners.forEach((c, k) => { c.n = k + 1; });
+  }
+  buildCorners();
+  function resetCorners() { corners.forEach((c) => { c.best = Infinity; c.cur = Infinity; }); }
+  function trackCorners(p) {
+    if (!p || p.q.i === undefined) return;
+    const N = track.N;
+    for (const c of corners) {
+      let d = p.q.i - c.i; if (d > N / 2) d -= N; else if (d < -N / 2) d += N;
+      if (Math.abs(d) <= 25) c.cur = Math.min(c.cur, p.speed);
+      else if (d > 25 && d < 60 && c.cur < Infinity) { c.best = Math.max(c.best === Infinity ? 0 : c.best, c.cur); c.cur = Infinity; }
+    }
+  }
+  function cornerRows() {
+    return corners.map((c) => ({ n: c.n, you: c.best === Infinity ? null : Math.round(c.best * 3.6), line: Math.round(c.line * 3.6) }));
+  }
+
   function finalizeRace() {
     race.finishAll();
     const results = race.results();
@@ -538,6 +586,9 @@ export function createGame(container) {
     if (me.finished && (!prevPos || me.pos < prevPos)) st.bestPos[settings.difficulty] = me.pos;
     saveStats(st);
     ui.showResults(results, p, race.laps, newRecord);
+    const rows = cornerRows();
+    ui.showCorners(rows);
+    try { localStorage.setItem('rove.telemetry.v1', JSON.stringify({ date: Date.now(), laps: race.laps, best: p.bestLap, corners: rows })); } catch (e) { /* ignore */ }
     const lvl = (DIFFICULTY[settings.difficulty] || DIFFICULTY.normal).label;
     const bp = st.bestPos[settings.difficulty];
     if (bp) ui.el.resMsg.textContent += ` Best on ${lvl}: P${bp}${prevPos && bp < prevPos ? ' (new!)' : ''}.`;
@@ -586,6 +637,7 @@ export function createGame(container) {
       if (diff > 2.1 && p.speed > 3) wrongWay += dt; else wrongWay = Math.max(0, wrongWay - dt * 2);
       if (wrongWay > 1.0) ui.banner('WRONG WAY', 'warn');
       else if (neutralBanner()) ui.banner(neutralBanner(), 'yellow');
+      else if (p.blue) ui.banner('BLUE FLAG  •  LET THE LEADERS PASS', 'blue');
       else if (p.stuckTimer > 4) ui.banner(ui.touchMode ? 'TAP ⟲ TO RESET ON TRACK' : 'PRESS R TO RESET ON TRACK', 'info');
       else if (pitHint(p)) ui.banner(pitHint(p), 'info');
       else if (!ui.el.banner.textContent.startsWith('FINAL')) ui.banner('');
@@ -595,6 +647,9 @@ export function createGame(container) {
   /** "Box this lap" call from the pit wall when tyres are gone or the wing is broken. */
   function pitHint(p) {
     if (race.trial || p.pit.state !== 'none' || p.finished) return '';
+    // FIA: second compound still missing and the race is running out
+    if (race.rules && race.rules.mandatoryCompounds && compoundsUsed(p) < 2 && race.laps - p.lapsDone <= Math.max(1, Math.ceil(race.laps / 2)) && p.q.u > -1000 && p.q.u < -330)
+      return 'MANDATORY STOP: FIT A DIFFERENT COMPOUND  •  PIT ENTRY ON THE RIGHT ▸';
     if (race.laps - p.lapsDone < 2) return '';
     const u = p.q.u;
     if (!(u > -1000 && u < -330)) return '';
@@ -661,6 +716,7 @@ export function createGame(container) {
       case 'finishing': {
         simulate(dt);
         racingLine.update(p);
+        if (state === 'racing') trackCorners(p);
         if (race.trial && race.state === 'racing') {
           const lapT = race.time - p.lapStart;
           recorder.sample(lapT, p);
@@ -700,8 +756,13 @@ export function createGame(container) {
     }
   }
 
+  let horizon = 0;
   function followCamera(dt, p) {
     rig.update(dt, p, timeAcc);
+    // tilt steering: the picture leans with the phone so the horizon stays level in the real world
+    const lean = settings.controls === 'tilt' && ui.touchMode && input.tilt.alive ? Math.max(-0.6, Math.min(0.6, input.tilt.angle)) : 0;
+    horizon += (lean - horizon) * Math.min(1, 12 * dt);
+    if (Math.abs(horizon) > 0.001) camera.rotateZ(-horizon);
     focus.x = p.x; focus.z = p.z;
   }
 

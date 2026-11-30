@@ -56,12 +56,14 @@ export function createRacingLine(scene, track) {
       if (!mesh.visible) return;
       const i0 = car.q.i;
       const v = car.speed;
+      const target = L.fast || L.speed;
       // reset what is now behind us
       if (lastI >= 0) for (let k = -BEHIND - 30; k < -BEHIND; k++) paint((i0 + k + N * 4) % N, BASE);
       for (let k = -BEHIND; k <= AHEAD; k++) {
         const j = (i0 + k + N * 4) % N;
-        const r = v / Math.max(1, L.speed[j]);
-        let c = r < 0.93 ? GREEN : r < 1.03 ? YELLOW : RED;
+        // like the speed-dependent lines in racing games: compare against the car's real limits
+        const over = v - target[j];
+        let c = over > 3 ? RED : over > -4 ? YELLOW : GREEN;
         if (k > AHEAD - 25) c = BASE; // fade back into the neutral line
         paint(j, c);
       }

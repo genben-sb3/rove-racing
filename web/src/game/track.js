@@ -353,7 +353,31 @@ function computeRacingLine(track) {
     }
   }
 
-  track.line = { off, x: lx, z: lz, seg: lseg, curv: lkS, speed: prof };
+  // assist profile for the on-track line / corner analysis: what the car can really do
+  // (99 % of cornering grip, 95 % of the real braking capability) - the AI keeps `speed`
+  const fast = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    const denom = lkS[i] - PHYS.gripAero * 0.99;
+    fast[i] = denom <= 1e-7 ? vTop : Math.min(vTop, Math.sqrt((PHYS.gripBase * 0.99) / denom));
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    for (let n = 0; n < N; n++) {
+      const i = (N - 1 - n) % N, j = (i + 1) % N, vj = fast[j];
+      const grip = PHYS.gripBase + PHYS.gripAero * vj * vj;
+      const lat = Math.min(0.8, (lkS[i] * vj * vj) / grip);
+      const aB = 0.95 * grip * Math.sqrt(1 - lat * lat);
+      const vmax = Math.sqrt(vj * vj + 2 * aB * lseg[i]);
+      if (vmax < fast[i]) fast[i] = vmax;
+    }
+    for (let n = 0; n < N; n++) {
+      const i = n % N, j = (i + 1) % N, vi = fast[i];
+      const aA = Math.max(1.5, Math.min(PHYS.accelMax, PHYS.power / Math.max(vi, 5)) * 0.95 - PHYS.drag * vi * vi);
+      const vmax = Math.sqrt(vi * vi + 2 * aA * lseg[i]);
+      if (vmax < fast[j]) fast[j] = vmax;
+    }
+  }
+
+  track.line = { off, x: lx, z: lz, seg: lseg, curv: lkS, speed: prof, fast };
   let len = 0; for (let i = 0; i < N; i++) len += lseg[i];
   track.line.length = len;
 }
