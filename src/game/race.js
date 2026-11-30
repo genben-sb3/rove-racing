@@ -1,0 +1,271 @@
+// Race logic: grid, laps, checkpoints, positions, results. No rendering here.
+import { TEAMS, DRIVERS, PLAYER, DIFFICULTY, GRID_SIZE, PLAYER_GRID_SLOT, CHECKPOINT_COUNT } from './config.js';
+import { Car, stepCar, collideWalls, collideCars } from './physics.js';
+import { AIDriver } from './ai.js';
+import { mulberry32 } from './util.js';
+
+const STUCK_AI_RESPAWN = 3.5;
+
+export class Race {
+  constructor(track, settings) {
+    this.track = track;
+    this.settings = settings;
+    this.laps = settings.laps;
+    this.state = 'grid';        // grid | racing
+    this.time = 0;
+    this.events = [];
+    this.finishCount = 0;
+    this.bestLap = { time: Infinity, car: null };
+    this.cpLen = track.length / CHECKPOINT_COUNT;
+    this.simTime = 0;
+
+    const diff = DIFFICULTY[settings.difficulty] || DIFFICULTY.normal;
+    const rand = mulberry32(settings.seed || 1337);
+    const playerTeam = TEAMS.find((t) => t.id === settings.teamId) || TEAMS[0];
+    const aiTeams = TEAMS.filter((t) => t !== playerTeam);
+
+    this.cars = [];
+    this.drivers = [];
+    const slots = [];
+    for (let k = 0; k < GRID_SIZE; k++) if (k !== PLAYER_GRID_SLOT) slots.push(k);
+
+    // AI
+    slots.forEach((slot, i) => {
+      const drv = DRIVERS[i % DRIVERS.length];
+      const car = new Car({
+        id: `ai${i}`, name: drv.name, code: drv.code, num: drv.num,
+        team: aiTeams[i % aiTeams.length], isPlayer: false, slot,
+      });
+      const skill = diff.skill + (3.5 - slot) * 0.004 + (rand() - 0.5) * 2 * diff.spread;
+      const aggression = Math.min(1, Math.max(0.1, diff.aggression + (rand() - 0.5) * 0.4));
+      const ai = new AIDriver(car, track, { skill, aggression, phase: rand() * 6.28 });
+      car.ai = ai;
+      this.cars.push(car);
+    });
+
+    // Player
+    const player = new Car({
+      id: 'player', name: PLAYER.name, code: PLAYER.code, num: PLAYER.num,
+      team: playerTeam, isPlayer: true, slot: PLAYER_GRID_SLOT,
+    });
+    player.ai = new AIDriver(player, track, { skill: 0.8, aggression: 0.3 }); // autopilot after finishing
+    this.cars.push(player);
+    this.player = player;
+
+    this.cars.sort((a, b) => a.slot - b.slot);
+    this.cars.forEach((c) => this.placeOnGrid(c));
+    this.updatePositions();
+  }
+
+  placeOnGrid(car) {
+    const g = this.track.gridSlot(car.slot);
+    car.place(g.x, g.z, g.heading, 0);
+    car.hold = true;
+    car.q = this.track.query(car.x, car.z, -1, car.q);
+    car.hint = car.q.i;
+    car.progress = g.s;
+    car.prevS = car.q.s;
+    car.lapsDone = 0; car.cpPassed = 0; car.finished = false; car.lapStart = 0;
+    car.curSplits = []; car.bestSplits = null;
+  }
+
+  start() {
+    this.state = 'racing';
+    this.time = 0;
+    this.cars.forEach((c) => { c.hold = false; c.lapStart = 0; });
+  }
+
+  drainEvents() {
+    const e = this.events;
+    this.events = [];
+    return e;
+  }
+
+  /** Advance the simulation by dt. playerCtl: {steer, throttle, brake, handbrake} */
+  step(dt, playerCtl) {
+    const { cars, track } = this;
+    const racing = this.state === 'racing';
+    if (racing) this.time += dt;
+    this.simTime += dt;
+
+    for (let i = 0; i < cars.length; i++) {
+      const car = cars[i];
+      let ctl;
+      if (car.hold) ctl = car.isPlayer ? playerCtl : IDLE;
+      else if (car.finished) ctl = car.ai.control(dt, cars, 'cooldown');
+      else if (car.isPlayer) ctl = playerCtl;
+      else ctl = car.ai.control(dt, cars, 'race');
+      stepCar(car, dt, track, ctl);
+    }
+    for (let i = 0; i < cars.length; i++) {
+      const c = cars[i];
+      collideWalls(c, track, this.events);
+    }
+    for (let i = 0; i < cars.length; i++) {
+      for (let j = i + 1; j < cars.length; j++) collideCars(cars[i], cars[j], this.events);
+    }
+    for (let i = 0; i < cars.length; i++) collideWalls(cars[i], track, this.events);
+
+    for (let i = 0; i < cars.length; i++) this.updateProgress(cars[i], dt);
+    if (racing) {
+      this.updateSlipstream(dt);
+      this.updateStuck(dt);
+    }
+    this.updatePositions();
+  }
+
+  updateProgress(car, dt) {
+    const track = this.track, L = track.length;
+    const q = track.query(car.x, car.z, car.hint, car.q);
+    car.q = q; car.hint = q.i;
+    let d = q.s - car.prevS;
+    if (d > L / 2) d -= L; else if (d < -L / 2) d += L;
+    car.prevProgress = car.progress;
+    car.progress += d;
+    car.prevS = q.s;
+    if (this.state !== 'racing' || car.hold) return;
+
+    // checkpoints (gates every L / CHECKPOINT_COUNT, gate 0 = start/finish line)
+    const gates = car.progress > 0 ? Math.floor(car.progress / this.cpLen) : 0;
+    while (car.cpPassed < gates) {
+      car.cpPassed++;
+      const gateProg = car.cpPassed * this.cpLen;
+      const frac = (gateProg - car.prevProgress) / Math.max(1e-6, car.progress - car.prevProgress);
+      const tCross = this.time - dt + dt * Math.min(1, Math.max(0, frac));
+      const idx = car.cpPassed % CHECKPOINT_COUNT;
+      if (idx !== 0) {
+        const split = tCross - car.lapStart;
+        car.curSplits[idx] = split;
+        const delta = car.bestSplits && car.bestSplits[idx] != null ? split - car.bestSplits[idx] : null;
+        this.events.push({ type: 'checkpoint', car, index: idx, total: CHECKPOINT_COUNT, split, delta });
+      } else {
+        // crossing the line: lap complete (all gates were passed in order)
+        const lapTime = tCross - car.lapStart;
+        car.lapsDone++;
+        car.lapTimes.push(lapTime);
+        car.lastLap = lapTime;
+        car.lapStart = tCross;
+        let personalBest = false;
+        if (lapTime < car.bestLap) {
+          car.bestLap = lapTime; personalBest = true;
+          car.bestSplits = car.curSplits.slice();
+        }
+        car.curSplits = [];
+        let fastest = false;
+        if (lapTime < this.bestLap.time) { this.bestLap = { time: lapTime, car }; fastest = true; }
+        this.events.push({ type: 'lap', car, lap: car.lapsDone, time: lapTime, personalBest, fastest });
+        if (car.lapsDone >= this.laps && !car.finished) {
+          car.finished = true;
+          car.finishTime = tCross;
+          car.finishOrder = ++this.finishCount;
+          this.events.push({ type: 'finish', car, time: tCross, position: car.finishOrder });
+        }
+      }
+    }
+  }
+
+  updatePositions() {
+    const order = this.cars.slice().sort((a, b) => {
+      if (a.finished && b.finished) return a.finishTime - b.finishTime;
+      if (a.finished) return -1;
+      if (b.finished) return 1;
+      return b.progress - a.progress;
+    });
+    this.order = order;
+    for (let i = 0; i < order.length; i++) {
+      const c = order[i];
+      c.pos = i + 1;
+      const ahead = order[i - 1];
+      c.gapAhead = ahead ? (ahead.finished && c.finished ? c.finishTime - ahead.finishTime : Math.max(0, ahead.progress - c.progress) / Math.max(c.speed, 28)) : 0;
+      c.gapLeader = i === 0 ? 0 : (order[0].finished && c.finished ? c.finishTime - order[0].finishTime : Math.max(0, order[0].progress - c.progress) / Math.max(c.speed, 28));
+    }
+    for (let i = 0; i < order.length; i++) {
+      const behind = order[i + 1];
+      order[i].gapBehind = behind ? behind.gapAhead : 0;
+    }
+  }
+
+  updateSlipstream(dt) {
+    const L = this.track.length;
+    for (const car of this.cars) {
+      let best = 0;
+      if (car.speed > 30) {
+        for (const o of this.cars) {
+          if (o === car) continue;
+          let dso = o.q.s - car.q.s;
+          if (dso > L / 2) dso -= L; else if (dso < -L / 2) dso += L;
+          if (dso > 4 && dso < 30 && Math.abs(o.q.d - car.q.d) < 2.6) best = Math.max(best, 1 - (dso - 4) / 26);
+        }
+      }
+      car.tow += (best - car.tow) * Math.min(1, 5 * dt);
+    }
+  }
+
+  updateStuck(dt) {
+    for (const car of this.cars) {
+      if (car.finished) { car.stuckTimer = 0; continue; }
+      const offRoad = car.surface === 'grass' || car.surface === 'gravel';
+      if (car.speed < 2.2 || (offRoad && car.speed < 5)) car.stuckTimer += dt; else car.stuckTimer = 0;
+      if (!car.isPlayer && car.stuckTimer > STUCK_AI_RESPAWN) this.respawn(car);
+    }
+  }
+
+  /** Put a car back on the racing surface, facing along the track. */
+  respawn(car) {
+    const { track, cars } = this;
+    const L = track.length;
+    const oldS = car.q.s;
+    let s = oldS;
+    let tries = 0, p;
+    do {
+      p = track.pointAt(s, track.line.off[Math.floor(((s % L + L) % L) / (L / track.N)) % track.N] * 0.5);
+      let clear = true;
+      for (const o of cars) {
+        if (o === car) continue;
+        if (Math.hypot(o.x - p.x, o.z - p.z) < 7) { clear = false; break; }
+      }
+      if (clear) break;
+      s -= 8; tries++;
+    } while (tries < 8);
+    car.place(p.x, p.z, p.heading, 10);
+    car.q = track.query(car.x, car.z, -1, car.q);
+    car.hint = car.q.i;
+    let d = car.q.s - oldS;
+    if (d > L / 2) d -= L; else if (d < -L / 2) d += L;
+    car.progress += d;
+    car.prevS = car.q.s;
+    car.stuckTimer = 0;
+    car.ai && (car.ai.extra = 0, car.ai.passSide = 0);
+    this.events.push({ type: 'respawn', car });
+  }
+
+  /** Quickly simulate until every car has finished (used when the player is done). */
+  finishAll(maxSeconds = 150) {
+    const dt = 1 / 60;
+    let t = 0;
+    const idle = { steer: 0, throttle: 0, brake: 0, handbrake: false };
+    while (t < maxSeconds && this.cars.some((c) => !c.finished)) {
+      this.step(dt, idle);
+      t += dt;
+    }
+    this.events.length = 0;
+  }
+
+  results() {
+    const out = this.order.map((car, i) => ({
+      car,
+      pos: i + 1,
+      finished: car.finished,
+      time: car.finished ? car.finishTime : Infinity,
+      bestLap: car.bestLap,
+      laps: car.lapsDone,
+    }));
+    const winner = out[0];
+    out.forEach((r) => { r.gap = r.finished && winner.finished ? r.time - winner.time : null; });
+    return out;
+  }
+}
+
+const IDLE = { steer: 0, throttle: 0, brake: 0, handbrake: false };
+
+export { CHECKPOINT_COUNT };

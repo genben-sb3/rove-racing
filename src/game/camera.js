@@ -1,0 +1,134 @@
+// Camera rig: chase, far chase, hood and cockpit views plus a title-screen orbit.
+import * as THREE from 'three';
+import { clamp } from './util.js';
+
+export const CAMERA_MODES = ['Chase', 'Far chase', 'Hood', 'Cockpit'];
+
+const angDiff = (a, b) => {
+  let d = (a - b) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+};
+
+export class CameraRig {
+  constructor(camera) {
+    this.camera = camera;
+    this.mode = 0;
+    this.heading = 0;
+    this.pos = new THREE.Vector3();
+    this.look = new THREE.Vector3();
+    this.desired = new THREE.Vector3();
+    this.desiredLook = new THREE.Vector3();
+    this.shake = 0;
+    this.blend = 0;
+    this.orbitAngle = 0.6;
+    this.time = 0;
+    this.near = 0.3;
+  }
+
+  get modeName() { return CAMERA_MODES[this.mode]; }
+  get isCockpit() { return this.mode === 3; }
+
+  cycle() {
+    this.mode = (this.mode + 1) % CAMERA_MODES.length;
+    this.blend = 0.35;
+    return this.modeName;
+  }
+  setMode(m) { this.mode = m % CAMERA_MODES.length; }
+
+  addShake(a) { this.shake = Math.min(1, this.shake + a); }
+
+  /** Smoothly fly from wherever the camera is into the chase view. */
+  beginTransition(seconds = 2.4) { this.blend = seconds; }
+
+  snapTo(car) {
+    this.heading = car.heading;
+    this.blend = 0;
+    this.update(0.016, car, 0, true);
+  }
+
+  updateOrbit(dt, center, radius = 38) {
+    this.time += dt;
+    this.orbitAngle += dt * 0.1;
+    const a = this.orbitAngle;
+    this.desired.set(center.x + Math.cos(a) * radius, 9 + Math.sin(this.time * 0.25) * 2.5, center.z + Math.sin(a) * radius);
+    this.desiredLook.set(center.x, 1.2, center.z);
+    const k = 1 - Math.exp(-4 * dt);
+    this.pos.lerp(this.desired, this.pos.lengthSq() === 0 ? 1 : k);
+    this.look.lerp(this.desiredLook, k);
+    this.camera.position.copy(this.pos);
+    this.camera.lookAt(this.look);
+    this.setFov(48, dt);
+    this.setNear(0.3);
+  }
+
+  setFov(fov, dt) {
+    const cam = this.camera;
+    // widen the vertical FOV on portrait / narrow screens so the horizontal view stays usable
+    if (cam.aspect < 1.3) fov = Math.min(100, fov * (1 + (1.3 - cam.aspect) * 0.5));
+    const f = dt > 0 ? cam.fov + (fov - cam.fov) * (1 - Math.exp(-6 * dt)) : fov;
+    if (Math.abs(f - cam.fov) > 0.01) { cam.fov = f; cam.updateProjectionMatrix(); }
+  }
+  setNear(n) {
+    if (this.camera.near !== n) { this.camera.near = n; this.camera.updateProjectionMatrix(); }
+  }
+
+  update(dt, car, time, snap = false) {
+    this.time += dt;
+    const cam = this.camera;
+    const speed = car.speed;
+    const sp = clamp(speed / 90, 0, 1);
+    const mode = this.mode;
+
+    // smoothed heading: mostly the car's heading with a bit of velocity direction
+    let target = car.heading;
+    if (speed > 12 && mode < 2) target = car.heading + angDiff(Math.atan2(car.vx, car.vz), car.heading) * 0.4;
+    const kHead = mode === 0 ? 5.5 : mode === 1 ? 4 : 18;
+    this.heading += angDiff(target, this.heading) * (snap ? 1 : 1 - Math.exp(-kHead * dt));
+    const sx = Math.sin(this.heading), cz = Math.cos(this.heading);
+
+    let fov, lookDist, lookH;
+    if (mode === 0 || mode === 1) {
+      const dist = mode === 0 ? 7.3 + sp * 1.4 : 12.5 + sp * 2;
+      const height = mode === 0 ? 2.45 + sp * 0.35 : 4.8 + sp * 0.6;
+      this.desired.set(car.x - sx * dist, height, car.z - cz * dist);
+      lookDist = mode === 0 ? 7 : 9; lookH = mode === 0 ? 0.85 : 0.6;
+      fov = (mode === 0 ? 62 : 58) + sp * 16;
+      this.desiredLook.set(car.x + sx * lookDist, lookH, car.z + cz * lookDist);
+      this.setNear(0.3);
+    } else {
+      // locked to the car: hood or driver's eyes
+      const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+      const off = mode === 2 ? [1.12, 0.35] : [0.93, -0.12];
+      // slight yaw lead so the view looks into corners
+      const lead = clamp(-(car.yawRate + car.spin) * 0.08, -0.12, 0.12);
+      const ch = this.heading + lead;
+      this.desired.set(car.x + fx * off[1], off[0], car.z + fz * off[1]);
+      this.desiredLook.set(this.desired.x + Math.sin(ch) * 30, off[0] - (mode === 2 ? 0.9 : 0.5), this.desired.z + Math.cos(ch) * 30);
+      fov = (mode === 2 ? 74 : 82) + sp * 10;
+      this.setNear(mode === 3 ? 0.08 : 0.15);
+    }
+
+    // position smoothing (only meaningful for chase views / transitions)
+    this.blend = Math.max(0, this.blend - dt);
+    const smooth = this.blend > 0 ? 1 - Math.exp(-3.2 * dt) : mode < 2 ? 1 - Math.exp(-60 * dt) : 1;
+    if (snap || this.pos.lengthSq() === 0) { this.pos.copy(this.desired); this.look.copy(this.desiredLook); }
+    else { this.pos.lerp(this.desired, smooth); this.look.lerp(this.desiredLook, this.blend > 0 ? smooth : 1 - Math.exp(-40 * dt)); }
+
+    // shake: curbs/off-road, speed buzz, impacts
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+    let amp = this.shake * 0.35 + sp * sp * 0.012;
+    if (car.surface === 'curb') amp += 0.02 * sp;
+    else if (car.surface === 'grass' || car.surface === 'gravel') amp += 0.035 * sp;
+    if (mode >= 2) amp *= 0.7;
+    cam.position.set(
+      this.pos.x + (Math.random() - 0.5) * amp,
+      this.pos.y + (Math.random() - 0.5) * amp,
+      this.pos.z + (Math.random() - 0.5) * amp,
+    );
+    cam.lookAt(this.look);
+    if (mode >= 2) cam.rotateZ(clamp(car.accelLat * 0.0007, -0.035, 0.035));
+    this.setFov(fov, snap ? 0 : dt);
+  }
+}

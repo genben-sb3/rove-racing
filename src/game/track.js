@@ -1,0 +1,395 @@
+// Circuit model: a closed centripetal Catmull-Rom spline sampled at ~3 m,
+// plus lateral limits, curbs, gravel, pit lane, racing line and speed profile.
+// Convention: heading theta -> forward = (sin t, cos t) in (x, z).
+// Lateral coordinate d is positive to the RIGHT of the direction of travel,
+// right = (-tz, tx). The pit lane sits on the right of the main straight.
+import * as THREE from 'three';
+import { PHYS, CHECKPOINT_COUNT } from './config.js';
+
+// Control points (x, z) in metres. Index 0 is mid main-straight, heading +x.
+export const CONTROL_POINTS = [
+  [0, 0], [150, 0], [310, 0], [470, 0],
+  [575, 30], [640, 100], [650, 190],
+  [610, 270], [530, 310], [455, 370], [460, 450], [530, 500],
+  [600, 560], [595, 650], [520, 710],
+  [410, 730], [310, 700], [220, 650], [130, 650], [60, 710],
+  [-30, 770], [-150, 775], [-250, 730],
+  [-310, 650], [-300, 560], [-230, 490], [-180, 410], [-220, 330],
+  [-330, 290], [-430, 230], [-470, 130], [-440, 40],
+  [-380, -10], [-300, 0], [-150, 0],
+];
+
+export const CURB_W = 1.6;
+const TARGET_DS = 3.0;
+
+export const PIT = {
+  u0: -300, u1: -185, u2: 185, u3: 300, // entry start/parallel start/parallel end/exit end (m from the line)
+  width: 11.5,
+  gap: 2.0,       // pit road inner edge, metres beyond the asphalt edge
+  wallA: 0.5,     // pit wall lateral range relative to asphalt edge
+  wallB: 1.5,
+  limiterU0: -230, limiterU1: 230,
+};
+
+const TAU = Math.PI * 2;
+export function wrapAngle(a) {
+  a = (a + Math.PI) % TAU;
+  if (a < 0) a += TAU;
+  return a - Math.PI;
+}
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const smoothstep = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+
+export function buildTrack() {
+  const pts = CONTROL_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z));
+  const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
+  curve.arcLengthDivisions = 8000;
+  const rough = curve.getLength();
+  const N = Math.round(rough / TARGET_DS);
+
+  const cx = new Float64Array(N), cz = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    const p = curve.getPointAt(i / N);
+    cx[i] = p.x; cz[i] = p.z;
+  }
+  const S = new Float64Array(N + 1);
+  const segLen = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    segLen[i] = Math.hypot(cx[j] - cx[i], cz[j] - cz[i]);
+    S[i + 1] = S[i] + segLen[i];
+  }
+  const length = S[N];
+
+  const tx = new Float64Array(N), tz = new Float64Array(N);
+  const nx = new Float64Array(N), nz = new Float64Array(N); // right normal
+  const psi = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    const a = (i - 1 + N) % N, b = (i + 1) % N;
+    let dx = cx[b] - cx[a], dz = cz[b] - cz[a];
+    const l = Math.hypot(dx, dz);
+    dx /= l; dz /= l;
+    tx[i] = dx; tz[i] = dz;
+    nx[i] = -dz; nz[i] = dx;
+    psi[i] = Math.atan2(dx, dz);
+  }
+
+  // signed curvature (dtheta/ds, positive = left turn), smoothed
+  const kRaw = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    const a = (i - 2 + N) % N, b = (i + 2) % N;
+    kRaw[i] = wrapAngle(psi[b] - psi[a]) / (segLen[a] + segLen[(a + 1) % N] + segLen[(a + 2) % N] + segLen[(a + 3) % N]);
+  }
+  const curv = blur(kRaw, 3, 2);
+
+  // ---- width profile ----
+  const hw = new Float64Array(N);
+  const sToU = (s) => (s > length / 2 ? s - length : s);
+  for (let i = 0; i < N; i++) {
+    const u = sToU(S[i]);
+    // wide main straight, slightly narrower elsewhere
+    const main = 1 - smoothstep((Math.abs(u) - 420) / 120);
+    hw[i] = 7.4 + 1.9 * main;
+  }
+
+  // ---- curbs, gravel, runoff (per side) ----
+  const absK = curv.map((k) => Math.abs(k));
+  const curbOn = new Uint8Array(N);
+  for (let i = 0; i < N; i++) curbOn[i] = absK[i] > 0.0036 ? 1 : 0;
+  // grow curb runs slightly (corner entry/exit) and remove tiny runs
+  const grown = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    for (let k = -8; k <= 8; k++) if (curbOn[(i + k + N) % N]) { grown[i] = 1; break; }
+  }
+  removeShortRuns(grown, 14);
+  const curbL = new Uint8Array(N), curbR = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    if (!grown[i]) continue;
+    const u = sToU(S[i]);
+    curbL[i] = 1;
+    curbR[i] = (u > PIT.u0 - 30 && u < PIT.u3 + 30) ? 0 : 1;
+  }
+
+  const gravelL = new Float32Array(N), gravelR = new Float32Array(N);
+  const runL = new Float32Array(N), runR = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const k = curv[i];
+    const strength = clamp((Math.abs(k) - 0.0050) / 0.0030, 0, 1);
+    // outer side of a left turn is the right side
+    const outerRight = k > 0;
+    const g = 8.5 * strength;
+    if (outerRight) { gravelR[i] = g; } else { gravelL[i] = g; }
+    const extra = 5 * strength;
+    runL[i] = 9.5 + (outerRight ? 0 : extra);
+    runR[i] = 9.5 + (outerRight ? extra : 0);
+  }
+  const gravelLs = blur(gravelL, 6, 2), gravelRs = blur(gravelR, 6, 2);
+  const runLs = blur(runL, 6, 2), runRs = blur(runR, 6, 2);
+  for (let i = 0; i < N; i++) {
+    if (gravelLs[i] < 1.2) gravelLs[i] = 0;
+    if (gravelRs[i] < 1.2) gravelRs[i] = 0;
+  }
+
+  // ---- pit lane ----
+  const pitActive = new Uint8Array(N);
+  const pitE = new Float32Array(N);      // absolute lateral of inner edge (right side)
+  const pitOuter = new Float32Array(N);
+  const pitWall = new Uint8Array(N);
+  const barL = new Float32Array(N), barR = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const u = sToU(S[i]);
+    barL[i] = hw[i] + runLs[i];
+    barR[i] = hw[i] + runRs[i];
+    if (u < PIT.u0 || u > PIT.u3) continue;
+    pitActive[i] = 1;
+    const inner = hw[i] - PIT.width;
+    const par = hw[i] + PIT.gap;
+    let e;
+    if (u < PIT.u1) e = inner + (par - inner) * smoothstep((u - PIT.u0) / (PIT.u1 - PIT.u0));
+    else if (u <= PIT.u2) e = par;
+    else e = par + (inner - par) * smoothstep((u - PIT.u2) / (PIT.u3 - PIT.u2));
+    pitE[i] = e;
+    pitOuter[i] = e + PIT.width;
+    if (u >= PIT.u1 && u <= PIT.u2) pitWall[i] = 1;
+    barR[i] = Math.max(barR[i], pitOuter[i] + 1.4);
+  }
+
+  const track = {
+    N, length, S, segLen, cx, cz, tx, tz, nx, nz, psi, curv, hw,
+    curbL, curbR, gravelL: gravelLs, gravelR: gravelRs, barL, barR,
+    pitActive, pitE, pitOuter, pitWall,
+    sToU,
+    checkpoints: Array.from({ length: CHECKPOINT_COUNT }, (_, k) => (k * length) / CHECKPOINT_COUNT),
+  };
+
+  // --------------------------------------------------------------------
+  // Spatial queries
+  // --------------------------------------------------------------------
+  const WIN = 26;
+  track.query = function query(x, z, hint = -1, out = {}) {
+    let bi = 0, bd = Infinity;
+    if (hint >= 0) {
+      for (let k = -WIN; k <= WIN; k++) {
+        const i = (hint + k + N) % N;
+        const dx = x - cx[i], dz = z - cz[i];
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bd) { bd = d2; bi = i; }
+      }
+    }
+    if (hint < 0 || bd > 1600) {
+      bd = Infinity;
+      for (let i = 0; i < N; i++) {
+        const dx = x - cx[i], dz = z - cz[i];
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bd) { bd = d2; bi = i; }
+      }
+    }
+    let bestJ = bi, bestT = 0, bestD2 = Infinity;
+    for (let c = 0; c < 2; c++) {
+      const j = c === 0 ? (bi - 1 + N) % N : bi;
+      const j1 = (j + 1) % N;
+      const abx = cx[j1] - cx[j], abz = cz[j1] - cz[j];
+      const L2 = abx * abx + abz * abz;
+      let t = ((x - cx[j]) * abx + (z - cz[j]) * abz) / L2;
+      t = clamp(t, 0, 1);
+      const px = cx[j] + abx * t, pz = cz[j] + abz * t;
+      const d2 = (x - px) * (x - px) + (z - pz) * (z - pz);
+      if (d2 < bestD2) { bestD2 = d2; bestJ = j; bestT = t; }
+    }
+    const j = bestJ, j1 = (j + 1) % N, t = bestT;
+    let ttx = tx[j] + (tx[j1] - tx[j]) * t;
+    let ttz = tz[j] + (tz[j1] - tz[j]) * t;
+    const tl = Math.hypot(ttx, ttz);
+    ttx /= tl; ttz /= tl;
+    const px = cx[j] + (cx[j1] - cx[j]) * t, pz = cz[j] + (cz[j1] - cz[j]) * t;
+    out.i = j; out.t = t;
+    out.near = t > 0.5 ? j1 : j;
+    out.s = S[j] + segLen[j] * t;
+    out.tx = ttx; out.tz = ttz;
+    out.nx = -ttz; out.nz = ttx;
+    out.d = (x - px) * out.nx + (z - pz) * out.nz;
+    out.hw = hw[j] + (hw[j1] - hw[j]) * t;
+    out.barL = barL[j] + (barL[j1] - barL[j]) * t;
+    out.barR = barR[j] + (barR[j1] - barR[j]) * t;
+    out.pit = pitActive[j] && pitActive[j1] ? 1 : 0;
+    out.pitE = pitE[j] + (pitE[j1] - pitE[j]) * t;
+    out.pitOuter = pitOuter[j] + (pitOuter[j1] - pitOuter[j]) * t;
+    out.wall = pitWall[j] && pitWall[j1] ? 1 : 0;
+    out.u = sToU(out.s);
+    return out;
+  };
+
+  /** Surface type for a query result. */
+  track.surface = function surface(q) {
+    const d = q.d;
+    const ad = Math.abs(d);
+    if (ad <= q.hw) return 'asphalt';
+    if (d > 0 && q.pit && d <= q.pitOuter) return 'pit';
+    const o = ad - q.hw;
+    const i = q.near;
+    const curb = d > 0 ? curbR[i] : curbL[i];
+    if (curb && o <= CURB_W) return 'curb';
+    const gw = d > 0 ? gravelRs[i] : gravelLs[i];
+    if (gw > 0 && o > CURB_W && o <= CURB_W + gw) return 'gravel';
+    return 'grass';
+  };
+
+  /** True when the car is inside the pit lane speed-limiter zone. */
+  track.inPitLane = function inPitLane(q) {
+    return q.pit && q.d > q.hw + 1.0 && q.u > PIT.limiterU0 && q.u < PIT.limiterU1;
+  };
+
+  /** World position of (s, lateral d). */
+  track.pointAt = function pointAt(s, d = 0, out = {}) {
+    s = ((s % length) + length) % length;
+    let j = Math.min(N - 1, Math.floor(s / (length / N)));
+    while (S[j] > s) j = (j - 1 + N) % N;
+    while (j < N - 1 && S[j + 1] <= s) j++;
+    const j1 = (j + 1) % N;
+    const t = clamp((s - S[j]) / segLen[j], 0, 1);
+    let ttx = tx[j] + (tx[j1] - tx[j]) * t, ttz = tz[j] + (tz[j1] - tz[j]) * t;
+    const tl = Math.hypot(ttx, ttz); ttx /= tl; ttz /= tl;
+    const px = cx[j] + (cx[j1] - cx[j]) * t, pz = cz[j] + (cz[j1] - cz[j]) * t;
+    out.x = px - ttz * d;
+    out.z = pz + ttx * d;
+    out.heading = Math.atan2(ttx, ttz);
+    out.tx = ttx; out.tz = ttz;
+    return out;
+  };
+
+  /** Starting grid slot k (0 = pole). */
+  track.gridSlot = function gridSlot(k) {
+    const row = k >> 1;
+    const s = -(9 + row * 10.5) - (k & 1 ? 5 : 0);
+    const d = k & 1 ? 3.5 : -3.5;
+    const p = track.pointAt(s, d);
+    return { s, d, x: p.x, z: p.z, heading: p.heading };
+  };
+
+  computeRacingLine(track);
+  return track;
+}
+
+// ------------------------------------------------------------------------
+// Racing line + speed profile
+// ------------------------------------------------------------------------
+function computeRacingLine(track) {
+  const { N, cx, cz, nx, nz, hw, segLen } = track;
+  const off = new Float64Array(N);
+  const maxOff = new Float64Array(N);
+  for (let i = 0; i < N; i++) maxOff[i] = Math.max(0.5, hw[i] - 2.6);
+
+  const lx = new Float64Array(N), lz = new Float64Array(N);
+  const place = () => {
+    for (let i = 0; i < N; i++) { lx[i] = cx[i] + nx[i] * off[i]; lz[i] = cz[i] + nz[i] * off[i]; }
+  };
+  place();
+  const passes = [[14, 160], [8, 160], [4, 140], [2, 120], [1, 100]];
+  for (const [k, iters] of passes) {
+    for (let it = 0; it < iters; it++) {
+      for (let i = 0; i < N; i++) {
+        const a = (i - k + N) % N, b = (i + k) % N;
+        const mx = (lx[a] + lx[b]) * 0.5, mz = (lz[a] + lz[b]) * 0.5;
+        const o = (mx - cx[i]) * nx[i] + (mz - cz[i]) * nz[i];
+        off[i] = clamp(off[i] + (o - off[i]) * 0.5, -maxOff[i], maxOff[i]);
+        lx[i] = cx[i] + nx[i] * off[i];
+        lz[i] = cz[i] + nz[i] * off[i];
+      }
+    }
+  }
+  // final light smoothing of offsets
+  const smoothOff = blur(off, 3, 2);
+  for (let i = 0; i < N; i++) {
+    off[i] = clamp(smoothOff[i], -maxOff[i], maxOff[i]);
+    lx[i] = cx[i] + nx[i] * off[i];
+    lz[i] = cz[i] + nz[i] * off[i];
+  }
+
+  // line segment lengths + curvature (Menger, 3 sample spacing)
+  const lseg = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    lseg[i] = Math.hypot(lx[j] - lx[i], lz[j] - lz[i]);
+  }
+  const lk = new Float64Array(N);
+  const K = 3;
+  for (let i = 0; i < N; i++) {
+    const a = (i - K + N) % N, b = (i + K) % N;
+    const ax = lx[i] - lx[a], az = lz[i] - lz[a];
+    const bx = lx[b] - lx[i], bz = lz[b] - lz[i];
+    const cxx = lx[b] - lx[a], czz = lz[b] - lz[a];
+    const cross = ax * bz - az * bx;
+    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz), lc = Math.hypot(cxx, czz);
+    lk[i] = (2 * Math.abs(cross)) / Math.max(1e-6, la * lb * lc);
+  }
+  const lkS = blur(lk, 2, 2);
+
+  // speed limit from grip: v^2 k = (g0 + ga v^2) * safe
+  const SAFE = 0.94;
+  const vTop = 94;
+  const prof = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    const k = lkS[i];
+    const denom = k - PHYS.gripAero * SAFE;
+    prof[i] = denom <= 1e-7 ? vTop : Math.min(vTop, Math.sqrt((PHYS.gripBase * SAFE) / denom));
+  }
+  // braking pass (backwards) and acceleration pass (forwards), twice for the loop
+  for (let pass = 0; pass < 3; pass++) {
+    for (let n = 0; n < N * 1; n++) {
+      const i = (N - 1 - n) % N;
+      const j = (i + 1) % N;
+      const vj = prof[j];
+      const aB = 0.80 * (PHYS.brakeBase + PHYS.brakeAero * vj * vj) * (1 - Math.min(0.5, lkS[i] * vj * vj / (PHYS.gripBase + PHYS.gripAero * vj * vj)));
+      const vmax = Math.sqrt(vj * vj + 2 * aB * lseg[i]);
+      if (vmax < prof[i]) prof[i] = vmax;
+    }
+    for (let n = 0; n < N; n++) {
+      const i = n % N;
+      const j = (i + 1) % N;
+      const vi = prof[i];
+      const aA = Math.max(1.5, Math.min(PHYS.accelMax, PHYS.power / Math.max(vi, 5)) * 0.9 - PHYS.drag * vi * vi);
+      const vmax = Math.sqrt(vi * vi + 2 * aA * lseg[i]);
+      if (vmax < prof[j]) prof[j] = vmax;
+    }
+  }
+
+  track.line = { off, x: lx, z: lz, seg: lseg, curv: lkS, speed: prof };
+  let len = 0; for (let i = 0; i < N; i++) len += lseg[i];
+  track.line.length = len;
+}
+
+// ------------------------------------------------------------------------
+// helpers
+// ------------------------------------------------------------------------
+/** Circular box blur, repeated `passes` times with radius r. */
+export function blur(arr, r, passes = 1) {
+  const n = arr.length;
+  let src = Float64Array.from(arr);
+  let dst = new Float64Array(n);
+  for (let p = 0; p < passes; p++) {
+    for (let i = 0; i < n; i++) {
+      let sum = 0;
+      for (let k = -r; k <= r; k++) sum += src[(i + k + n) % n];
+      dst[i] = sum / (2 * r + 1);
+    }
+    [src, dst] = [dst, src];
+  }
+  return src;
+}
+
+function removeShortRuns(flags, minLen) {
+  const n = flags.length;
+  // find a start index that is 0 (so runs don't wrap)
+  let start = flags.indexOf(0);
+  if (start < 0) return;
+  let i = 0;
+  while (i < n) {
+    const idx = (start + i) % n;
+    if (flags[idx]) {
+      let len = 0;
+      while (i + len < n && flags[(start + i + len) % n]) len++;
+      if (len < minLen) for (let k = 0; k < len; k++) flags[(start + i + k) % n] = 0;
+      i += len;
+    } else i++;
+  }
+}
