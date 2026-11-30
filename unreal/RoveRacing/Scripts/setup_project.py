@@ -251,16 +251,21 @@ import_car()
 
 # ----------------------------------------------------------------------------- level
 def make_level():
-    les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     if eal.does_asset_exist(MAP_PATH):
-        les.load_level(MAP_PATH)
-        log(f"level {MAP_PATH} already exists - opened it")
+        log(f"level {MAP_PATH} already exists")
         return
     ensure_dir("/Game/Rove/Maps")
-    les.new_level(MAP_PATH)
-    les.save_current_level()
-    log(f"created level {MAP_PATH}")
+    # works in the full editor and when run headless via -ExecutePythonScript
+    try:
+        world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+        unreal.EditorLoadingAndSavingUtils.save_map(world, MAP_PATH)
+    except Exception as e:  # older API fallback
+        unreal.log_warning(f"[Rove] new_blank_map failed ({e}), trying LevelEditorSubsystem")
+        les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+        les.new_level(MAP_PATH)
+        les.save_current_level()
+    log(f"created level {MAP_PATH} (empty - the game builds track, sky and cars at runtime)")
 
 
 make_level()
-log("setup finished - press Play (Alt+P)")
+log("setup finished")

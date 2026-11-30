@@ -1,0 +1,47 @@
+ROVE RACING - UNREAL ENGINE
+===========================
+
+Du brauchst: Unreal Engine 5.6 oder 5.7 (Epic Games Launcher) und Visual Studio 2022
+mit "Spieleentwicklung mit C++". Beides hast du schon.
+
+EINRICHTEN (nur einmal)
+  1. Diesen Ordner irgendwo hin entpacken, z.B. C:\RoveRacing
+     (am besten ein kurzer Pfad ohne Umlaute).
+  2. Doppelklick auf  Setup-RoveRacing.bat
+     - findet dein Unreal automatisch
+     - kompiliert das Spiel (beim ersten Mal 3-10 Minuten)
+     - legt Materialien, Strecke und (falls vorhanden) das Automodell an
+     - startet am Ende das Spiel
+  3. Der allererste Start dauert laenger: Unreal kompiliert einmalig die Shader.
+
+SPIELEN
+  Doppelklick auf  Play-RoveRacing.bat
+  (Editor oeffnen: Editor-RoveRacing.bat)
+
+STEUERUNG
+  W / Pfeil hoch      Gas            Gamepad: RT
+  S / Pfeil runter    Bremse         Gamepad: LT
+  A D / Pfeile        Lenken         Gamepad: linker Stick
+  E                   DRS            Gamepad: RB
+  Leertaste           Handbremse     Gamepad: A
+  C                   Kamera         Gamepad: Y
+  B                   Reifen fuer den naechsten Boxenstopp   Gamepad: B
+  R                   Zurueck auf die Strecke / im Ergebnis: neues Rennen   Gamepad: X
+  P                   Pause          Gamepad: Start
+  Boxenstopp: einfach rechts in die Boxengasse vor Start/Ziel fahren.
+
+ECHTES AUTOMODELL (optional - sonst faehrt ein Platzhalter-Auto)
+  1. Blender installieren: https://www.blender.org/download/
+  2. Das Modell herunterladen (ca. 750 MB):
+     https://www.thepixellab.net/free-3d-model-f1-2022-monopost-car
+     Die ZIP-Datei einfach im Ordner "Downloads" liegen lassen.
+     (Lizenz CC BY-NC-SA: nur privat benutzen, nicht weitergeben.)
+  3. Setup-RoveRacing.bat nochmal starten - es findet ZIP und Blender selbst,
+     bereitet das Auto vor und importiert es.
+
+WENN ETWAS SCHIEFGEHT
+  Das Setup schreibt alles in:  RoveRacing\Saved\RoveSetup.log
+  Schick diese Datei an Claude.
+
+EINSTELLUNGEN (Runden, Gegner, Tageszeit, Fahrhilfen ...)
+  RoveRacing\Config\DefaultGame.ini, Abschnitt [/Script/RoveRacing.RoveGameMode]
