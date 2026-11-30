@@ -1,15 +1,28 @@
 // DOM user interface: title, HUD, minimap, countdown lights, pause, results, touch controls.
-import { TEAMS, DIFFICULTY, GAME_TITLE, GRID_SIZE } from './config.js';
+import { TEAMS, DIFFICULTY, GAME_TITLE, GRID_SIZE, MEDALS, medalFor } from './config.js';
 import { badgeURL } from './emblems.js';
 import { formatTime, formatGap } from './util.js';
+import { COMPOUNDS, COMPOUND_ORDER } from './tyres.js';
 
 const KEYS = [
   [['W', '↑'], 'Accelerate'], [['S', '↓'], 'Brake / reverse'], [['A', '←', 'D', '→'], 'Steer'],
   [['Space'], 'Handbrake'], [['C'], 'Cycle camera'], [['R'], 'Reset onto track'],
-  [['Esc'], 'Pause'], [['M'], 'Mute'],
+  [['B'], 'Tyres for next pit stop'], [['Esc'], 'Pause'], [['M'], 'Mute'],
 ];
 
 const keycaps = (arr) => arr.map((k) => `<kbd>${k}</kbd>`).join('');
+
+const TOUCH_HELP = [
+  ['Tilt', 'Hold the phone like a steering wheel. It re-centres when the race starts or resumes.'],
+  ['Swipe', 'Put a thumb anywhere on the left half and slide left / right. Further = more lock.'],
+  ['Buttons', 'Classic ◀ ▶ buttons on the left.'],
+  ['Auto gas', 'The car accelerates by itself; you only brake. Turn it off for full throttle control.'],
+  ['⟲', 'Puts you back on track if you get stuck. HB = handbrake for tight hairpins.'],
+];
+const touchHelp = () => `<div class="touch-help">${TOUCH_HELP.map(([k, d]) => `<div class="keyrow"><span><kbd>${k}</kbd></span><em>${d}</em></div>`).join('')}</div>`;
+const BOOL_KEYS = ['sound', 'autoGas', 'line', 'damage'];
+const CONTROL_LABEL = { tilt: 'Tilt', swipe: 'Swipe', buttons: 'Buttons' };
+const WHEEL_SVG = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="none" stroke="currentColor" stroke-width="5"/><path d="M5 24h38M24 24v19" stroke="currentColor" stroke-width="5"/><circle cx="24" cy="24" r="5" fill="currentColor"/><rect x="21" y="2" width="6" height="7" rx="2" fill="#ff3b30"/></svg>';
 
 const TEMPLATE = `
 <canvas class="gx-canvas" aria-label="Race view"></canvas>
@@ -19,6 +32,7 @@ const TEMPLATE = `
     <div class="pos"><span class="pos-n">1</span><span class="pos-of">/8</span></div>
     <div class="lapbox">LAP <b class="lap-n">1</b><span class="lap-of">/3</span></div>
     <div class="gaps"><div class="gap-up"></div><div class="gap-down"></div></div>
+    <div class="trialbox" hidden><span>GHOST <b class="tb-ghost">--:--.---</b></span><span class="tb-next"></span></div>
   </div>
   <div class="hud-tc">
     <div class="timer">0:00.000</div>
@@ -28,6 +42,7 @@ const TEMPLATE = `
     <canvas class="minimap" width="200" height="200" aria-label="Track map"></canvas>
     <div class="hud-btns">
       <button class="icon-btn" data-act="pause" title="Pause (Esc)" aria-label="Pause">❚❚</button>
+      <button class="icon-btn touch-only" data-act="reset" title="Reset onto track (R)" aria-label="Reset onto track">⟲</button>
       <button class="icon-btn" data-act="camera" title="Camera (C)" aria-label="Change camera">CAM</button>
       <button class="icon-btn" data-act="sound" title="Sound (M)" aria-label="Toggle sound">♪</button>
       <button class="icon-btn" data-act="fullscreen" title="Fullscreen" aria-label="Fullscreen">⛶</button>
@@ -35,6 +50,15 @@ const TEMPLATE = `
   </div>
   <div class="tower" aria-hidden="true"></div>
   <div class="hud-br">
+    <div class="carinfo">
+      <div class="tyrebox" aria-label="Tyres">
+        <span class="cmp">M</span>
+        <div class="axles"><div class="axle ax-f"><i></i><b>100%</b></div><div class="axle ax-r"><i></i><b>100%</b></div></div>
+        <div class="tyre-temp"><span class="tt-f">--°</span><span class="tt-r">--°</span></div>
+      </div>
+      <button class="pitplan" data-act="pitplan" title="Tyres for the next pit stop (B)" aria-label="Next pit stop tyres">BOX <span class="cmp pp-cmp">H</span></button>
+      <div class="aids"><span class="aid aid-tc">TC</span><span class="aid aid-abs">ABS</span><span class="aid aid-dmg" hidden>WING</span></div>
+    </div>
     <div class="revs" aria-hidden="true"></div>
     <div class="speedo">
       <div class="gear">N</div>
@@ -49,6 +73,13 @@ const TEMPLATE = `
   <div class="banner" role="status" aria-live="assertive"></div>
   <div class="toast" role="status" aria-live="polite"></div>
   <div class="cp"></div>
+  <div class="speedfx" aria-hidden="true"></div>
+  <div class="pitstop" hidden>
+    <div class="ps-title">PIT STOP</div>
+    <div class="ps-time">0.0</div>
+    <div class="ps-bar"><i></i></div>
+    <div class="ps-info"></div>
+  </div>
 </div>
 
 <div class="lights" hidden aria-live="assertive">
@@ -57,17 +88,29 @@ const TEMPLATE = `
 </div>
 
 <div class="touch" hidden>
+  <div class="t-steerpad" aria-label="Steering pad: slide left or right">
+    <div class="t-knob-base"><div class="t-knob"></div></div>
+    <span class="t-steer-hint">SLIDE TO STEER</span>
+  </div>
   <div class="t-left">
-    <button class="tbtn" data-k="left" aria-label="Steer left">◀</button>
-    <button class="tbtn" data-k="right" aria-label="Steer right">▶</button>
+    <button class="tbtn steer-btn" data-k="left" aria-label="Steer left">◀</button>
+    <button class="tbtn steer-btn" data-k="right" aria-label="Steer right">▶</button>
+    <button class="tbtn brake tilt-brake" data-k="brake" aria-label="Brake">BRAKE</button>
   </div>
   <div class="t-mid">
+    <div class="t-wheel" aria-hidden="true">${WHEEL_SVG}</div>
     <button class="tbtn small" data-k="hand" aria-label="Handbrake">HB</button>
   </div>
   <div class="t-right">
-    <button class="tbtn brake" data-k="brake" aria-label="Brake">BRAKE</button>
+    <button class="tbtn brake main-brake" data-k="brake" aria-label="Brake">BRAKE</button>
     <button class="tbtn gas" data-k="gas" aria-label="Accelerate">GAS</button>
   </div>
+</div>
+
+<div class="rotate" hidden role="alertdialog" aria-live="assertive">
+  <div class="rotate-phone" aria-hidden="true"></div>
+  <p>Turn your phone sideways</p>
+  <small>APEXLINE GP plays in landscape</small>
 </div>
 
 <section class="screen title" aria-labelledby="ttl">
@@ -82,6 +125,12 @@ const TEMPLATE = `
 
     <div class="grid2">
       <div class="field">
+        <label id="lbl-mode">Mode</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-mode" data-seg="mode">
+          <button role="radio" data-v="race">Race</button><button role="radio" data-v="trial">Time trial</button>
+        </div>
+      </div>
+      <div class="field race-only">
         <label id="lbl-laps">Race length</label>
         <div class="stepper" role="group" aria-labelledby="lbl-laps">
           <button data-act="laps-" aria-label="Fewer laps">−</button>
@@ -90,23 +139,96 @@ const TEMPLATE = `
           <span class="unit">laps</span>
         </div>
       </div>
-      <div class="field">
-        <label id="lbl-diff">Opponents</label>
-        <div class="seg" role="radiogroup" aria-labelledby="lbl-diff" data-seg="difficulty">
+      <div class="field race-only">
+        <label id="lbl-difficulty">Opponents</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-difficulty" data-seg="difficulty">
           ${Object.entries(DIFFICULTY).map(([k, v]) => `<button role="radio" data-v="${k}">${v.label}</button>`).join('')}
         </div>
       </div>
+      <div class="field trial-only trial-card">
+        <label>Medals</label>
+        <div class="medals">${MEDALS.map((m) => `<span class="medal m-${m.id}" title="${m.label}"><i></i>${formatTime(m.time)}</span>`).join('')}</div>
+      </div>
+      <div class="field race-only">
+        <label id="lbl-startTyre">Start tyres</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-startTyre" data-seg="startTyre">
+          <button role="radio" data-v="soft"><span class="cmp c-soft">S</span>Soft</button><button role="radio" data-v="medium"><span class="cmp c-medium">M</span>Med</button><button role="radio" data-v="hard"><span class="cmp c-hard">H</span>Hard</button>
+        </div>
+      </div>
       <div class="field">
-        <label id="lbl-gfx">Graphics</label>
-        <div class="seg" role="radiogroup" aria-labelledby="lbl-gfx" data-seg="quality">
+        <label id="lbl-line">Racing line</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-line" data-seg="line">
+          <button role="radio" data-v="on">On</button><button role="radio" data-v="off">Off</button>
+        </div>
+      </div>
+      <div class="field touch-only">
+        <label id="lbl-controls">Steering</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-controls" data-seg="controls">
+          <button role="radio" data-v="tilt">Tilt</button><button role="radio" data-v="swipe">Swipe</button><button role="radio" data-v="buttons">Buttons</button>
+        </div>
+      </div>
+      <div class="field touch-only">
+        <label id="lbl-autoGas">Auto gas</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-autoGas" data-seg="autoGas">
+          <button role="radio" data-v="on">On</button><button role="radio" data-v="off">Off</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="options" hidden>
+      <div class="opt-h">Simulation</div>
+      <div class="grid2">
+      <div class="field">
+        <label id="lbl-physics">Physics</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-physics" data-seg="physics">
+          <button role="radio" data-v="sim">Simulation</button><button role="radio" data-v="arcade">Arcade</button>
+        </div>
+      </div>
+      <div class="field">
+        <label id="lbl-aids">Driver aids</label>
+        <div class="seg chips" role="group" aria-labelledby="lbl-aids">
+          <button data-tog="tc" aria-pressed="true" title="Traction control">TC</button><button data-tog="abs" aria-pressed="true" title="Anti-lock brakes">ABS</button><button data-tog="stab" aria-pressed="true" title="Stability control">Stability</button>
+        </div>
+      </div>
+      <div class="field">
+        <label id="lbl-wear">Tyre wear</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-wear" data-seg="wear">
+          <button role="radio" data-v="off">Off</button><button role="radio" data-v="real">Real</button><button role="radio" data-v="race">Race</button>
+        </div>
+      </div>
+      <div class="field">
+        <label id="lbl-damage">Damage</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-damage" data-seg="damage">
+          <button role="radio" data-v="on">On</button><button role="radio" data-v="off">Off</button>
+        </div>
+      </div>
+      </div>
+      <div class="opt-h">Display &amp; sound</div>
+      <div class="grid2">
+      <div class="field">
+        <label id="lbl-tod">Time of day</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-tod" data-seg="tod">
+          <button role="radio" data-v="day">Midday</button><button role="radio" data-v="sunset">Sunset</button>
+        </div>
+      </div>
+      <div class="field">
+        <label id="lbl-quality">Graphics</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-quality" data-seg="quality">
           <button role="radio" data-v="auto">Auto</button><button role="radio" data-v="high">High</button><button role="radio" data-v="low">Low</button>
         </div>
       </div>
       <div class="field">
-        <label id="lbl-snd">Sound</label>
-        <div class="seg" role="radiogroup" aria-labelledby="lbl-snd" data-seg="sound">
+        <label id="lbl-sound">Sound</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-sound" data-seg="sound">
           <button role="radio" data-v="on">On</button><button role="radio" data-v="off">Off</button>
         </div>
+      </div>
+      <div class="field touch-only">
+        <label id="lbl-tiltSens">Tilt sensitivity</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-tiltSens" data-seg="tiltSens">
+          <button role="radio" data-v="low">Low</button><button role="radio" data-v="normal">Normal</button><button role="radio" data-v="high">High</button>
+        </div>
+      </div>
       </div>
     </div>
 
@@ -119,11 +241,17 @@ const TEMPLATE = `
 
     <div class="title-actions">
       <button class="btn primary" data-act="start">Start race</button>
+      <button class="btn" data-act="options" aria-expanded="false">Options</button>
       <button class="btn" data-act="howto" aria-expanded="false">Controls</button>
-      <div class="record">Lap record <b class="rec-val">--:--.---</b></div>
+      <div class="record">
+        <span class="race-only">Lap record <b class="rec-val">--:--.---</b></span>
+        <span class="trial-only">Best <b class="trial-val">--:--.---</b> <span class="trial-medal"></span></span>
+        <small class="stats"></small>
+      </div>
     </div>
 
     <div class="howto" hidden>
+      ${touchHelp()}
       <div class="keys">${KEYS.map(([k, d]) => `<div class="keyrow"><span>${keycaps(k)}</span><em>${d}</em></div>`).join('')}</div>
       <p class="hint">Touch devices get on-screen buttons. Gamepads: left stick steer, RT gas, LT brake, A handbrake. Lift off before corners, brake in a straight line, and use slipstreams to overtake.</p>
     </div>
@@ -138,10 +266,14 @@ const TEMPLATE = `
       <button class="btn" data-act="restart">Restart race</button>
       <button class="btn" data-act="camera">Camera: <span class="cam-name">Chase</span></button>
       <button class="btn" data-act="sound">Sound: <span class="snd-name">On</span></button>
+      <button class="btn touch-only" data-act="controls">Steering: <span class="ctl-name">Swipe</span></button>
+      <button class="btn touch-only" data-act="autogas">Auto gas: <span class="ag-name">On</span></button>
+      <button class="btn" data-act="line">Racing line: <span class="line-name">On</span></button>
       <button class="btn" data-act="howto" aria-expanded="false">Controls</button>
       <button class="btn danger" data-act="quit">Quit to title</button>
     </div>
     <div class="howto" hidden>
+      ${touchHelp()}
       <div class="keys">${KEYS.map(([k, d]) => `<div class="keyrow"><span>${keycaps(k)}</span><em>${d}</em></div>`).join('')}</div>
     </div>
   </div>
@@ -153,7 +285,7 @@ const TEMPLATE = `
     <div class="res-hero"><span class="res-pos">P1</span><span class="res-msg"></span></div>
     <div class="res-scroll">
       <table class="res-table">
-        <thead><tr><th>Pos</th><th>Driver</th><th class="c-team">Team</th><th>Time</th><th>Gap</th><th>Best lap</th></tr></thead>
+        <thead><tr><th>Pos</th><th>Driver</th><th class="c-team">Team</th><th>Time</th><th>Gap</th><th>Best lap</th><th class="c-stops">Tyres</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -182,13 +314,20 @@ export class UI {
       lights: q('.lights'), lamps: qa('.lamps i'), lightsMsg: q('.lights-msg'),
       touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'),
       lapsVal: q('.laps-val'), recVal: q('.rec-val'), camName: q('.cam-name'), sndName: q('.snd-name'),
+      ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'),
+      tyrebox: q('.tyrebox'), tyCmp: q('.tyrebox .cmp'), axF: q('.ax-f'), axR: q('.ax-r'), ttF: q('.tt-f'), ttR: q('.tt-r'),
+      ppCmp: q('.pp-cmp'), pitplan: q('.pitplan'), aidTc: q('.aid-tc'), aidAbs: q('.aid-abs'), aidDmg: q('.aid-dmg'),
+      pitstop: q('.pitstop'), psTime: q('.ps-time'), psBar: q('.ps-bar i'), psInfo: q('.ps-info'),
+      trialbox: q('.trialbox'), tbGhost: q('.tb-ghost'), tbNext: q('.tb-next'), speedfx: q('.speedfx'),
+      trialVal: q('.trial-val'), trialMedal: q('.trial-medal'), stats: q('.stats'), options: q('.options'), rotate: q('.rotate'), wheel: q('.t-wheel'),
+      pad: q('.t-steerpad'), knobBase: q('.t-knob-base'), knob: q('.t-knob'),
       resPos: q('.res-pos'), resMsg: q('.res-msg'), resBody: q('.res-table tbody'),
     };
     // rev lights + tower rows
     this.el.revs.innerHTML = Array.from({ length: 16 }, (_, i) => `<i class="${i < 7 ? 'g' : i < 12 ? 'r' : 'b'}"></i>`).join('');
     this.revLeds = Array.from(this.el.revs.children);
-    this.el.tower.innerHTML = Array.from({ length: GRID_SIZE }, () => '<div class="trow"><span class="tp"></span><i></i><span class="tc"></span><span class="tg"></span></div>').join('');
-    this.rows = Array.from(this.el.tower.children).map((r) => ({ row: r, p: r.children[0], bar: r.children[1], c: r.children[2], g: r.children[3] }));
+    this.el.tower.innerHTML = Array.from({ length: GRID_SIZE }, () => '<div class="trow"><span class="tp"></span><i></i><span class="tc"></span><span class="tcmp"></span><span class="tg"></span></div>').join('');
+    this.rows = Array.from(this.el.tower.children).map((r) => ({ row: r, p: r.children[0], bar: r.children[1], c: r.children[2], cmp: r.children[3], g: r.children[4] }));
     this.cache = new WeakMap();
     this.lastRev = -1;
     this.toastTimer = 0;
@@ -199,11 +338,12 @@ export class UI {
       const b = e.target.closest('button');
       if (!b) return;
       const act = b.dataset.act;
+      if (b.dataset.tog) { const k = b.dataset.tog; this.settings[k] = !this.settings[k]; this.syncSettings(); cb.settingsChanged(this.settings, k); cb.click(); return; }
       if (b.dataset.team) { this.settings.teamId = b.dataset.team; this.syncSettings(); cb.settingsChanged(this.settings, 'team'); cb.click(); return; }
       const seg = b.closest('[data-seg]');
       if (seg && b.dataset.v) {
         const key = seg.dataset.seg;
-        if (key === 'sound') this.settings.sound = b.dataset.v === 'on';
+        if (BOOL_KEYS.includes(key)) this.settings[key] = b.dataset.v === 'on';
         else this.settings[key] = b.dataset.v;
         this.syncSettings(); cb.settingsChanged(this.settings, key); cb.click();
         return;
@@ -221,6 +361,10 @@ export class UI {
       b.addEventListener('pointerup', off); b.addEventListener('pointercancel', off); b.addEventListener('lostpointercapture', off);
       b.addEventListener('contextmenu', (e) => e.preventDefault());
     });
+    this.initSteerPad();
+    // iPhone Safari has no element fullscreen API -> hide the button (Add to Home Screen gives fullscreen there)
+    const de = document.documentElement;
+    if (!(de.requestFullscreen || de.webkitRequestFullscreen)) q('[data-act="fullscreen"]').hidden = true;
     this.onFirstTouch = () => this.setTouchMode(true);
     window.addEventListener('touchstart', this.onFirstTouch, { once: true, passive: true });
     if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) this.setTouchMode(true);
@@ -242,9 +386,15 @@ export class UI {
   handleAct(act, b) {
     const { cb } = this;
     switch (act) {
-      case 'start': cb.start(); break;
+      case 'start': this.mobileFullscreen(); cb.start(); break;
       case 'laps-': this.settings.laps = Math.max(1, this.settings.laps - 1); this.syncSettings(); cb.settingsChanged(this.settings, 'laps'); cb.click(); break;
       case 'laps+': this.settings.laps = Math.min(15, this.settings.laps + 1); this.syncSettings(); cb.settingsChanged(this.settings, 'laps'); cb.click(); break;
+      case 'pitplan': cb.pitPlan(); b.blur(); break;
+      case 'line': this.settings.line = !this.settings.line; this.syncSettings(); cb.settingsChanged(this.settings, 'line'); cb.click(); break;
+      case 'options': {
+        const box = this.el.options;
+        box.hidden = !box.hidden; b.setAttribute('aria-expanded', String(!box.hidden)); cb.click(); break;
+      }
       case 'howto': {
         const box = b.closest('.panel').querySelector('.howto');
         box.hidden = !box.hidden; b.setAttribute('aria-expanded', String(!box.hidden)); cb.click(); break;
@@ -252,25 +402,137 @@ export class UI {
       case 'pause': cb.pause(); break;
       case 'resume': cb.pause(); break;
       case 'restart': cb.restart(); break;
+      case 'reset': cb.reset(); b.blur(); break;
+      case 'controls': {
+        const order = ['tilt', 'swipe', 'buttons'];
+        this.settings.controls = order[(order.indexOf(this.settings.controls) + 1) % order.length];
+        this.syncSettings(); cb.settingsChanged(this.settings, 'controls'); cb.click(); break;
+      }
+      case 'autogas': this.settings.autoGas = !this.settings.autoGas; this.syncSettings(); cb.settingsChanged(this.settings, 'autoGas'); cb.click(); break;
       case 'quit': cb.quit(); break;
       case 'camera': cb.camera(); (b.blur && b.closest('.hud') && b.blur()); break;
       case 'sound': cb.sound(); if (b.closest('.hud')) b.blur(); break;
       case 'fullscreen': {
-        const d = document;
-        if (!d.fullscreenElement) (this.root.requestFullscreen || (() => {})).call(this.root);
-        else d.exitFullscreen && d.exitFullscreen();
+        const d = document, el = d.documentElement;
+        if (!(d.fullscreenElement || d.webkitFullscreenElement)) {
+          const req = el.requestFullscreen || el.webkitRequestFullscreen;
+          try { const p = req && req.call(el); p && p.catch && p.catch(() => {}); } catch (e) { /* ignore */ }
+        } else (d.exitFullscreen || d.webkitExitFullscreen || (() => {})).call(d);
         b.blur(); break;
       }
-      case 'again': cb.restart(); break;
+      case 'again': this.mobileFullscreen(); cb.restart(); break;
       case 'settings': cb.quit(); break;
       default: break;
     }
   }
 
   setTouchMode(on) {
+    if (this.touchMode === on) return;
     this.touchMode = on;
     this.root.classList.toggle('touch-on', on);
+    this.cb.touchMode && this.cb.touchMode(on);
   }
+
+  /** On phones: go fullscreen + lock landscape when the race starts (needs a user gesture). */
+  mobileFullscreen() {
+    if (!this.touchMode) return;
+    const d = document, el = d.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req || d.fullscreenElement || d.webkitFullscreenElement) return;
+    try {
+      const p = req.call(el, { navigationUI: 'hide' });
+      const lock = () => { try { const l = screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); l && l.catch && l.catch(() => {}); } catch (e) { /* ignore */ } };
+      if (p && p.then) p.then(lock).catch(() => {}); else lock();
+    } catch (e) { /* ignore */ }
+  }
+
+  /** Floating thumb-stick on the left half of the screen (horizontal only). */
+  initSteerPad() {
+    const { pad, knobBase, knob } = this.el;
+    let pid = null, ox = 0;
+    const range = () => Math.max(46, Math.min(110, this.root.clientWidth * 0.085));
+    const setKnob = (dx) => { knob.style.transform = `translateX(${dx}px)`; };
+    const release = () => {
+      if (pid === null) return;
+      pid = null;
+      pad.classList.remove('active');
+      knobBase.style.left = ''; knobBase.style.top = '';
+      setKnob(0);
+      this.cb.swipe(0);
+    };
+    pad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (pid !== null) return;
+      pid = e.pointerId;
+      try { pad.setPointerCapture(pid); } catch (err) { /* ignore */ }
+      const r = pad.getBoundingClientRect();
+      ox = e.clientX;
+      knobBase.style.left = `${e.clientX - r.left}px`; knobBase.style.top = `${e.clientY - r.top}px`;
+      pad.classList.add('active', 'used');
+      setKnob(0);
+      this.cb.swipe(0);
+    });
+    pad.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== pid) return;
+      e.preventDefault();
+      const R = range();
+      let dx = e.clientX - ox;
+      // floating origin: dragging past full lock drags the origin along, so reversing reacts instantly
+      if (dx > R) { ox = e.clientX - R; dx = R; } else if (dx < -R) { ox = e.clientX + R; dx = -R; }
+      const r = pad.getBoundingClientRect();
+      knobBase.style.left = `${ox - r.left}px`;
+      setKnob(dx);
+      this.cb.swipe(dx / R);
+    });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((n) => pad.addEventListener(n, (e) => { if (e.pointerId === pid) release(); }));
+    pad.addEventListener('contextmenu', (e) => e.preventDefault());
+    this.releasePad = release;
+  }
+
+  /** Visualise the current steering input on the little wheel (touch modes). */
+  setSteerViz(v) {
+    const deg = Math.round(v * 90);
+    if (deg !== this.lastWheel) { this.lastWheel = deg; this.el.wheel.style.transform = `rotate(${deg}deg)`; }
+  }
+
+  /** Tyre / damage / aids widget. */
+  updateCar(car, plan, showWear) {
+    const e = this.el, ty = car.tyres, c = COMPOUNDS[ty.compound];
+    if (this.cache.get(e.tyCmp) !== ty.compound) { this.cache.set(e.tyCmp, ty.compound); e.tyCmp.className = `cmp c-${ty.compound}`; e.tyCmp.textContent = c.short; }
+    const axle = (el, w, T) => {
+      const pct = Math.round(w * 100);
+      this.setText(el.children[1], `${pct}%`);
+      const key = `${pct}|${Math.round(T / 3)}`;
+      if (this.cache.get(el) === key) return;
+      this.cache.set(el, key);
+      el.children[0].style.width = `${pct}%`;
+      // colour by temperature: blue cold, green in the window, red hot
+      const [lo, hi] = c.opt;
+      el.children[0].style.background = T < lo - 12 ? '#3d8bff' : T < lo ? '#5fc8ff' : T > hi + 8 ? '#ff3b30' : T > hi ? '#ff9a3c' : '#39e07a';
+      el.classList.toggle('worn', w < 0.35);
+    };
+    axle(e.axF, ty.wearF, ty.tempF); axle(e.axR, ty.wearR, ty.tempR);
+    this.setText(e.ttF, `${Math.round(ty.tempF)}°`); this.setText(e.ttR, `${Math.round(ty.tempR)}°`);
+    e.tyrebox.classList.toggle('nowear', !showWear);
+    if (this.cache.get(e.ppCmp) !== plan) { this.cache.set(e.ppCmp, plan); e.ppCmp.className = `cmp pp-cmp c-${plan}`; e.ppCmp.textContent = COMPOUNDS[plan].short; }
+    e.aidTc.classList.toggle('on', car.tcCut > 0.05);
+    e.aidAbs.classList.toggle('on', car.absOn > 0.05);
+    e.aidTc.classList.toggle('off', !car.assist.tc); e.aidAbs.classList.toggle('off', !car.assist.abs);
+    e.aidDmg.hidden = car.damage < 0.05;
+    if (car.damage >= 0.05) this.setText(e.aidDmg, `WING ${Math.round(car.damage * 100)}%`);
+  }
+
+  /** Pit stop overlay: null to hide. */
+  setPitStop(info) {
+    const e = this.el;
+    e.pitstop.hidden = !info;
+    if (!info) return;
+    this.setText(e.psTime, info.t.toFixed(1));
+    e.psBar.style.width = `${Math.round((1 - info.t / info.total) * 100)}%`;
+    this.setText(e.psInfo, info.text);
+  }
+
+  setPortraitBlock(on) { this.el.rotate.hidden = !on; }
 
   setSettings(s) { this.settings = s; this.syncSettings(); }
   syncSettings() {
@@ -279,13 +541,42 @@ export class UI {
     this.root.querySelectorAll('[data-team]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.team === s.teamId)));
     this.root.querySelectorAll('[data-seg]').forEach((seg) => {
       const key = seg.dataset.seg;
-      const cur = key === 'sound' ? (s.sound ? 'on' : 'off') : s[key];
+      const cur = BOOL_KEYS.includes(key) ? (s[key] ? 'on' : 'off') : s[key];
       seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === cur)));
     });
     this.el.sndName.textContent = s.sound ? 'On' : 'Off';
+    this.el.ctlName.textContent = CONTROL_LABEL[s.controls] || 'Swipe';
+    this.el.agName.textContent = s.autoGas ? 'On' : 'Off';
+    this.el.lineName.textContent = s.line ? 'On' : 'Off';
+    this.root.classList.toggle('mode-trial', s.mode === 'trial');
+    this.root.querySelectorAll('[data-tog]').forEach((b) => b.setAttribute('aria-pressed', String(!!s[b.dataset.tog])));
+    this.root.classList.toggle('phys-arcade', s.physics === 'arcade');
+    ['tilt', 'swipe', 'buttons'].forEach((m) => this.root.classList.toggle(`ctl-${m}`, s.controls === m));
+    this.root.classList.toggle('autogas', !!s.autoGas);
   }
 
   setRecord(t) { this.el.recVal.textContent = isFinite(t) ? formatTime(t) : '--:--.---'; }
+
+  /** Title screen: best time-trial lap + medal. */
+  setTrialRecord(t) {
+    this.el.trialVal.textContent = isFinite(t) ? formatTime(t) : '--:--.---';
+    const m = isFinite(t) ? medalFor(t) : null;
+    this.el.trialMedal.className = `trial-medal ${m ? 'medal m-' + m.id : ''}`;
+    this.el.trialMedal.innerHTML = m ? `<i></i>${m.label}` : '';
+    this.root.querySelectorAll('.medals .medal').forEach((el, i) => el.classList.toggle('won', isFinite(t) && t <= MEDALS[i].time));
+  }
+  setStats(st) {
+    this.el.stats.textContent = st && st.races ? `${st.races} races · ${st.wins} wins · ${st.podiums} podiums` : '';
+  }
+  /** In-race time-trial box: ghost time + next medal target. */
+  setTrial(on, ghostTime, best) {
+    this.el.trialbox.hidden = !on;
+    if (!on) return;
+    this.el.tbGhost.textContent = isFinite(ghostTime) ? formatTime(ghostTime) : 'none yet';
+    const next = MEDALS.slice().reverse().find((m) => !(best <= m.time));
+    this.el.tbNext.className = `tb-next ${next ? 'medal m-' + next.id : ''}`;
+    this.el.tbNext.innerHTML = next ? `<i></i>${next.label} ${formatTime(next.time)}` : '<b>ALL MEDALS WON</b>';
+  }
 
   // ------------------------------------------------------------- screens
   show(name) {
@@ -298,8 +589,8 @@ export class UI {
   }
   showHUD(on) {
     this.el.hud.hidden = !on;
-    this.el.touch.hidden = !(on && this.touchMode) ;
-    if (!on) { this.banner(''); }
+    this.el.touch.hidden = !(on && this.touchMode);
+    if (!on) { this.banner(''); this.releasePad && this.releasePad(); }
   }
   isScreenOpen() { return !this.el.title.hidden || !this.el.pause.hidden || !this.el.results.hidden; }
 
@@ -347,7 +638,11 @@ export class UI {
     this.setText(e.posN, String(d.pos));
     this.setText(e.posOf, `/${d.total}`);
     this.setText(e.lapN, String(Math.min(d.lap, d.laps)));
-    this.setText(e.lapOf, `/${d.laps}`);
+    this.setText(e.lapOf, isFinite(d.laps) ? `/${d.laps}` : '');
+    // speed sensation overlay above ~230 km/h (and in the slipstream)
+    const fx = Math.min(0.55, Math.max(0, (d.speedKmh - 230) / 110) + (d.tow ? 0.12 : 0));
+    const fxR = Math.round(fx * 50) / 50;
+    if (fxR !== this.lastFx) { this.lastFx = fxR; e.speedfx.style.opacity = String(fxR); }
     this.setText(e.timer, formatTime(d.time));
     this.setText(e.last, d.last ? formatTime(d.last) : '--:--.---');
     this.setText(e.best, isFinite(d.best) ? formatTime(d.best) : '--:--.---');
@@ -369,7 +664,8 @@ export class UI {
       const r = this.rows[i];
       this.setText(r.p, String(i + 1));
       this.setText(r.c, o.code);
-      this.setText(r.g, i === 0 ? (o.finished ? 'FIN' : 'LEAD') : formatGap(o.gap));
+      this.setText(r.g, o.inPit ? 'PIT' : i === 0 ? (o.finished ? 'FIN' : 'LEAD') : formatGap(o.gap));
+      if (this.cache.get(r.cmp) !== o.compound) { this.cache.set(r.cmp, o.compound); r.cmp.className = `tcmp cmp c-${o.compound}`; r.cmp.textContent = COMPOUNDS[o.compound].short; }
       if (this.cache.get(r.bar) !== o.color) { this.cache.set(r.bar, o.color); r.bar.style.background = o.color; }
       r.row.classList.toggle('me', o.isPlayer);
     });
@@ -456,6 +752,7 @@ export class UI {
         <td>${r.finished ? formatTime(r.time) : 'DNF'}</td>
         <td>${r.pos === 1 ? '—' : r.finished && r.gap != null ? '+' + r.gap.toFixed(3) : '—'}</td>
         <td class="${r === fastest ? 'fl' : ''}">${isFinite(r.bestLap) ? formatTime(r.bestLap) : '--'}</td>
+        <td class="c-stops">${(r.tyres || []).map((c) => `<span class="cmp c-${c}">${COMPOUNDS[c].short}</span>`).join('')}</td>
       </tr>`).join('');
     void laps;
   }

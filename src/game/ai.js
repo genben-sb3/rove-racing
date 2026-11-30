@@ -1,6 +1,8 @@
 // AI driver: pure-pursuit along a precomputed racing line, following a
 // grip-based speed profile, with overtaking and collision avoidance.
 import { CAR, PHYS, SURFACES } from './config.js';
+import { PIT } from './track.js';
+import { fastLane } from './pit.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -36,9 +38,17 @@ export class AIDriver {
     if (this.startD === undefined) this.startD = q.d;
     const lineD = line.off[iLook];
     const bl = clamp((this.time - 3.2) / 5, 0, 1);
-    const desired = bl >= 1 ? lineD : this.startD + (lineD - this.startD) * (bl * bl * (3 - 2 * bl));
+    let desired = bl >= 1 ? lineD : this.startD + (lineD - this.startD) * (bl * bl * (3 - 2 * bl));
     const minSep = CAR.width + 1.15 - 0.55 * this.aggression;
-    const lim = Math.max(2, q.hw - 1.7);
+    let lim = Math.max(2, q.hw - 1.7);
+    let limR = lim;
+    // ---- pit lane: head for the entry when boxing, and stay in the lane until the exit
+    const onPitRoad = q.pit && q.d > q.hw + 0.5;
+    const pitting = mode === 'race' && car.pit && ((car.pit.want && q.u > PIT.u0 - 170 && q.u < PIT.u1) || onPitRoad);
+    if (pitting) {
+      if (track.pitActive[iLook]) { desired = fastLane(track, iLook); limR = track.pitOuter[iLook] - 1.4; }
+      else desired = Math.min(q.hw - 2, Math.max(desired, q.hw - 3.5));
+    }
     const lineCurv = line.curv[iLook];
     const canPass = lineCurv < 0.0065 || vf < 20;
 
@@ -71,7 +81,7 @@ export class AIDriver {
       }
     }
 
-    if (blocker && canPass) {
+    if (blocker && canPass && !pitting) {
       const od = blocker.q.d;
       if (this.passSide === 0 || this.passTimer <= 0) {
         const leftT = od - minSep - 0.2, rightT = od + minSep + 0.2;
@@ -95,9 +105,10 @@ export class AIDriver {
     this.passTimer -= dt;
 
     // never steer into a car that is alongside
-    if (guardRight) target = Math.min(target, q.d - 0.35);
-    if (guardLeft) target = Math.max(target, q.d + 0.35);
-    target = clamp(target, -lim, lim);
+    if (pitting) target = desired;
+    if (guardRight) target = Math.min(target, q.d - 0.6);
+    if (guardLeft) target = Math.max(target, q.d + 0.6);
+    target = clamp(target, -lim, Math.max(lim, limR));
 
     const extraTarget = clamp(target - desired, -2 * lim, 2 * lim);
     const rate = 4.2 + 2.5 * this.aggression;
@@ -120,16 +131,23 @@ export class AIDriver {
     // ---- speed ----------------------------------------------------------
     const iSpd = (q.i + Math.round((4 + vf * 0.28) / ds)) % N;
     const wob = 1 + 0.012 * Math.sin(this.time * 0.35 + this.phase);
-    let vt = line.speed[iSpd] * this.skill * wob;
+    // worn / cold tyres and a damaged wing lower the pace
+    const gripK = car.gripFactor !== undefined ? car.gripFactor * (1 - 0.18 * (car.damage || 0)) : 1;
+    let vt = line.speed[iSpd] * this.skill * wob * Math.sqrt(gripK);
     // cautious when away from the racing line (e.g. while overtaking)
     const offLine = Math.abs(q.d - line.off[q.i]);
     vt *= 1 - clamp((offLine - 1.5) * 0.035, 0, 0.25);
     // grip-aware limit from the curvature we are actually commanding
-    const sg = SURFACES[car.surface] ? SURFACES[car.surface].grip : 1;
+    const sg = (SURFACES[car.surface] ? SURFACES[car.surface].grip : 1) * gripK;
     const dn = kappa - 0.84 * PHYS.gripAero * sg;
     if (dn > 1e-6) vt = Math.min(vt, Math.sqrt((0.84 * PHYS.gripBase * sg) / dn));
     if (car.surface === 'grass' || car.surface === 'gravel') vt = Math.min(vt, 38);
     if (mode === 'cooldown') vt = Math.min(vt, 42);
+    if (pitting) {
+      // brake for the limiter line, then hold the limit
+      const toLimiter = PIT.limiterU0 - q.u;
+      if (q.u < PIT.limiterU1) vt = Math.min(vt, PHYS.pitLimit - 0.6 + Math.sqrt(2 * 11 * Math.max(0, toLimiter - 8)));
+    }
 
     this.following = false;
     if (trafficLimit < vt) { vt = trafficLimit; this.following = true; }

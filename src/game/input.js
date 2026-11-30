@@ -1,8 +1,88 @@
-// Keyboard, touch and gamepad input -> a single control state.
+// Keyboard, touch (buttons / swipe / tilt) and gamepad input -> a single control state.
 const KEY_MAP = {
   KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
   KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand',
 };
+
+// Tilt steering: degrees of "steering wheel" rotation for full lock, and dead zone.
+const TILT_FULL_DEG = 24;
+const TILT_DEAD_DEG = 1.8;
+
+/**
+ * Steering-wheel style tilt sensor based on the gravity vector.
+ * Works independent of landscape-left/right and of platform sign conventions:
+ * on calibration we remember the direction gravity points in the device's
+ * screen plane; steering is the signed angle between that and the current one.
+ */
+class TiltSensor {
+  constructor() {
+    this.supported = typeof window !== 'undefined' && 'DeviceMotionEvent' in window;
+    this.enabled = false;   // listener attached
+    this.alive = false;     // received real data
+    this.gx = 0; this.gy = 0;
+    this.ref = null;        // calibrated "down" direction {x, y}
+    this.value = 0;         // -1..1, + = right
+    this.fullDeg = TILT_FULL_DEG;
+    this.onMotion = (e) => {
+      const g = e.accelerationIncludingGravity;
+      if (!g || g.x == null || g.y == null) return;
+      // light low-pass filter against hand jitter
+      const k = this.alive ? 0.35 : 1;
+      this.gx += (g.x - this.gx) * k;
+      this.gy += (g.y - this.gy) * k;
+      this.alive = true;
+      if (!this.ref || this.wantCal) this.calibrate();
+      this.compute();
+    };
+    this.onOrient = () => { this.wantCal = true; };
+  }
+
+  /** Must be called from a user gesture on iOS. Resolves true when tilt is usable. */
+  async enable() {
+    if (!this.supported) return false;
+    try {
+      const DME = window.DeviceMotionEvent;
+      if (DME && typeof DME.requestPermission === 'function') {
+        const res = await DME.requestPermission();
+        if (res !== 'granted') return false;
+      }
+    } catch (e) { return false; }
+    if (!this.enabled) {
+      window.addEventListener('devicemotion', this.onMotion);
+      window.addEventListener('orientationchange', this.onOrient);
+      if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', this.onOrient);
+      this.enabled = true;
+    }
+    return true;
+  }
+
+  calibrate() {
+    const len = Math.hypot(this.gx, this.gy);
+    this.wantCal = false;
+    if (len < 2.5) { this.ref = null; return; } // phone lying flat: no usable reference yet
+    this.ref = { x: this.gx / len, y: this.gy / len };
+    this.value = 0;
+  }
+
+  compute() {
+    const r = this.ref;
+    const len = Math.hypot(this.gx, this.gy);
+    if (!r || len < 1.5) { this.value = 0; return; }
+    // device turned clockwise (like a wheel to the right) => gravity turns counter-clockwise in device frame
+    const cross = r.x * this.gy - r.y * this.gx;
+    const dot = r.x * this.gx + r.y * this.gy;
+    const deg = (Math.atan2(cross, dot) * 180) / Math.PI;
+    const mag = Math.max(0, Math.abs(deg) - TILT_DEAD_DEG) / (this.fullDeg - TILT_DEAD_DEG);
+    this.value = Math.sign(deg) * Math.min(1, mag);
+  }
+
+  dispose() {
+    window.removeEventListener('devicemotion', this.onMotion);
+    window.removeEventListener('orientationchange', this.onOrient);
+    if (screen.orientation && screen.orientation.removeEventListener) screen.orientation.removeEventListener('change', this.onOrient);
+    this.enabled = false;
+  }
+}
 
 export class Input {
   constructor(handlers) {
@@ -12,6 +92,12 @@ export class Input {
     this.capture = false;      // true while racing: swallow game keys
     this.ctl = { steer: 0, throttle: 0, brake: 0, handbrake: false };
     this.padPrev = {};
+    // mobile
+    this.touchActive = false;  // on-screen controls are in use
+    this.mode = 'swipe';       // 'tilt' | 'swipe' | 'buttons'
+    this.autoGas = false;
+    this.swipe = 0;            // analog steer from the swipe pad (-1..1)
+    this.tilt = new TiltSensor();
     this.onKeyDown = (e) => {
       if (e.repeat) { if (this.capture && (KEY_MAP[e.code] || e.code === 'Escape')) e.preventDefault(); return; }
       const k = KEY_MAP[e.code];
@@ -24,6 +110,7 @@ export class Input {
         case 'KeyC': this.h.camera && this.h.camera(); break;
         case 'KeyR': this.h.reset && this.h.reset(); break;
         case 'KeyM': this.h.mute && this.h.mute(); break;
+        case 'KeyB': this.h.pitPlan && this.h.pitPlan(); break;
         default: break;
       }
     };
@@ -31,22 +118,29 @@ export class Input {
       const k = KEY_MAP[e.code];
       if (k) { this.down.delete(k); if (this.capture) e.preventDefault(); }
     };
-    this.onBlur = () => { this.down.clear(); Object.keys(this.touch).forEach((k) => (this.touch[k] = false)); };
+    this.onBlur = () => this.clear();
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
   }
 
   setTouch(name, on) { this.touch[name] = on; }
-  clear() { this.down.clear(); Object.keys(this.touch).forEach((k) => (this.touch[k] = false)); }
+  setSwipe(v) { this.swipe = Math.max(-1, Math.min(1, v)); }
+  calibrateTilt() { this.tilt.wantCal = true; if (this.tilt.alive) this.tilt.calibrate(); }
+  clear() { this.down.clear(); Object.keys(this.touch).forEach((k) => (this.touch[k] = false)); this.swipe = 0; }
 
   /** Poll all devices and return the control state (reused object). */
   read() {
     const d = this.down, t = this.touch, c = this.ctl;
     let steer = (d.has('right') || t.right ? 1 : 0) - (d.has('left') || t.left ? 1 : 0);
+    if (steer === 0 && this.touchActive) {
+      if (this.mode === 'tilt' && this.tilt.alive) steer = this.tilt.value;
+      else if (this.mode === 'swipe') steer = this.swipe;
+    }
     let throttle = d.has('up') || t.gas ? 1 : 0;
     let brake = d.has('down') || t.brake ? 1 : 0;
     let hand = d.has('hand') || t.hand;
+    if (this.touchActive && this.autoGas && !brake) throttle = 1;
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const pad = pads && Array.from(pads).find((p) => p && p.connected);
     if (pad) {
@@ -61,7 +155,7 @@ export class Input {
         if (p && !this.padPrev[name] && fn) fn();
         this.padPrev[name] = p;
       };
-      edge('start', 9, this.h.pause); edge('y', 3, this.h.camera); edge('x', 2, this.h.reset);
+      edge('start', 9, this.h.pause); edge('y', 3, this.h.camera); edge('x', 2, this.h.reset); edge('b', 1, this.h.pitPlan);
     }
     c.steer = steer; c.throttle = throttle; c.brake = brake; c.handbrake = hand;
     return c;
@@ -71,5 +165,6 @@ export class Input {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    this.tilt.dispose();
   }
 }

@@ -1,0 +1,114 @@
+// Pit stops: team boxes, the automated stop/service/release sequence, and AI strategy.
+import { TEAMS } from './config.js';
+import { PIT } from './track.js';
+import { COMPOUNDS, COMPOUND_ORDER, freshTyres } from './tyres.js';
+
+const WEAR_PER_LAP_1X = 0.038;  // medium, measured at racing pace (see tools)
+const CLIFF = 0.3;
+const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+
+export function initPit(car) {
+  car.pit = { state: 'none', plan: 'medium', want: false, decided: false, servedAt: -1e9, stops: 0, t: 0, total: 0, history: [car.tyres.compound] };
+}
+
+/** Pit box of the car's team (painted boxes in front of the garages). */
+export function boxFor(track, car) {
+  const k = Math.max(0, TEAMS.findIndex((t) => t.id === car.team.id));
+  const bayLen = (2 * 144) / TEAMS.length;
+  const u = -144 + bayLen * (k + 0.5);
+  const s = u < 0 ? u + track.length : u;
+  const q = track.query(track.pointAt(s, 0).x, track.pointAt(s, 0).z, -1, {});
+  return { s, u, lat: q.hw + PIT.gap + PIT.width - 2.2 };
+}
+
+/** Lateral position of the pit lane's fast lane at sample i. */
+export const fastLane = (track, i) => track.pitE[i] + 3.2;
+
+function wrapDs(ds, L) { if (ds > L / 2) ds -= L; else if (ds < -L / 2) ds += L; return ds; }
+
+/**
+ * Advance a car's pit sequence. Returns true while the car is moved by the pit crew
+ * (the physics step and wall collisions are skipped for it).
+ */
+export function updatePit(race, car, dt) {
+  const p = car.pit, track = race.track, L = track.length;
+  if (!p) return false;
+  switch (p.state) {
+    case 'none': {
+      if (car.finished || race.state !== 'racing' || car.hold) return false;
+      if (!track.inPitLane(car.q) || car.progress - p.servedAt < L * 0.5) return false;
+      const box = boxFor(track, car);
+      const ds = wrapDs(box.s - car.q.s, L);
+      if (ds <= 0 || ds > 45) return false;
+      p.state = 'stop';
+      p.box = box; p.s0 = car.q.s; p.d0 = car.q.d; p.dist = ds; p.v0 = Math.max(3, Math.min(car.vf, 22.5)); p.trav = 0;
+      if (!p.plan || !COMPOUNDS[p.plan]) p.plan = car.tyres.compound;
+      race.events.push({ type: 'pitIn', car });
+      return true;
+    }
+    case 'stop': {
+      // decelerate evenly into the box while sliding sideways onto the painted rectangle
+      const k = p.trav / p.dist;
+      const v = Math.max(1.2, p.v0 * Math.sqrt(Math.max(0, 1 - k)));
+      p.trav = Math.min(p.dist, p.trav + v * dt);
+      const lat = p.d0 + (p.box.lat - p.d0) * smooth(p.trav / p.dist);
+      const pt = track.pointAt(p.s0 + p.trav, lat);
+      car.x = pt.x; car.z = pt.z; car.heading = pt.heading;
+      const sp = p.trav >= p.dist ? 0 : v;
+      car.vx = Math.sin(pt.heading) * sp; car.vz = Math.cos(pt.heading) * sp;
+      car.speed = car.vf = sp; car.vl = 0; car.yawRate = 0; car.spin = 0; car.slide = 0;
+      car.accelLong = -6; car.steer = 0;
+      if (p.trav >= p.dist) {
+        p.state = 'service';
+        p.repair = car.damage > 0.05;
+        p.t = p.total = 2.2 + race.rand() * 0.6 + (p.repair ? 5.5 + car.damage * 3 : 0);
+      }
+      return true;
+    }
+    case 'service': {
+      car.vx = car.vz = 0; car.speed = car.vf = car.vl = 0; car.yawRate = 0; car.spin = 0;
+      car.throttle = 0; car.accelLong *= 0.8; car.stuckTimer = 0;
+      p.t -= dt;
+      if (p.t <= 0) {
+        const old = car.tyres.compound;
+        car.tyres = freshTyres(p.plan);
+        if (p.repair) car.damage = 0;
+        p.state = 'none'; p.want = false; p.servedAt = car.progress; p.stops++;
+        p.history.push(p.plan);
+        if (car.ai) car.ai.passSide = 0;
+        race.events.push({ type: 'pitOut', car, compound: p.plan, from: old, time: p.total, repaired: p.repair });
+      }
+      return true;
+    }
+    default: return false;
+  }
+}
+
+/** Expected tyre life in laps (until the wear cliff) for a fresh set of `compound`. */
+export function stintLaps(compound, wearMult) {
+  if (wearMult <= 0) return Infinity;
+  return (1 - CLIFF) / (COMPOUNDS[compound].wear * wearMult * WEAR_PER_LAP_1X);
+}
+
+/** AI: decide once per lap, before the pit entry, whether to box and on which tyres. */
+export function aiStrategy(race, car) {
+  const p = car.pit;
+  if (!p || car.isPlayer || car.finished || p.state !== 'none') return;
+  const u = car.q.u;
+  if (u < -950 || u > -430) { if (u > 0) p.decided = false; return; }
+  if (p.decided) return;
+  p.decided = true;
+  const lapsAfter = race.laps - car.lapsDone - 1;  // laps still to run after crossing the line ahead
+  if (lapsAfter < 1) return;
+  const wm = car.wearMult;
+  const wMin = Math.min(car.tyres.wearF, car.tyres.wearR);
+  const left = wm > 0 ? (wMin - CLIFF) / (COMPOUNDS[car.tyres.compound].wear * wm * WEAR_PER_LAP_1X) : Infinity;
+  const damaged = car.damage > 0.35;
+  // stay out while the tyres reach the flag, or at least survive another lap
+  if (!damaged && (left >= lapsAfter + 0.15 || left >= 1.3)) return;
+  // softest compound that reaches the flag, otherwise the hardest (and stop again later)
+  let plan = 'hard';
+  for (const c of COMPOUND_ORDER) { if (stintLaps(c, wm) >= lapsAfter + 0.2) { plan = c; break; } }
+  if (damaged && left >= lapsAfter + 0.15) plan = car.tyres.compound;
+  p.plan = plan; p.want = true;
+}

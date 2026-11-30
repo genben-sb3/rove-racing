@@ -31,7 +31,26 @@ npm run build      # produces dist/index.html
 | Esc / P | Pause |
 | M | Mute |
 
-Touch devices get on-screen steer / gas / brake / handbrake buttons automatically.
+### Modes, aids & progression
+
+- **Time trial**: you alone on track, endless laps. Your best lap is saved and replayed as a translucent **ghost**. Medal times: Gold 1:12.000, Silver 1:16.000, Bronze 1:22.000.
+- **Racing line** (on/off, also in the pause menu): coloured by your speed vs. the target speed ahead: green = go, yellow = at the limit, red = brake now.
+- **Options**: time of day (Midday / Sunset), graphics, sound, tilt sensitivity (phones).
+- Speed-lines effect above ~230 km/h and in the slipstream.
+- Career stats on the title screen (races, wins, podiums) and best finish per difficulty on the results screen.
+
+### Mobile
+
+Phones and tablets switch to the mobile version automatically (touch detected):
+
+- **Steering** (title screen or pause menu): *Swipe* (floating thumb-stick on the left half, analog), *Tilt* (hold the phone like a wheel; re-centres at the start and on resume), or *Buttons* (◀ ▶).
+- **Auto gas** (on by default): the car accelerates by itself and you only brake.
+- ⟲ button resets you onto the track, HB = handbrake, little wheel icon shows the tilt input.
+- Starting a race goes fullscreen and locks landscape (Android). In portrait the game pauses and asks you to rotate.
+- Vibration on start lights and crashes (Android), lower render resolution and 1024 px shadows for phone GPUs.
+- Installable: "Add to Home Screen" runs it fullscreen in landscape (also the way to get fullscreen on iPhone).
+
+To play on your phone in the same Wi-Fi: `npm run dev -- --host` and open the printed network URL. Note: iOS only allows tilt steering over **HTTPS** (or from the built `dist/index.html` served via HTTPS).
 Gamepads work too: left stick steer, RT gas, LT brake, A handbrake, Start pause.
 
 ## Features

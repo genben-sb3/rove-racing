@@ -76,3 +76,11 @@ export const SURFACES = {
 export const GEAR_LIMITS = [19, 32, 44, 56, 67, 77, 85, 95];
 export const RPM_IDLE = 4200;
 export const RPM_MAX = 12800;
+
+// Time-trial medal times (s), simulation physics. Champion AI laps ~66-68 s, theoretical line ~63 s.
+export const MEDALS = [
+  { id: 'gold', label: 'Gold', time: 69.5 },
+  { id: 'silver', label: 'Silver', time: 73.5 },
+  { id: 'bronze', label: 'Bronze', time: 79.0 },
+];
+export const medalFor = (t) => MEDALS.find((m) => t <= m.time) || null;

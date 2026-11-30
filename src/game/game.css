@@ -214,3 +214,157 @@
 @media (prefers-reduced-motion: reduce) {
   .gx * { animation: none !important; transition: none !important; }
 }
+
+/* ------------------------------------------------------------ mobile version */
+.gx { -webkit-touch-callout: none; }
+.gx:not(.touch-on) .touch-only { display: none !important; }
+.touch-help { display: none; }
+.touch-on .touch-help { display: grid; gap: 8px; margin-bottom: 12px; }
+.touch-help .keyrow em { text-align: left; flex: 1; }
+.touch-help kbd { min-width: 64px; }
+.touch-on .icon-btn { min-width: 44px; height: 40px; font-size: 14px; }
+
+/* steering pad (swipe mode): invisible zone on the left, floating thumb-stick */
+.t-steerpad { display: none; position: absolute; left: 0; bottom: 0; width: 46%; height: 72vh; pointer-events: auto; touch-action: none; }
+.ctl-swipe .t-steerpad { display: block; }
+.t-knob-base { position: absolute; left: calc(max(14px, env(safe-area-inset-left)) + clamp(70px, 16vmin, 110px)); top: calc(100% - max(14px, env(safe-area-inset-bottom)) - clamp(58px, 14vmin, 90px));
+  width: clamp(150px, 34vmin, 230px); height: clamp(56px, 12vmin, 80px); transform: translate(-50%, -50%);
+  border-radius: 999px; background: rgba(15,18,26,.45); border: 2px solid rgba(255,255,255,.22); backdrop-filter: blur(4px);
+  display: grid; place-items: center; opacity: .65; transition: opacity .15s; }
+.t-knob-base::before, .t-knob-base::after { content: '◀'; position: absolute; left: 12px; font-size: 14px; color: rgba(255,255,255,.4); }
+.t-knob-base::after { content: '▶'; left: auto; right: 12px; }
+.t-knob { width: clamp(46px, 10vmin, 66px); aspect-ratio: 1; border-radius: 50%; background: rgba(255,255,255,.85); box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+.t-steerpad.active .t-knob-base { opacity: 1; transition: none; }
+.t-steerpad.active .t-knob { background: #fff; }
+.t-steer-hint { position: absolute; left: calc(max(14px, env(safe-area-inset-left)) + clamp(70px, 16vmin, 110px)); transform: translateX(-50%);
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + clamp(108px, 24vmin, 160px)); font-size: 11px; font-weight: 800; letter-spacing: .14em; color: rgba(255,255,255,.55); text-shadow: 0 1px 3px #000; white-space: nowrap; }
+.t-steerpad.active .t-steer-hint, .t-steerpad.used .t-steer-hint { opacity: 0; }
+
+/* which buttons each steering mode shows */
+.steer-btn, .tilt-brake { display: none; }
+.ctl-buttons .steer-btn { display: block; }
+.ctl-tilt .tilt-brake { display: block; }
+.ctl-tilt .main-brake { display: none; }
+.autogas .tbtn.gas { display: none; }
+.autogas .main-brake { height: clamp(90px, 24vmin, 140px); width: clamp(84px, 21vmin, 124px); font-size: clamp(14px, 3.4vmin, 20px); }
+.ctl-tilt .tilt-brake { height: clamp(90px, 24vmin, 140px); width: clamp(84px, 21vmin, 124px); font-size: clamp(14px, 3.4vmin, 20px); }
+.tbtn.brake { background: rgba(200,40,30,.45); }
+.tbtn.brake.down { background: rgba(255,59,48,.8); }
+/* tilt + auto gas: nothing needed on the right except the handbrake -> put brake on both sides */
+.ctl-tilt.autogas .main-brake { display: block; }
+
+/* handbrake + steering wheel indicator: above the right cluster in swipe / tilt modes */
+.t-mid { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.ctl-swipe .t-mid, .ctl-tilt .t-mid { left: auto; right: max(14px, env(safe-area-inset-right)); bottom: calc(max(14px, env(safe-area-inset-bottom)) + clamp(90px, 24vmin, 140px) + 14px); }
+.t-wheel { width: clamp(34px, 8vmin, 46px); height: clamp(34px, 8vmin, 46px); color: rgba(255,255,255,.85); filter: drop-shadow(0 1px 3px #000); display: none; }
+.ctl-tilt .t-wheel { display: block; }
+.t-wheel svg { width: 100%; height: 100%; display: block; }
+
+/* rotate-your-phone overlay */
+.rotate { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; background: rgba(6,8,12,.94); padding: 24px; }
+.rotate p { margin: 18px 0 0; font-size: 22px; font-weight: 900; font-style: italic; letter-spacing: .04em; }
+.rotate small { color: var(--muted); font-size: 13px; }
+.rotate-phone { width: 54px; height: 92px; border: 4px solid #fff; border-radius: 12px; position: relative; animation: rot 1.8s ease-in-out infinite; }
+.rotate-phone::after { content: ''; position: absolute; left: 50%; bottom: 6px; width: 14px; height: 4px; margin-left: -7px; border-radius: 2px; background: #fff; }
+@keyframes rot { 0%, 20% { transform: rotate(0); } 55%, 100% { transform: rotate(-90deg); } }
+
+/* title screen on short landscape phones: compact two-column settings */
+@media (orientation: landscape) and (max-height: 520px) {
+  .touch-on .screen.title { justify-content: center; padding: 8px max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left)); background: rgba(4,6,10,.7); }
+  .touch-on .title-panel { width: min(100%, 760px); }
+  .touch-on .grid2 { grid-template-columns: repeat(3, 1fr); gap: 8px 12px; margin-bottom: 8px; }
+  .touch-on .tag { display: none; }
+  .touch-on .logo h1 { font-size: 30px; }
+  .touch-on .field label { margin-bottom: 4px; font-size: 10px; }
+  .touch-on .seg button { padding: 8px 4px; font-size: 12px; }
+  .touch-on .stepper button { height: 34px; }
+  .touch-on .teams { grid-template-columns: repeat(8, 1fr); gap: 6px; }
+  .touch-on .team { padding: 6px 2px; }
+  .touch-on .title-actions { margin-top: 8px; }
+  .touch-on .btn { padding: 10px 18px; }
+  .touch-on .menu-panel { width: min(100%, 560px); }
+  .touch-on .menu { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .touch-on .menu-panel h2, .touch-on .results-panel h2 { margin-bottom: 8px; font-size: 22px; }
+  .touch-on .res-hero { margin-bottom: 6px; } .touch-on .res-pos { font-size: 34px; min-width: 70px; }
+  .touch-on .res-scroll { max-height: 44vh; }
+  .touch-on .lights { top: 64px; }
+  .touch-on .lamps i { width: 30px; }
+  .touch-on .hud-tc { top: max(6px, env(safe-area-inset-top)); }
+}
+
+/* ------------------------------------------------------------ modes, medals, speed fx */
+.gx:not(.mode-trial) .trial-only { display: none !important; }
+.mode-trial .race-only { display: none !important; }
+.mode-trial .hud .pos, .mode-trial .hud .gaps, .mode-trial .hud .tower { display: none !important; }
+.options { margin: 2px 0 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.record { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.record .stats { font-size: 11px; color: var(--muted); letter-spacing: .06em; text-transform: none; }
+.medals { display: flex; gap: 8px; flex-wrap: wrap; }
+.medal { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; font-size: 13px; font-variant-numeric: tabular-nums; }
+.medals .medal { padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,.06); border: 1px solid var(--line); opacity: .55; }
+.medals .medal.won { opacity: 1; border-color: currentColor; }
+.medal i { width: 14px; height: 14px; border-radius: 50%; flex: none; box-shadow: inset 0 -2px 0 rgba(0,0,0,.25); }
+.m-gold { color: #ffd84a; } .m-gold i { background: linear-gradient(135deg, #fff0a0, #e0a800); }
+.m-silver { color: #dfe6f0; } .m-silver i { background: linear-gradient(135deg, #ffffff, #9aa6b8); }
+.m-bronze { color: #e8a26a; } .m-bronze i { background: linear-gradient(135deg, #f3c08f, #a85a20); }
+.trialbox { display: flex; flex-direction: column; gap: 4px; padding: 6px 12px; background: var(--panel); border-radius: 4px 12px 4px 12px; font-size: clamp(11px, 1.9vh, 14px); font-weight: 800; letter-spacing: .06em; backdrop-filter: blur(6px); }
+.trialbox b { font-variant-numeric: tabular-nums; }
+.trialbox .tb-ghost { color: #9fd8ff; }
+.trialbox .medal { font-size: inherit; }
+.speedfx { inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s;
+  background:
+    radial-gradient(ellipse at 50% 55%, rgba(0,0,0,0) 38%, rgba(0,0,0,.55) 100%),
+    repeating-conic-gradient(from 0deg at 50% 52%, rgba(255,255,255,0) 0deg 5deg, rgba(255,255,255,.22) 5.4deg, rgba(255,255,255,0) 6deg 11deg);
+  -webkit-mask-image: radial-gradient(ellipse at 50% 52%, transparent 30%, #000 75%); mask-image: radial-gradient(ellipse at 50% 52%, transparent 30%, #000 75%);
+  animation: speedjit .12s steps(2) infinite; }
+@keyframes speedjit { 50% { transform: rotate(1.6deg) scale(1.02); } }
+@media (orientation: landscape) and (max-height: 520px) {
+  .touch-on .record { align-items: flex-start; }
+  .touch-on .options { padding-top: 8px; }
+  .touch-on .medals .medal { padding: 5px 8px; font-size: 12px; }
+}
+
+/* ------------------------------------------------------------ tyres, pit stops, aids */
+.cmp { display: inline-grid; place-items: center; width: 1.6em; height: 1.6em; border-radius: 50%; font-size: 11px; font-weight: 900; font-style: normal; color: #111; background: #222; border: 3px solid currentColor; box-sizing: border-box; line-height: 1; vertical-align: middle; }
+.cmp.c-soft { color: #ff3b30; background: #1b1b1f; } .cmp.c-medium { color: #ffd21f; background: #1b1b1f; } .cmp.c-hard { color: #f2f4f8; background: #1b1b1f; }
+.cmp.c-soft, .cmp.c-medium, .cmp.c-hard { -webkit-text-fill-color: currentColor; }
+.seg .cmp { margin-right: 5px; font-size: 9px; }
+.carinfo { display: flex; align-items: center; gap: 6px; }
+.tyrebox { display: flex; align-items: center; gap: 8px; padding: 5px 9px; background: var(--panel); border-radius: 4px 12px 4px 12px; backdrop-filter: blur(6px); font-variant-numeric: tabular-nums; }
+.tyrebox > .cmp { font-size: 13px; }
+.axles { display: flex; flex-direction: column; gap: 3px; width: 64px; }
+.axle { position: relative; height: 12px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
+.axle i { position: absolute; inset: 0 auto 0 0; width: 100%; background: #39e07a; transition: width .3s, background .3s; }
+.axle b { position: relative; display: block; text-align: center; font-size: 9px; line-height: 12px; font-weight: 900; color: #0b0d12; text-shadow: 0 0 2px rgba(255,255,255,.5); }
+.axle.worn { animation: flash .5s steps(2) infinite; }
+.tyrebox.nowear .axle b { visibility: hidden; }
+.tyre-temp { display: flex; flex-direction: column; gap: 3px; font-size: 10px; font-weight: 800; color: var(--muted); line-height: 12px; }
+.pitplan { pointer-events: auto; display: flex; align-items: center; gap: 5px; padding: 6px 9px; font-size: 11px; font-weight: 900; letter-spacing: .08em; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.pitplan:active { transform: scale(.95); }
+.mode-trial .pitplan { display: none; }
+.aids { display: flex; flex-direction: column; gap: 3px; }
+.aid { padding: 1px 6px; font-size: 9px; font-weight: 900; letter-spacing: .08em; border-radius: 4px; background: var(--panel); color: var(--muted); border: 1px solid var(--line); text-align: center; }
+.aid.on { background: #ffd21f; color: #111; border-color: #ffd21f; }
+.aid.off { text-decoration: line-through; opacity: .5; }
+.aid-dmg { background: #e0261b; color: #fff; border-color: #e0261b; animation: flash .8s steps(2) infinite; }
+.phys-arcade .aid-tc, .phys-arcade .aid-abs { display: none; }
+.pitstop { top: 30%; left: 50%; transform: translateX(-50%); min-width: 220px; padding: 10px 22px 14px; text-align: center; background: rgba(10,12,18,.88); border-radius: 6px 18px; border-top: 4px solid #ffd21f; }
+.ps-title { font-size: 13px; font-weight: 900; letter-spacing: .24em; color: #ffd21f; }
+.ps-time { font-size: 46px; font-weight: 900; font-style: italic; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.ps-bar { height: 6px; border-radius: 3px; background: rgba(255,255,255,.12); overflow: hidden; margin: 4px 0 8px; }
+.ps-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffd21f, #46ff9a); }
+.ps-info { font-size: 13px; font-weight: 800; color: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+.trow { grid-template-columns: 20px 5px 1fr auto auto; }
+.tcmp { font-size: 8px; width: 15px; height: 15px; border-width: 2px; }
+.opt-h { margin: 4px 0 8px; font-size: 11px; font-weight: 900; letter-spacing: .16em; text-transform: uppercase; color: var(--accent2); }
+.chips button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.phys-arcade .chips { opacity: .4; pointer-events: none; }
+.c-stops { white-space: nowrap; } .c-stops .cmp { font-size: 8px; width: 16px; height: 16px; border-width: 2px; margin-right: 2px; }
+@media (max-width: 760px) { .c-stops { display: none; } }
+/* phones: compact car info */
+.touch-on .carinfo { gap: 4px; }
+.touch-on .tyre-temp { display: none; }
+.touch-on .pitplan { padding: 8px 10px; }
+@media (orientation: landscape) and (max-height: 520px) {
+  .touch-on .pitstop { top: 22%; padding: 6px 16px 10px; } .touch-on .ps-time { font-size: 34px; }
+}

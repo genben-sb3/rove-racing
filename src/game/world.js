@@ -239,7 +239,18 @@ function worldUV(g, tile) {
 }
 
 // -------------------------------------------------------------------- world
-export function buildWorld(scene, track, { shadows = true } = {}) {
+const TIME_OF_DAY = {
+  day: {
+    sunDir: [-0.55, 0.62, 0.42], sun: '#fff0d4', sunI: 2.6, hemiSky: '#cfe3ff', hemiGround: '#5b6b45', hemiI: 1.15,
+    horizon: '#e9dcc6', top: '#2f6fd6', mid: '#8fbdf0', fog: [450, 3300], cloud: '#ffffff', exposure: 1.0,
+  },
+  sunset: {
+    sunDir: [-0.82, 0.16, 0.36], sun: '#ffa760', sunI: 2.9, hemiSky: '#ffc6a3', hemiGround: '#3d3348', hemiI: 0.8,
+    horizon: '#ffae7a', top: '#26306e', mid: '#d9788a', fog: [380, 2900], cloud: '#ffb48f', exposure: 1.08,
+  },
+};
+
+export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } = {}) {
   const T = makeTextures();
   const root = new THREE.Group();
   scene.add(root);
@@ -257,7 +268,7 @@ export function buildWorld(scene, track, { shadows = true } = {}) {
   const sun = new THREE.DirectionalLight('#fff0d4', 2.6);
   const sunDir = new THREE.Vector3(-0.55, 0.62, 0.42).normalize();
   sun.castShadow = shadows;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(shadowSize, shadowSize);
   const sc = sun.shadow.camera;
   sc.left = -48; sc.right = 48; sc.top = 48; sc.bottom = -48; sc.near = 10; sc.far = 400;
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06;
@@ -739,6 +750,22 @@ export function buildWorld(scene, track, { shadows = true } = {}) {
   const shadowTarget = new THREE.Vector3();
   return {
     root, sun, sunDir, startLights, stands,
+    /** 'day' | 'sunset': re-tints sun, sky, fog and clouds. */
+    setTimeOfDay(name) {
+      const P = TIME_OF_DAY[name] || TIME_OF_DAY.day;
+      sunDir.set(...P.sunDir).normalize();
+      sun.color.set(P.sun); sun.intensity = P.sunI;
+      hemi.color.set(P.hemiSky); hemi.groundColor.set(P.hemiGround); hemi.intensity = P.hemiI;
+      horizon.set(P.horizon);
+      scene.background.copy(horizon);
+      scene.fog.color.copy(horizon);
+      scene.fog.near = P.fog[0]; scene.fog.far = P.fog[1];
+      skyMat.uniforms.uTop.value.set(P.top); skyMat.uniforms.uMid.value.set(P.mid);
+      skyMat.uniforms.uHor.value.copy(horizon); skyMat.uniforms.uSun.value.copy(sunDir);
+      cloudMat.color.set(P.cloud);
+      this.exposure = P.exposure;
+    },
+    exposure: 1.0,
     setShadows(on) {
       sun.castShadow = on;
       scene.traverse((o) => { if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; }); } });

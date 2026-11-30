@@ -3,6 +3,8 @@ import { TEAMS, DRIVERS, PLAYER, DIFFICULTY, GRID_SIZE, PLAYER_GRID_SLOT, CHECKP
 import { Car, stepCar, collideWalls, collideCars } from './physics.js';
 import { AIDriver } from './ai.js';
 import { mulberry32 } from './util.js';
+import { freshTyres, wearMultiplier, FUEL_PER_LAP, COMPOUNDS } from './tyres.js';
+import { initPit, updatePit, aiStrategy } from './pit.js';
 
 const STUCK_AI_RESPAWN = 3.5;
 
@@ -10,7 +12,8 @@ export class Race {
   constructor(track, settings) {
     this.track = track;
     this.settings = settings;
-    this.laps = settings.laps;
+    this.trial = settings.mode === 'trial';   // time trial: player alone, endless laps
+    this.laps = this.trial ? Infinity : settings.laps;
     this.state = 'grid';        // grid | racing
     this.time = 0;
     this.events = [];
@@ -21,6 +24,21 @@ export class Race {
 
     const diff = DIFFICULTY[settings.difficulty] || DIFFICULTY.normal;
     const rand = mulberry32(settings.seed || 1337);
+    this.rand = mulberry32((settings.seed || 1337) + 99);
+    // realism settings
+    const model = settings.physics === 'arcade' ? 'arcade' : 'sim';
+    this.wearMult = this.trial ? 0 : wearMultiplier(settings.wear || 'race', this.laps);
+    const fuel = this.trial ? 2 : this.laps * FUEL_PER_LAP + 1.5;
+    const damageOn = settings.damage !== false;
+    const setup = (car, compound) => {
+      car.model = model;
+      car.tyres = freshTyres(compound, car.isPlayer ? 74 : 72);
+      car.wearMult = this.wearMult;
+      car.fuel = fuel;
+      car.damageOn = damageOn;
+      car.limitPit = true;
+      initPit(car);
+    };
     const playerTeam = TEAMS.find((t) => t.id === settings.teamId) || TEAMS[0];
     const aiTeams = TEAMS.filter((t) => t !== playerTeam);
 
@@ -30,7 +48,7 @@ export class Race {
     for (let k = 0; k < GRID_SIZE; k++) if (k !== PLAYER_GRID_SLOT) slots.push(k);
 
     // AI
-    slots.forEach((slot, i) => {
+    if (!this.trial) slots.forEach((slot, i) => {
       const drv = DRIVERS[i % DRIVERS.length];
       const car = new Car({
         id: `ai${i}`, name: drv.name, code: drv.code, num: drv.num,
@@ -40,15 +58,21 @@ export class Race {
       const aggression = Math.min(1, Math.max(0.1, diff.aggression + (rand() - 0.5) * 0.4));
       const ai = new AIDriver(car, track, { skill, aggression, phase: rand() * 6.28 });
       car.ai = ai;
+      setup(car, this.wearMult > 0 && rand() < 0.4 ? 'soft' : 'medium');
       this.cars.push(car);
     });
 
     // Player
     const player = new Car({
       id: 'player', name: PLAYER.name, code: PLAYER.code, num: PLAYER.num,
-      team: playerTeam, isPlayer: true, slot: PLAYER_GRID_SLOT,
+      team: playerTeam, isPlayer: true, slot: this.trial ? 0 : PLAYER_GRID_SLOT,
     });
     player.ai = new AIDriver(player, track, { skill: 0.8, aggression: 0.3 }); // autopilot after finishing
+    player.assist = {
+      tc: settings.tc !== false, abs: settings.abs !== false, stab: settings.stab !== false,
+    };
+    setup(player, COMPOUNDS[settings.startTyre] ? settings.startTyre : 'medium');
+    player.pit.plan = player.tyres.compound === 'medium' ? 'hard' : 'medium';
     this.cars.push(player);
     this.player = player;
 
@@ -90,6 +114,9 @@ export class Race {
 
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i];
+      if (updatePit(this, car, dt)) { car.inPitCrew = true; continue; }
+      car.inPitCrew = false;
+      if (racing && !car.isPlayer) aiStrategy(this, car);
       let ctl;
       if (car.hold) ctl = car.isPlayer ? playerCtl : IDLE;
       else if (car.finished) ctl = car.ai.control(dt, cars, 'cooldown');
@@ -99,12 +126,12 @@ export class Race {
     }
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
-      collideWalls(c, track, this.events);
+      if (!c.inPitCrew) collideWalls(c, track, this.events);
     }
     for (let i = 0; i < cars.length; i++) {
       for (let j = i + 1; j < cars.length; j++) collideCars(cars[i], cars[j], this.events);
     }
-    for (let i = 0; i < cars.length; i++) collideWalls(cars[i], track, this.events);
+    for (let i = 0; i < cars.length; i++) if (!cars[i].inPitCrew) collideWalls(cars[i], track, this.events);
 
     for (let i = 0; i < cars.length; i++) this.updateProgress(cars[i], dt);
     if (racing) {
@@ -124,6 +151,7 @@ export class Race {
     car.progress += d;
     car.prevS = q.s;
     if (this.state !== 'racing' || car.hold) return;
+    if (d > 0) car.fuel = Math.max(0, car.fuel - (FUEL_PER_LAP / L) * d);
 
     // checkpoints (gates every L / CHECKPOINT_COUNT, gate 0 = start/finish line)
     const gates = car.progress > 0 ? Math.floor(car.progress / this.cpLen) : 0;
@@ -203,7 +231,7 @@ export class Race {
 
   updateStuck(dt) {
     for (const car of this.cars) {
-      if (car.finished) { car.stuckTimer = 0; continue; }
+      if (car.finished || car.inPitCrew || car.limiter) { car.stuckTimer = 0; continue; }
       const offRoad = car.surface === 'grass' || car.surface === 'gravel';
       if (car.speed < 2.2 || (offRoad && car.speed < 5)) car.stuckTimer += dt; else car.stuckTimer = 0;
       if (!car.isPlayer && car.stuckTimer > STUCK_AI_RESPAWN) this.respawn(car);
@@ -259,6 +287,8 @@ export class Race {
       time: car.finished ? car.finishTime : Infinity,
       bestLap: car.bestLap,
       laps: car.lapsDone,
+      stops: car.pit ? car.pit.stops : 0,
+      tyres: car.pit ? car.pit.history.slice() : [],
     }));
     const winner = out[0];
     out.forEach((r) => { r.gap = r.finished && winner.finished ? r.time - winner.time : null; });

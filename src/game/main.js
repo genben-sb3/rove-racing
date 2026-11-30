@@ -9,22 +9,56 @@ import { CarEffects } from './fx.js';
 import { GameAudio } from './audio.js';
 import { Input } from './input.js';
 import { UI } from './ui.js';
-import { GRID_SIZE, TEAMS } from './config.js';
+import { GRID_SIZE, TEAMS, DIFFICULTY, medalFor } from './config.js';
+import { GhostRecorder, GhostCar, loadGhost, saveGhost } from './ghost.js';
+import { createRacingLine } from './assists.js';
+import { COMPOUNDS, COMPOUND_ORDER } from './tyres.js';
 import { formatTime } from './util.js';
 
 const STORE_SETTINGS = 'apexline.settings.v1';
 const STORE_RECORD = 'apexline.record.v1';
+const STORE_TRIAL = 'apexline.trial.v1';
+const STORE_STATS = 'apexline.stats.v1';
+const TILT_DEG = { low: 32, normal: 24, high: 16 };
+
+const IS_MOBILE = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+const CONTROL_MODES = ['tilt', 'swipe', 'buttons'];
+const vibrate = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* ignore */ } };
 
 function loadSettings() {
-  const def = { laps: 3, difficulty: 'normal', teamId: TEAMS[0].id, quality: 'auto', sound: true };
+  const def = {
+    laps: 3, difficulty: 'normal', teamId: TEAMS[0].id, quality: 'auto', sound: true, controls: 'swipe', autoGas: true,
+    mode: 'race', line: true, tod: 'day', tiltSens: 'normal',
+    physics: 'sim', tc: true, abs: true, stab: true, wear: 'race', damage: true, startTyre: 'medium',
+  };
   try {
     const s = JSON.parse(localStorage.getItem(STORE_SETTINGS) || '{}');
-    return { ...def, ...s, laps: Math.min(15, Math.max(1, Number(s.laps) || def.laps)) };
+    return {
+      ...def, ...s,
+      laps: Math.min(15, Math.max(1, Number(s.laps) || def.laps)),
+      controls: CONTROL_MODES.includes(s.controls) ? s.controls : def.controls,
+      autoGas: typeof s.autoGas === 'boolean' ? s.autoGas : def.autoGas,
+      line: typeof s.line === 'boolean' ? s.line : def.line,
+      mode: s.mode === 'trial' ? 'trial' : 'race',
+      tod: s.tod === 'sunset' ? 'sunset' : 'day',
+      tiltSens: TILT_DEG[s.tiltSens] ? s.tiltSens : def.tiltSens,
+      physics: s.physics === 'arcade' ? 'arcade' : 'sim',
+      wear: ['off', 'real', 'race'].includes(s.wear) ? s.wear : def.wear,
+      startTyre: COMPOUNDS[s.startTyre] ? s.startTyre : def.startTyre,
+      tc: s.tc !== false, abs: s.abs !== false, stab: s.stab !== false, damage: s.damage !== false,
+    };
   } catch (e) { return def; }
 }
 const saveSettings = (s) => { try { localStorage.setItem(STORE_SETTINGS, JSON.stringify(s)); } catch (e) { /* ignore */ } };
 const loadRecord = () => { try { const v = parseFloat(localStorage.getItem(STORE_RECORD)); return isFinite(v) ? v : Infinity; } catch (e) { return Infinity; } };
 const saveRecord = (t) => { try { localStorage.setItem(STORE_RECORD, String(t)); } catch (e) { /* ignore */ } };
+const loadTrialBest = () => { try { const v = parseFloat(localStorage.getItem(STORE_TRIAL)); return isFinite(v) ? v : Infinity; } catch (e) { return Infinity; } };
+const saveTrialBest = (t) => { try { localStorage.setItem(STORE_TRIAL, String(t)); } catch (e) { /* ignore */ } };
+function loadStats() {
+  const def = { races: 0, wins: 0, podiums: 0, bestPos: {} };
+  try { return { ...def, ...JSON.parse(localStorage.getItem(STORE_STATS) || '{}') }; } catch (e) { return def; }
+}
+const saveStats = (st) => { try { localStorage.setItem(STORE_STATS, JSON.stringify(st)); } catch (e) { /* ignore */ } };
 
 export function createGame(container) {
   const settings = loadSettings();
@@ -38,7 +72,12 @@ export function createGame(container) {
     camera: () => cycleCamera(),
     reset: () => resetPlayer(),
     mute: () => toggleSound(),
+    pitPlan: () => cyclePitPlan(),
   });
+  input.mode = settings.controls;
+  input.autoGas = settings.autoGas;
+  input.tilt.fullDeg = TILT_DEG[settings.tiltSens];
+  let booted = false;
 
   const cb = {
     start: () => startRace(),
@@ -49,9 +88,19 @@ export function createGame(container) {
     sound: () => toggleSound(),
     click: () => { audio.init(); audio.click(); },
     touch: (k, on) => input.setTouch(k, on),
+    swipe: (v) => input.setSwipe(v),
+    reset: () => resetPlayer(),
+    pitPlan: () => cyclePitPlan(),
+    touchMode: (on) => { input.touchActive = on; if (booted) checkPortrait(); },
     settingsChanged: (s, key) => {
       saveSettings(s);
-      if (key === 'team' && state === 'title') setupRace();
+      if (key === 'controls') { input.mode = s.controls; input.clear(); if (s.controls === 'tilt') enableTilt(true); }
+      if (key === 'autoGas') input.autoGas = s.autoGas;
+      if (key === 'tiltSens') input.tilt.fullDeg = TILT_DEG[s.tiltSens];
+      if (key === 'tod') applyTimeOfDay();
+      if (key === 'line') updateLineVisibility();
+      if ((key === 'tc' || key === 'abs' || key === 'stab') && race) race.player.assist[key] = s[key];
+      if ((key === 'team' || key === 'mode') && state === 'title') setupRace();
       if (key === 'sound') audio.setMuted(!s.sound);
       if (key === 'quality') applyQuality(true);
     },
@@ -59,6 +108,8 @@ export function createGame(container) {
   const ui = new UI(container, cb);
   ui.setSettings(settings);
   ui.setRecord(loadRecord());
+  ui.setTrialRecord(loadTrialBest());
+  ui.setStats(loadStats());
 
   const renderer = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -71,8 +122,27 @@ export function createGame(container) {
 
   const track = buildTrack();
   ui.buildMinimap(track);
-  const world = buildWorld(scene, track, { shadows: settings.quality !== 'low' });
+  const world = buildWorld(scene, track, { shadows: settings.quality !== 'low', shadowSize: IS_MOBILE ? 1024 : 2048 });
   const fx = new CarEffects(scene);
+  const racingLine = createRacingLine(scene, track);
+  function applyTimeOfDay() {
+    world.setTimeOfDay(settings.tod);
+    renderer.toneMappingExposure = world.exposure;
+  }
+  applyTimeOfDay();
+  function updateLineVisibility() {
+    racingLine.setVisible(!!settings.line && !!race && (state === 'countdown' || state === 'racing' || state === 'paused'));
+  }
+  // time trial
+  const recorder = new GhostRecorder();
+  let ghost = null, ghostCar = null;
+  function disposeGhostCar() { if (ghostCar) { ghostCar.dispose(); ghostCar = null; } }
+  function spawnGhostCar() {
+    disposeGhostCar();
+    if (!ghost) return;
+    const team = TEAMS.find((t) => t.id === ghost.teamId) || race.player.team;
+    ghostCar = new GhostCar(scene, ghost, team);
+  }
 
   // ------------------------------------------------------------------ quality / resize
   let pixelRatio = 1;
@@ -81,7 +151,9 @@ export function createGame(container) {
   function applyQuality(reset) {
     const q = settings.quality;
     if (reset || !pixelRatio) {
-      pixelRatio = q === 'high' ? Math.min(dpr(), 2) : q === 'low' ? Math.min(dpr(), 1) * 0.85 : Math.min(dpr(), 1.5);
+      // phones have tiny pixels and small GPUs: render below native density
+      const autoPr = IS_MOBILE ? Math.min(dpr(), 1.25) : Math.min(dpr(), 1.5);
+      pixelRatio = q === 'high' ? Math.min(dpr(), 2) : q === 'low' ? Math.min(dpr(), 1) * 0.85 : autoPr;
     }
     const wantShadows = q === 'low' ? false : q === 'high' ? true : (reset ? true : shadowsOn);
     if (wantShadows !== shadowsOn || reset) { shadowsOn = wantShadows; renderer.shadowMap.enabled = shadowsOn; world.setShadows(shadowsOn); }
@@ -102,6 +174,37 @@ export function createGame(container) {
   // pause automatically when the tab/app goes to the background
   const onVisibility = () => { if (document.hidden && (state === 'racing' || state === 'countdown')) togglePause(); };
   document.addEventListener('visibilitychange', onVisibility);
+
+  // ------------------------------------------------------------------ mobile: tilt + portrait guard
+  function useSwipeInstead(msg) {
+    settings.controls = 'swipe'; input.mode = 'swipe';
+    ui.syncSettings(); saveSettings(settings);
+    ui.toast(msg, 'bad', 2600);
+  }
+  function enableTilt(announce) {
+    input.tilt.enable().then((ok) => {
+      if (ok) { input.calibrateTilt(); if (announce) ui.toast('Tilt steering: hold the phone like a wheel', '', 2200); return; }
+      if (settings.controls === 'tilt') useSwipeInstead('Tilt not available — using swipe steering');
+    });
+  }
+  // some browsers expose the API but never deliver data: fall back after a moment
+  function checkTiltAlive() {
+    setTimeout(() => {
+      if (disposed || settings.controls !== 'tilt' || input.tilt.alive || !ui.touchMode) return;
+      useSwipeInstead('No tilt sensor found — using swipe steering');
+    }, 1500);
+  }
+  const portraitMq = window.matchMedia ? window.matchMedia('(orientation: portrait)') : null;
+  function checkPortrait() {
+    const inRace = state === 'countdown' || state === 'racing' || state === 'paused' || state === 'finishing';
+    const block = !!(ui.touchMode && portraitMq && portraitMq.matches && inRace);
+    ui.setPortraitBlock(block);
+    if (block && (state === 'racing' || state === 'countdown')) togglePause();
+  }
+  if (portraitMq) {
+    if (portraitMq.addEventListener) portraitMq.addEventListener('change', checkPortrait);
+    else portraitMq.addListener(checkPortrait);
+  }
 
   // ------------------------------------------------------------------ race state
   let state = 'title'; // title | countdown | racing | paused | finishing | results
@@ -131,6 +234,12 @@ export function createGame(container) {
     fx.reset();
     world.startLights.set(0);
     wrongWay = 0;
+    recorder.reset();
+    racingLine.reset();
+    ghost = race.trial ? loadGhost() : null;
+    if (race.trial) spawnGhostCar(); else disposeGhostCar();
+    ui.setTrial(race.trial, ghost ? ghost.time : Infinity, loadTrialBest());
+    updateLineVisibility();
     if (state === 'title') rig.pos.set(0, 0, 0);
   }
 
@@ -138,6 +247,7 @@ export function createGame(container) {
     audio.init();
     audio.setMuted(!settings.sound);
     saveSettings(settings);
+    if (ui.touchMode && settings.controls === 'tilt') { enableTilt(false); checkTiltAlive(); }
     setupRace();
     state = 'countdown';
     cd = { t: 0, hold: 0.8 + Math.random() * 1.0, lights: 0, out: false };
@@ -154,6 +264,8 @@ export function createGame(container) {
     audio.setActive(true);
     ui.setText(ui.el.camName, rig.modeName);
     updateCockpitVisibility();
+    updateLineVisibility();
+    checkPortrait();
   }
 
   function quitToTitle() {
@@ -164,12 +276,19 @@ export function createGame(container) {
     ui.showHUD(false); ui.hideLights();
     ui.show('title');
     ui.setRecord(loadRecord());
+    ui.setTrialRecord(loadTrialBest());
+    ui.setStats(loadStats());
+    disposeGhostCar();
     updateCockpitVisibility();
+    updateLineVisibility();
+    checkPortrait();
   }
 
   function togglePause() {
     if (state === 'paused') {
+      if (!ui.el.rotate.hidden) return; // still in portrait: stay paused
       state = prevState;
+      input.calibrateTilt();
       ui.show(null);
       input.capture = true; input.clear();
       audio.setActive(true);
@@ -204,6 +323,14 @@ export function createGame(container) {
     if (state !== 'title') ui.toast(settings.sound ? 'Sound on' : 'Sound off', '', 900);
   }
 
+  function cyclePitPlan() {
+    if (!race || !race.player.pit || state === 'title' || state === 'results') return;
+    const pit = race.player.pit;
+    pit.plan = COMPOUND_ORDER[(COMPOUND_ORDER.indexOf(pit.plan) + 1) % COMPOUND_ORDER.length];
+    ui.toast(`Next stop: ${COMPOUNDS[pit.plan].label.toUpperCase()} tyres`, '', 1300);
+    audio.click && audio.click();
+  }
+
   function resetPlayer() {
     if (state !== 'racing' || race.player.finished) return;
     race.respawn(race.player);
@@ -232,7 +359,7 @@ export function createGame(container) {
           const near = 1 / (1 + (Math.hypot(dx, dz) / 40) ** 2);
           audio.impact(e.strength, involved ? 1 : near * 0.8);
           fx.sparks(e.x, e.z, e.strength);
-          if (involved) rig.addShake(Math.min(0.9, e.strength / 20));
+          if (involved) { rig.addShake(Math.min(0.9, e.strength / 20)); if (e.strength > 2) vibrate(Math.min(90, 15 + e.strength * 4)); }
           break;
         }
         case 'checkpoint':
@@ -243,6 +370,7 @@ export function createGame(container) {
           }
           break;
         case 'lap':
+          if (e.car === player && race.trial) { onTrialLap(e); break; }
           if (e.car === player && e.lap < race.laps) {
             audio.lap();
             const tag = e.fastest ? 'FASTEST LAP' : e.personalBest ? 'PERSONAL BEST' : '';
@@ -259,12 +387,42 @@ export function createGame(container) {
             ui.banner(`CHEQUERED FLAG — P${e.position}`, 'info');
           }
           break;
+        case 'pitIn':
+          if (e.car === player) { ui.banner(''); input.clear(); }
+          break;
+        case 'pitOut':
+          if (e.car === player) {
+            ui.toast(`PIT STOP ${e.time.toFixed(1)}s  •  ${COMPOUNDS[e.compound].label.toUpperCase()}${e.repaired ? '  •  NEW WING' : ''}`, 'good', 2600);
+            audio.beep(880, 0.25, 0.2); vibrate(60);
+          }
+          break;
         case 'respawn':
           if (e.car === player) ui.toast('Back on track', '', 1200);
           break;
         default: break;
       }
     }
+  }
+
+  function onTrialLap(e) {
+    const prevBest = loadTrialBest();
+    const rec = recorder.finish(e.time, race.player.team.id);
+    recorder.reset();
+    audio.lap();
+    if (e.time < prevBest) {
+      saveTrialBest(e.time);
+      ghost = rec; saveGhost(rec); spawnGhostCar();
+      const before = isFinite(prevBest) ? medalFor(prevBest) : null, now = medalFor(e.time);
+      if (now && (!before || before.id !== now.id)) {
+        ui.banner(`${now.label.toUpperCase()} MEDAL!`, 'info'); vibrate([60, 60, 120]);
+        setTimeout(() => ui.banner(''), 2600);
+      }
+      const delta = isFinite(prevBest) ? `  −${(prevBest - e.time).toFixed(3)}` : '';
+      ui.toast(`NEW BEST  ${formatTime(e.time)}${delta}`, 'purple', 3200);
+    } else {
+      ui.toast(`LAP ${e.lap}  ${formatTime(e.time)}   +${(e.time - prevBest).toFixed(3)}`, '', 2600);
+    }
+    ui.setTrial(true, ghost ? ghost.time : Infinity, loadTrialBest());
   }
 
   function finalizeRace() {
@@ -274,10 +432,24 @@ export function createGame(container) {
     const prev = loadRecord();
     let newRecord = false;
     if (isFinite(p.bestLap) && p.bestLap < prev) { saveRecord(p.bestLap); newRecord = true; }
+    // career stats
+    const st = loadStats();
+    const me = results.find((r) => r.car === p);
+    const prevPos = st.bestPos[settings.difficulty];
+    st.races++;
+    if (me.finished && me.pos === 1) st.wins++;
+    if (me.finished && me.pos <= 3) st.podiums++;
+    if (me.finished && (!prevPos || me.pos < prevPos)) st.bestPos[settings.difficulty] = me.pos;
+    saveStats(st);
     ui.showResults(results, p, race.laps, newRecord);
+    const lvl = (DIFFICULTY[settings.difficulty] || DIFFICULTY.normal).label;
+    const bp = st.bestPos[settings.difficulty];
+    if (bp) ui.el.resMsg.textContent += ` Best on ${lvl}: P${bp}${prevPos && bp < prevPos ? ' (new!)' : ''}.`;
     ui.showHUD(false); ui.hideLights();
     ui.show('results');
     state = 'results';
+    updateLineVisibility();
+    checkPortrait();
     audio.setActive(false);
     fx.reset();
     updateCockpitVisibility();
@@ -295,7 +467,7 @@ export function createGame(container) {
     ORDER_BUF.length = 0;
     for (let i = 0; i < order.length; i++) {
       const c = order[i];
-      ORDER_BUF.push({ code: c.code, color: c.team.color, gap: c.gapLeader, isPlayer: c.isPlayer, finished: c.finished });
+      ORDER_BUF.push({ code: c.code, color: c.team.color, gap: c.gapLeader, isPlayer: c.isPlayer, finished: c.finished, inPit: !c.finished && (c.limiter || c.inPitCrew), compound: c.tyres.compound });
     }
     ui.updateHUD({
       pos: p.pos, total: order.length, lap: p.lapsDone + 1, laps: race.laps,
@@ -306,6 +478,10 @@ export function createGame(container) {
       limiter: p.limiter, tow: p.tow > 0.3, camName: rig.modeName, order: ORDER_BUF,
     });
     ui.drawMinimap(race.cars, p);
+    ui.updateCar(p, p.pit.plan, race.wearMult > 0);
+    const ps = p.pit;
+    ui.setPitStop(ps.state === 'service' ? { t: Math.max(0, ps.t), total: ps.total, text: `${COMPOUNDS[ps.plan].label} tyres${ps.repair ? ' + front wing' : ''}` } : null);
+    if (ui.touchMode) ui.setSteerViz(p.steer);
 
     // wrong way / stuck hints
     if (state === 'racing') {
@@ -313,9 +489,21 @@ export function createGame(container) {
       const diff = Math.abs(wrapAngle(p.heading - Math.atan2(q.tx, q.tz)));
       if (diff > 2.1 && p.speed > 3) wrongWay += dt; else wrongWay = Math.max(0, wrongWay - dt * 2);
       if (wrongWay > 1.0) ui.banner('WRONG WAY', 'warn');
-      else if (p.stuckTimer > 4) ui.banner('PRESS R TO RESET ON TRACK', 'info');
+      else if (p.stuckTimer > 4) ui.banner(ui.touchMode ? 'TAP ⟲ TO RESET ON TRACK' : 'PRESS R TO RESET ON TRACK', 'info');
+      else if (pitHint(p)) ui.banner(pitHint(p), 'info');
       else if (!ui.el.banner.textContent.startsWith('FINAL')) ui.banner('');
     }
+  }
+
+  /** "Box this lap" call from the pit wall when tyres are gone or the wing is broken. */
+  function pitHint(p) {
+    if (race.trial || p.pit.state !== 'none' || p.finished) return '';
+    if (race.laps - p.lapsDone < 2) return '';
+    const u = p.q.u;
+    if (!(u > -1000 && u < -330)) return '';
+    const worn = race.wearMult > 0 && Math.min(p.tyres.wearF, p.tyres.wearR) < 0.38;
+    if (!worn && p.damage < 0.35) return '';
+    return `BOX THIS LAP${worn ? '' : ' — WING DAMAGE'}  •  PIT ENTRY ON THE RIGHT ▸`;
   }
 
   // ------------------------------------------------------------------ main loop
@@ -346,6 +534,8 @@ export function createGame(container) {
         cd.t += dt;
         const ctl = input.read();
         race.step(dt, ctl);
+        racingLine.update(p);
+        if (ghostCar) ghostCar.update(0, dt, timeAcc, p);
         // light sequence: 5 lights, then a random hold, then lights out
         const START = 1.2, GAP = 0.9;
         const n = cd.t < START ? 0 : Math.min(5, Math.floor((cd.t - START) / GAP) + 1);
@@ -353,13 +543,15 @@ export function createGame(container) {
           cd.lights = n;
           world.startLights.set(n);
           ui.setLights(n, n ? '' : ui.el.lightsMsg.textContent);
-          if (n) audio.beep(520, 0.16, 0.18);
+          if (n) { audio.beep(520, 0.16, 0.18); vibrate(25); }
         }
         if (!cd.out && n === 5 && cd.t > START + 4 * GAP + cd.hold) {
           cd.out = true;
           world.startLights.set(0);
           ui.lightsOut('GO!');
           audio.beep(1040, 0.5, 0.22);
+          vibrate(90);
+          input.calibrateTilt();
           race.start();
           state = 'racing';
           setTimeout(() => { if (state !== 'title') ui.hideLights(); }, 1400);
@@ -371,6 +563,12 @@ export function createGame(container) {
       case 'racing':
       case 'finishing': {
         simulate(dt);
+        racingLine.update(p);
+        if (race.trial && race.state === 'racing') {
+          const lapT = race.time - p.lapStart;
+          recorder.sample(lapT, p);
+          if (ghostCar) ghostCar.update(lapT, dt, timeAcc, p);
+        }
         if (state === 'finishing') {
           finishTimer += dt;
           if (finishTimer > 3.6) finalizeRace();
@@ -428,6 +626,7 @@ export function createGame(container) {
   // ------------------------------------------------------------------ boot
   setupRace();
   ui.show('title');
+  booted = true;
   rig.updateOrbit(0.016, gridCenter, 40);
   raf = requestAnimationFrame(frame);
 
@@ -443,10 +642,13 @@ export function createGame(container) {
       cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisibility);
+      if (portraitMq && portraitMq.removeEventListener) portraitMq.removeEventListener('change', checkPortrait);
       ro && ro.disconnect();
       input.dispose();
       audio.dispose();
       disposeModels();
+      disposeGhostCar();
+      racingLine.dispose();
       fx.dispose();
       world.dispose();
       ui.dispose();
