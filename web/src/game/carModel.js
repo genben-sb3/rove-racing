@@ -132,19 +132,23 @@ export function createCarModel(team, num, { isPlayer = false } = {}) {
   // cockpit rim + driver torso
   b.box(0.5, 0.05, 0.95, 0, 0.7, 0.02, CARBON);
   b.box(0.34, 0.16, 0.22, 0, 0.7, -0.14, D);
-  // front wing
-  b.box(2.0, 0.04, 0.55, 0, 0.1, 2.58, CARBON);
-  b.box(1.94, 0.035, 0.36, 0, 0.2, 2.52, A, -0.18);
-  b.box(1.9, 0.03, 0.2, 0, 0.29, 2.44, P, -0.3);
-  for (const s of [-1, 1]) {
-    b.box(0.04, 0.3, 0.85, s * 1.0, 0.2, 2.5, P);
-    b.box(0.07, 0.14, 0.1, s * 0.14, 0.18, 2.3, CARBON);
-  }
-  // rear wing
-  b.box(1.1, 0.05, 0.5, 0, 0.98, -2.45, CARBON);
-  b.box(1.1, 0.04, 0.34, 0, 1.13, -2.52, A, 0.22);
-  b.box(0.08, 0.5, 0.22, 0, 0.74, -2.4, CARBON);
-  for (const s of [-1, 1]) b.box(0.04, 0.58, 0.85, s * 0.57, 0.86, -2.46, P);
+  // front wing pylons stay on the nose; the two wing halves are separate (they can break off)
+  for (const s of [-1, 1]) b.box(0.07, 0.14, 0.1, s * 0.14, 0.18, 2.3, CARBON);
+  const wingHalf = (s) => {
+    const w = new PartBuilder();
+    w.box(1.0, 0.04, 0.55, s * 0.5, 0.1, 2.58, CARBON);
+    w.box(0.97, 0.035, 0.36, s * 0.485, 0.2, 2.52, A, -0.18);
+    w.box(0.95, 0.03, 0.2, s * 0.475, 0.29, 2.44, P, -0.3);
+    w.box(0.04, 0.3, 0.85, s * 1.0, 0.2, 2.5, P);
+    return w.build();
+  };
+  // rear wing: main plane + endplates + pylon; the DRS flap is a separate hinged part
+  const rw = new PartBuilder();
+  rw.box(1.1, 0.05, 0.5, 0, 0.98, -2.45, CARBON);
+  rw.box(0.08, 0.5, 0.22, 0, 0.74, -2.4, CARBON);
+  for (const s of [-1, 1]) rw.box(0.04, 0.58, 0.85, s * 0.57, 0.86, -2.46, P);
+  const flap = new PartBuilder();
+  flap.box(1.1, 0.04, 0.34, 0, 0, -0.17, A, 0.22);   // hinge at the leading edge
   // suspension
   for (const s of [-1, 1]) {
     b.box(0.6, 0.025, 0.035, s * 0.55, 0.27, 1.66, METAL, 0, 0, s * 0.18);
@@ -160,6 +164,19 @@ export function createCarModel(team, num, { isPlayer = false } = {}) {
   const body = new THREE.Mesh(bodyGeo, bodyMat);
   body.castShadow = true;
   visual.add(body);
+  const partGeos = { wingL: wingHalf(1), wingR: wingHalf(-1), rear: rw.build(), flap: flap.build() };
+  const parts = {};
+  for (const k of ['wingL', 'wingR', 'rear']) {
+    parts[k] = new THREE.Mesh(partGeos[k], bodyMat);
+    parts[k].castShadow = true;
+    visual.add(parts[k]);
+  }
+  const flapPivot = new THREE.Group();
+  flapPivot.position.set(0, 1.13, -2.35);
+  const flapMesh = new THREE.Mesh(partGeos.flap, bodyMat);
+  flapMesh.castShadow = true;
+  flapPivot.add(flapMesh);
+  parts.rear.add(flapPivot);
 
   // halo
   const haloGroup = new THREE.Group();
@@ -288,9 +305,46 @@ export function createCarModel(team, num, { isPlayer = false } = {}) {
       }
       swInner.rotation.z = -car.steer * 1.3;
       if (cockpit) swInner.rotation.z = -car.steer * 1.3;
+      // DRS flap opens upwards around its leading edge
+      flapPivot.rotation.x = -0.62 * (car.drs || 0);
+      // damage: lost parts disappear (they fly off as debris), bent / flat wheels
+      const dm = car.dmg;
+      if (dm) {
+        parts.wingL.visible = !dm.lost.wingL;
+        parts.wingR.visible = !dm.lost.wingR;
+        parts.rear.visible = !dm.lost.rear;
+        wheels.forEach((w, i) => {
+          w.pivot.visible = !dm.lost['wheel' + i];
+          const side = w.x > 0 ? 1 : -1;
+          w.pivot.rotation.z = side * 0.22 * dm.susp[i];
+          if (!w.front) w.pivot.rotation.y = side * 0.12 * dm.susp[i];
+          const flat = dm.punct[i] || 0;
+          w.spin.scale.set(1, 1 - 0.14 * flat, 1 - 0.14 * flat);
+          w.pivot.position.y = w.R * (1 - 0.14 * flat);
+        });
+      }
+    },
+    /** A detached copy of a part for flying debris ('wingL' | 'wingR' | 'rear' | 'wheel0'..'wheel3'). */
+    partMesh(part) {
+      if (part.startsWith('wheel')) {
+        const w = wheels[+part.slice(5)];
+        const m = w.spin.children[0].clone();
+        const g = new THREE.Group(); g.add(m); m.position.set(0, 0, 0);
+        return g;
+      }
+      const g = new THREE.Group();
+      const m = new THREE.Mesh(partGeos[part], bodyMat);
+      m.castShadow = true;
+      // centre the part on its own origin so it can tumble
+      const box = new THREE.Box3().setFromObject(m);
+      const c = box.getCenter(new THREE.Vector3());
+      m.position.sub(c);
+      g.add(m);
+      return g;
     },
     dispose() {
       bodyGeo.dispose();
+      Object.values(partGeos).forEach((g) => g.dispose());
       numTex.dispose(); logoTex.dispose(); numMat.dispose(); logoMat.dispose();
       root.traverse((o) => { if (o.isMesh && o !== body && !wheels.some((w) => w.spin.children[0] === o)) o.geometry && o.geometry.dispose(); });
     },

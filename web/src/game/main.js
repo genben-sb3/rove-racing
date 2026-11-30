@@ -4,6 +4,7 @@ import { buildTrack, wrapAngle } from './track.js';
 import { buildWorld } from './world.js';
 import { Race } from './race.js';
 import { createCarModel } from './carModel.js';
+import { SAFETY_CAR_TEAM } from './raceControl.js';
 import { CameraRig } from './camera.js';
 import { CarEffects } from './fx.js';
 import { GameAudio } from './audio.js';
@@ -225,8 +226,79 @@ export function createGame(container) {
   const gridCenter = track.pointAt(-42, 0);
 
   function disposeModels() {
+    clearRaceControlVisuals();
     models.forEach((m) => { scene.remove(m.root); m.dispose(); });
     models.clear();
+  }
+
+  // ------------------------------------------------------------------ crashes: debris, safety car
+  const debrisVis = new Map();   // debris id -> { g, y, vy, base, tumble }
+  let scModel = null, scLights = null;
+  function clearRaceControlVisuals() {
+    debrisVis.forEach((v) => scene.remove(v.g));
+    debrisVis.clear();
+    if (scModel) { scene.remove(scModel.root); scModel.dispose(); scModel = null; }
+  }
+  function syncRaceControl(dt) {
+    const rc = race.rc;
+    if (!rc) return;
+    const alive = new Set();
+    for (const d of rc.debris) {
+      alive.add(d.id);
+      let v = debrisVis.get(d.id);
+      if (!v) {
+        const src = models.get(d.carId);
+        if (!src) continue;
+        const g = src.partMesh(d.part);
+        const wheel = d.part.startsWith('wheel');
+        v = { g, base: wheel ? 0.34 : 0.08, y: wheel ? 0.4 : 0.35, vy: wheel ? 6 : 3.5, tumble: 0, wheel };
+        scene.add(g);
+        debrisVis.set(d.id, v);
+        fx.sparks(d.x, d.z, 16);
+      }
+      // vertical bounce + tumbling (visual only; the sim tracks x/z)
+      v.vy -= 18 * dt; v.y += v.vy * dt;
+      if (v.y < v.base) { v.y = v.base; v.vy = Math.abs(v.vy) > 1.2 ? -v.vy * 0.35 : 0; }
+      const airborne = v.y > v.base + 0.01;
+      v.tumble += (airborne ? 9 : Math.hypot(d.vx, d.vz) * 1.5) * dt;
+      v.g.position.set(d.x, v.y, d.z);
+      v.g.rotation.set(v.wheel ? 0 : Math.sin(v.tumble) * 0.6, d.rot, v.wheel ? Math.PI / 2 : v.tumble * 0.4);
+    }
+    debrisVis.forEach((v, id) => { if (!alive.has(id)) { scene.remove(v.g); debrisVis.delete(id); } });
+
+    // safety car with flashing light bar
+    const sc = rc.sc && rc.sc.car;
+    if (sc && !scModel) {
+      scModel = createCarModel(SAFETY_CAR_TEAM, 0, {});
+      scLights = [new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.1), new THREE.MeshBasicMaterial({ color: '#ffb000' })),
+        new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.1), new THREE.MeshBasicMaterial({ color: '#ffb000' }))];
+      scLights.forEach((m, i) => { m.position.set(i ? -0.18 : 0.18, 1.08, -0.38); scModel.visual.add(m); });
+      scene.add(scModel.root);
+    }
+    if (!sc && scModel) { scene.remove(scModel.root); scModel.dispose(); scModel = null; }
+    if (scModel) {
+      scModel.update(sc, dt, timeAcc);
+      const on = Math.floor(timeAcc * 4) % 2;
+      scLights[0].material.color.set(on ? '#ffb000' : '#3a2600');
+      scLights[1].material.color.set(on ? '#3a2600' : '#ffb000');
+    }
+    // retired cars are craned away once the track is cleared
+    for (const c of race.cars) { const m = models.get(c.id); if (m) m.root.visible = !c.recovered; }
+
+    for (const m of rc.messages.splice(0)) {
+      if (state !== 'racing' && state !== 'finishing') continue;
+      if (m.kind === 'yellow') ui.toast(`⚑ ${m.text}`, 'yellow', 2200);
+      else if (m.kind === 'green') { ui.toast(m.text, 'good', 2200); audio.beep(980, 0.2, 0.18); }
+      else { audio.beep(620, 0.3, 0.2); vibrate(40); }
+    }
+  }
+  /** Persistent race-control banner (VSC / SC). */
+  function neutralBanner() {
+    const rc = race.rc;
+    if (!rc) return '';
+    if (rc.sc) return rc.sc.phase === 'in' ? 'SAFETY CAR IN THIS LAP' : 'SAFETY CAR  •  NO OVERTAKING';
+    if (rc.vsc) return rc.vsc.ending ? 'VSC ENDING' : 'VIRTUAL SAFETY CAR  •  SLOW DOWN';
+    return '';
   }
 
   function setupRace() {
@@ -406,6 +478,23 @@ export function createGame(container) {
         case 'respawn':
           if (e.car === player) ui.toast('Back on track', '', 1200);
           break;
+        case 'part':
+          fx.sparks(e.x, e.z, 18);
+          if (e.car === player) { rig.addShake(0.8); vibrate([40, 30, 80]); }
+          break;
+        case 'puncture':
+          if (e.car === player) { ui.toast('PUNCTURE!  BOX THIS LAP', 'bad', 3000); vibrate(120); }
+          break;
+        case 'retire':
+          if (e.car === player && (state === 'racing' || state === 'countdown')) {
+            state = 'finishing';
+            finishTimer = 0;
+            input.capture = false; input.clear();
+            ui.banner(`RETIRED  —  ${e.reason.toUpperCase()}`, 'warn');
+          } else if (e.car !== player && state === 'racing') {
+            ui.toast(`${e.car.code} OUT  •  ${e.reason}`, 'bad', 2600);
+          }
+          break;
         default: break;
       }
     }
@@ -474,7 +563,7 @@ export function createGame(container) {
     ORDER_BUF.length = 0;
     for (let i = 0; i < order.length; i++) {
       const c = order[i];
-      ORDER_BUF.push({ code: c.code, color: c.team.color, gap: c.gapLeader, isPlayer: c.isPlayer, finished: c.finished, inPit: !c.finished && (c.limiter || c.inPitCrew), compound: c.tyres.compound });
+      ORDER_BUF.push({ code: c.code, color: c.team.color, gap: c.gapLeader, isPlayer: c.isPlayer, finished: c.finished, inPit: !c.finished && (c.limiter || c.inPitCrew), compound: c.tyres.compound, retired: c.retired });
     }
     ui.updateHUD({
       pos: p.pos, total: order.length, lap: p.lapsDone + 1, laps: race.laps,
@@ -485,7 +574,7 @@ export function createGame(container) {
       limiter: p.limiter, tow: p.tow > 0.3, camName: rig.modeName, order: ORDER_BUF,
     });
     ui.drawMinimap(race.cars, p);
-    ui.updateCar(p, p.pit.plan, race.wearMult > 0);
+    ui.updateCar(p, p.pit.plan, race.wearMult > 0, race.rc ? race.rc.drsEnabled : false);
     const ps = p.pit;
     ui.setPitStop(ps.state === 'service' ? { t: Math.max(0, ps.t), total: ps.total, text: `${COMPOUNDS[ps.plan].label} tyres${ps.repair ? ' + front wing' : ''}` } : null);
     if (ui.touchMode) ui.setSteerViz(p.steer);
@@ -496,6 +585,7 @@ export function createGame(container) {
       const diff = Math.abs(wrapAngle(p.heading - Math.atan2(q.tx, q.tz)));
       if (diff > 2.1 && p.speed > 3) wrongWay += dt; else wrongWay = Math.max(0, wrongWay - dt * 2);
       if (wrongWay > 1.0) ui.banner('WRONG WAY', 'warn');
+      else if (neutralBanner()) ui.banner(neutralBanner(), 'yellow');
       else if (p.stuckTimer > 4) ui.banner(ui.touchMode ? 'TAP ⟲ TO RESET ON TRACK' : 'PRESS R TO RESET ON TRACK', 'info');
       else if (pitHint(p)) ui.banner(pitHint(p), 'info');
       else if (!ui.el.banner.textContent.startsWith('FINAL')) ui.banner('');
@@ -599,6 +689,7 @@ export function createGame(container) {
       const camPos = camera.position;
       // models + effects
       race.cars.forEach((car) => models.get(car.id).update(car, dt, timeAcc));
+      syncRaceControl(dt);
       if (state === 'racing' || state === 'finishing' || state === 'countdown') {
         fx.update(dt, race.cars, camPos);
         audio.update(p, race.cars, camera, dt);

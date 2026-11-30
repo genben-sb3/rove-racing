@@ -368,3 +368,24 @@
 @media (orientation: landscape) and (max-height: 520px) {
   .touch-on .pitstop { top: 22%; padding: 6px 16px 10px; } .touch-on .ps-time { font-size: 34px; }
 }
+
+/* ------------------------------------------------------------ damage diagram, DRS, flags */
+.dmgcar { width: 34px; height: 62px; padding: 3px; background: var(--panel); border-radius: 8px; backdrop-filter: blur(6px); }
+.dmgcar rect { stroke-width: 1.4; transition: fill .2s; }
+.dmgcar .d0 { fill: rgba(70, 224, 122, .55); stroke: rgba(70, 224, 122, .8); }
+.dmgcar .d1 { fill: rgba(190, 230, 60, .7); stroke: #c8ec3c; }
+.dmgcar .d2 { fill: rgba(255, 170, 30, .85); stroke: #ffaa1e; }
+.dmgcar .d3 { fill: rgba(255, 50, 40, .9); stroke: #ff3228; }
+.dmgcar .lost { fill: none; stroke: #ff3228; stroke-dasharray: 2 2; }
+.dmgcar .flat { fill: #ff3228; stroke: #fff; animation: flash .5s steps(2) infinite; }
+.aid-drs.drs-off { display: none; }
+.aid-drs.drs-armed { opacity: .65; }
+.aid-drs.drs-avail { background: rgba(46, 230, 110, .25); color: #6dff9e; border-color: #2ee66e; animation: flash .7s steps(2) infinite; }
+.aid-drs.drs-open { background: #2ee66e; color: #062; border-color: #2ee66e; }
+.drs-btn { opacity: .35; }
+.drs-btn.avail { opacity: 1; background: rgba(46, 230, 110, .6); }
+.autogas .drs-btn { display: none; }
+.banner.yellow { background: rgba(255, 196, 0, .92); color: #1a1400; font-size: clamp(16px, 3vh, 26px); }
+.toast.yellow { border-color: #ffc400; color: #ffe27a; }
+.trow.out { opacity: .45; text-decoration: line-through; }
+.res-table small { color: var(--muted); font-size: 11px; }

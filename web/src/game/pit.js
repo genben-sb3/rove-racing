@@ -2,6 +2,7 @@
 import { TEAMS } from './config.js';
 import { PIT } from './track.js';
 import { COMPOUNDS, COMPOUND_ORDER, freshTyres } from './tyres.js';
+import { needsRepair, repairTime, repairInPits, severity } from './damage.js';
 
 const WEAR_PER_LAP_1X = 0.038;  // medium, measured at racing pace (see tools)
 const CLIFF = 0.3;
@@ -60,8 +61,8 @@ export function updatePit(race, car, dt) {
       car.accelLong = -6; car.steer = 0;
       if (p.trav >= p.dist) {
         p.state = 'service';
-        p.repair = car.damage > 0.05;
-        p.t = p.total = 2.2 + race.rand() * 0.6 + (p.repair ? 5.5 + car.damage * 3 : 0);
+        p.repair = needsRepair(car.dmg);
+        p.t = p.total = 2.2 + race.rand() * 0.6 + repairTime(car.dmg);
       }
       return true;
     }
@@ -72,7 +73,8 @@ export function updatePit(race, car, dt) {
       if (p.t <= 0) {
         const old = car.tyres.compound;
         car.tyres = freshTyres(p.plan);
-        if (p.repair) car.damage = 0;
+        repairInPits(car.dmg);
+        car.damage = severity(car.dmg);
         p.state = 'none'; p.want = false; p.servedAt = car.progress; p.stops++;
         p.history.push(p.plan);
         if (car.ai) car.ai.passSide = 0;
@@ -93,8 +95,11 @@ export function stintLaps(compound, wearMult) {
 /** AI: decide once per lap, before the pit entry, whether to box and on which tyres. */
 export function aiStrategy(race, car) {
   const p = car.pit;
-  if (!p || car.isPlayer || car.finished || p.state !== 'none') return;
+  if (!p || car.isPlayer || car.finished || car.retired || car.isSafetyCar || p.state !== 'none') return;
   const u = car.q.u;
+  // puncture or broken wing: box as soon as the pit entry comes up
+  const dmUrgent = car.dmg && (car.dmg.punct.some((x) => x > 0) || car.dmg.wingL > 0.4 || car.dmg.wingR > 0.4 || car.dmg.rear > 0.4);
+  if (dmUrgent && !p.want && race.laps - car.lapsDone >= 1 && (u < -350 || u > 0)) { p.want = true; p.plan = p.plan || car.tyres.compound; return; }
   if (u < -950 || u > -430) { if (u > 0) p.decided = false; return; }
   if (p.decided) return;
   p.decided = true;
@@ -103,7 +108,7 @@ export function aiStrategy(race, car) {
   const wm = car.wearMult;
   const wMin = Math.min(car.tyres.wearF, car.tyres.wearR);
   const left = wm > 0 ? (wMin - CLIFF) / (COMPOUNDS[car.tyres.compound].wear * wm * WEAR_PER_LAP_1X) : Infinity;
-  const damaged = car.damage > 0.35;
+  const damaged = car.damage > 0.35 && needsRepair(car.dmg);
   // stay out while the tyres reach the flag, or at least survive another lap
   if (!damaged && (left >= lapsAfter + 0.15 || left >= 1.3)) return;
   // softest compound that reaches the flag, otherwise the hardest (and stop again later)

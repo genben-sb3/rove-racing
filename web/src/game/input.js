@@ -1,7 +1,7 @@
 // Keyboard, touch (buttons / swipe / tilt) and gamepad input -> a single control state.
 const KEY_MAP = {
   KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
-  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand',
+  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand', KeyE: 'drs',
 };
 
 // Tilt steering: degrees of "steering wheel" rotation for full lock, and dead zone.
@@ -88,9 +88,9 @@ export class Input {
   constructor(handlers) {
     this.h = handlers; // { pause, camera, reset, mute }
     this.down = new Set();
-    this.touch = { left: false, right: false, gas: false, brake: false, hand: false };
+    this.touch = { left: false, right: false, gas: false, brake: false, hand: false, drs: false };
     this.capture = false;      // true while racing: swallow game keys
-    this.ctl = { steer: 0, throttle: 0, brake: 0, handbrake: false };
+    this.ctl = { steer: 0, throttle: 0, brake: 0, handbrake: false, drs: false };
     this.padPrev = {};
     // mobile
     this.touchActive = false;  // on-screen controls are in use
@@ -140,6 +140,8 @@ export class Input {
     let throttle = d.has('up') || t.gas ? 1 : 0;
     let brake = d.has('down') || t.brake ? 1 : 0;
     let hand = d.has('hand') || t.hand;
+    // DRS opens when available (key held / tapped); with auto gas on a phone it opens by itself
+    let drs = d.has('drs') || t.drs || (this.touchActive && this.autoGas);
     if (this.touchActive && this.autoGas && !brake) throttle = 1;
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const pad = pads && Array.from(pads).find((p) => p && p.connected);
@@ -150,6 +152,7 @@ export class Input {
       if (rt > 0.05) throttle = Math.max(throttle, rt);
       if (lt > 0.05) brake = Math.max(brake, lt);
       if (pad.buttons[0] && pad.buttons[0].pressed) hand = true;
+      if (pad.buttons[5] && pad.buttons[5].pressed) drs = true;
       const edge = (name, idx, fn) => {
         const p = pad.buttons[idx] && pad.buttons[idx].pressed;
         if (p && !this.padPrev[name] && fn) fn();
@@ -157,7 +160,7 @@ export class Input {
       };
       edge('start', 9, this.h.pause); edge('y', 3, this.h.camera); edge('x', 2, this.h.reset); edge('b', 1, this.h.pitPlan);
     }
-    c.steer = steer; c.throttle = throttle; c.brake = brake; c.handbrake = hand;
+    c.steer = steer; c.throttle = throttle; c.brake = brake; c.handbrake = hand; c.drs = drs;
     return c;
   }
 

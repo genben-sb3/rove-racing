@@ -50,7 +50,7 @@ export class AIDriver {
       else desired = Math.min(q.hw - 2, Math.max(desired, q.hw - 3.5));
     }
     const lineCurv = line.curv[iLook];
-    const canPass = lineCurv < 0.0065 || vf < 20;
+    const canPass = (lineCurv < 0.0065 || vf < 20) && !car.noPass;
 
     // ---- traffic -------------------------------------------------------
     const range = 16 + vf * 0.55;
@@ -59,7 +59,7 @@ export class AIDriver {
     let guardLeft = false, guardRight = false;
     for (let k = 0; k < cars.length; k++) {
       const o = cars[k];
-      if (o === car || o.q.i === undefined) continue;
+      if (o === car || o.q.i === undefined || o.recovered) continue;
       let dso = o.q.s - q.s;
       if (dso > L / 2) dso -= L; else if (dso < -L / 2) dso += L;
       const dLat = o.q.d - q.d;
@@ -143,6 +143,9 @@ export class AIDriver {
     if (dn > 1e-6) vt = Math.min(vt, Math.sqrt((0.84 * PHYS.gripBase * sg) / dn));
     if (car.surface === 'grass' || car.surface === 'gravel') vt = Math.min(vt, 38);
     if (mode === 'cooldown') vt = Math.min(vt, 42);
+    if (car.yellowHere) vt *= 0.9;                                   // lift under yellow
+    if (car.speedCap < Infinity) vt = Math.min(vt, car.speedCap - 0.5); // VSC delta
+    if (car.isSafetyCar) vt = Math.min(vt, 58);
     if (pitting) {
       // brake for the limiter line, then hold the limit
       const toLimiter = PIT.limiterU0 - q.u;

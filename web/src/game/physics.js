@@ -8,6 +8,7 @@
 import { CAR, PHYS, SURFACES, GEAR_LIMITS } from './config.js';
 import { PIT } from './track.js';
 import { freshTyres, axleGrip, updateAxle } from './tyres.js';
+import { freshDamage, aeroFactors, severity, applyImpact, updateDamage } from './damage.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const approach = (cur, target, rate, dt) => {
@@ -57,8 +58,12 @@ export class Car {
     this.tyres = freshTyres('medium');
     this.wearMult = 0;
     this.fuel = 0;                              // kg
-    this.damage = 0;                            // front wing 0..1
+    this.damage = 0;                            // overall severity 0..1 (HUD / AI)
+    this.dmg = freshDamage();                   // per component
     this.damageOn = true;
+    this.retired = false; this.retireReason = '';
+    this.drs = 0; this.drsOpen = false;         // DRS flap (0 closed .. 1 open)
+    this.speedCap = Infinity;                   // VSC / safety car limit (m/s)
     this.lockF = 0; this.lockR = 0; this.slipF = 0; this.slipR = 0; this.tcCut = 0; this.absOn = 0;
     // race state (managed by race.js)
     this.progress = 0; this.prevProgress = 0; this.lapsDone = 0;
@@ -89,6 +94,8 @@ export function stepCar(car, dt, track, ctl) {
   car.surface = track.surface(q);
   const surf = SURFACES[car.surface];
   car.limiter = car.isPlayer || car.limitPit ? track.inPitLane(q) : false;
+  car.drs += ((car.drsOpen ? 1 : 0) - car.drs) * Math.min(1, 9 * dt);
+  updateDamage(car, dt);
 
   // grid hold (countdown): car stays put, engine can still rev
   if (car.hold) {
@@ -159,7 +166,9 @@ function stepSim(car, dt, surf) {
   // ---- steering: full input = a bit beyond the grip limit at this speed (pad/keyboard friendly)
   const vv = Math.max(Math.abs(u), 1);
   const dFull = Math.min(CAR.steerLock, (SIM.L * latLimit(vv) * 0.98) / (vv * vv) + 0.11);
-  let delta = car.steer * dFull;            // + = right
+  const dm = car.dmg;
+  let delta = car.steer * dFull + 0.05 * (dm.susp[1] - dm.susp[0]);  // bent front suspension pulls
+
   const uAbs = Math.max(Math.abs(u), 5);
   const vFa = v - r * SIM.a, vRa = v + r * SIM.b;  // sideways speed at the axles
   const betaF = Math.atan2(vFa, uAbs), betaR = Math.atan2(vRa, uAbs);
@@ -170,12 +179,16 @@ function stepSim(car, dt, surf) {
 
   // ---- loads: static + downforce + longitudinal transfer
   const down = SIM.baseMass * G * SIM.down * speed * speed;
-  const downF = down * SIM.aeroF * (1 - 0.55 * car.damage), downR = down * (1 - SIM.aeroF);
+  const af = aeroFactors(dm);
+  const downF = down * SIM.aeroF * af.front, downR = down * (1 - SIM.aeroF) * af.rear * (1 - 0.35 * car.drs);
   const dz = (m * car.axF * SIM.h) / SIM.L;
   const FzF = Math.max(0.15 * m * G, (m * G * SIM.b) / SIM.L + downF - dz);
   const FzR = Math.max(0.15 * m * G, (m * G * SIM.a) / SIM.L + downR + dz);
   const gF = axleGrip(car.tyres, true) * surf.grip, gR = axleGrip(car.tyres, false) * surf.grip;
-  const FmF = SIM.mu * FzF * gF, FmR = SIM.mu * FzR * gR;
+  // punctured / bent corners lose grip on their axle
+  const pF = Math.max(dm.punct[0], dm.punct[1]), pR = Math.max(dm.punct[2], dm.punct[3]);
+  const FmF = SIM.mu * FzF * gF * (1 - 0.55 * pF) * (1 - 0.15 * Math.max(dm.susp[0], dm.susp[1]));
+  const FmR = SIM.mu * FzR * gR * (1 - 0.55 * pR) * (1 - 0.15 * Math.max(dm.susp[2], dm.susp[3]));
 
   // ---- pure lateral tyre forces (+ right)
   const FyF0 = -pac(aF, FmF);
@@ -185,12 +198,13 @@ function stepSim(car, dt, surf) {
   const sgnU = u >= 0 ? 1 : -1;
   let drive = 0;
   if (thr > 0.02 && u > -0.8) drive = thr * Math.min(m * 15, (SIM.baseMass * PHYS.power) / Math.max(u, 3)) * surf.power;
-  if (car.limiter && u > PHYS.pitLimit - 1.5) drive *= u > PHYS.pitLimit ? 0 : 0.25;
+  const cap = car.limiter ? Math.min(PHYS.pitLimit, car.speedCap) : car.speedCap;
+  if (u > cap - 1.5) drive *= u > cap ? 0 : 0.25;
   drive *= 1 - car.hb;
   let brakeTotal = 0;
   if (brk > 0.02 && u > 0.3) brakeTotal = brk * 1.12 * SIM.mu * (m * G + down);
   if (thr > 0.02 && u < -0.3) brakeTotal = Math.max(brakeTotal, thr * m * 8);
-  if (car.limiter && u > PHYS.pitLimit + 0.5) brakeTotal += m * 10;
+  if (u > cap + 0.5) brakeTotal += m * Math.min(10, (u - cap) * 4);
   if (brk > 0.02 && u <= 0.8 && thr < 0.02) drive = -brk * 7.5 * m * Math.max(0, 1 - Math.max(0, -u) / PHYS.reverseMax) * surf.power;
   const bF = brakeTotal * SIM.brakeBias;
   const bR = brakeTotal * (1 - SIM.brakeBias) + (car.hb > 0.05 && Math.abs(u) > 1 ? car.hb * m * 30 : 0);
@@ -208,6 +222,16 @@ function stepSim(car, dt, surf) {
   let Ff = FfF + CR.fx;
   const Fr = FrF + CR.fy;
   let Mr = SIM.a * FrF - SIM.b * CR.fy;                 // + = turning right
+  // a flat tyre drags on its side; bent rear suspension steers the car
+  if (u > 0.5) {
+    for (let w = 0; w < 4; w++) {
+      if (!dm.punct[w]) continue;
+      const res = m * 1.6 * dm.punct[w];
+      Ff -= res;
+      Mr += (w & 1 ? 0.8 : -0.8) * res;
+    }
+    Mr += 9000 * (dm.susp[3] - dm.susp[2]) * Math.min(1, u / 30);
+  }
   if (car.assist.stab && u > 5) {
     const ex = aR - clamp(aR, -0.1, 0.1);              // rear sliding beyond the peak
     Mr += 95000 * ex;
@@ -239,7 +263,7 @@ function stepSim(car, dt, surf) {
   const rd = (roll / m) * dt;
   nu = Math.abs(nu) <= rd ? 0 : nu - Math.sign(nu) * rd;
   // aero drag (slipstream reduces it, a broken wing adds a little) + surface drag
-  const dragK = Math.max(0, 1 - (PHYS.drag * (1 - 0.45 * car.tow) * (1 + 0.1 * car.damage) * (SIM.baseMass / m) * speed + surf.drag) * dt);
+  const dragK = Math.max(0, 1 - (PHYS.drag * (1 - 0.45 * car.tow) * af.drag * (1 - 0.2 * car.drs) * (SIM.baseMass / m) * speed + surf.drag) * dt);
   nu *= dragK; nv *= dragK;
   const vx = nfx * nu + nrx * nv, vz = nfz * nu + nrz * nv;
 
@@ -276,7 +300,8 @@ function stepArcade(car, dt, surf) {
   const thr = car.throttle, brk = car.brake;
 
   // ---- grip
-  const gf = car.gripFactor * (1 - 0.12 * car.damage);
+  const dmA = car.dmg;
+  const gf = car.gripFactor * (1 - 0.12 * car.damage) * (1 - 0.3 * Math.max(...dmA.punct));
   const gripMax = (PHYS.gripBase + PHYS.gripAero * speed * speed) * surf.grip * gf;
 
   // ---- longitudinal
@@ -291,9 +316,10 @@ function stepArcade(car, dt, surf) {
   }
   engineA *= 1 - car.hb;
   brakeA += car.hb * 9;
-  if (car.limiter && vf > PHYS.pitLimit - 1.5) {
-    engineA *= vf > PHYS.pitLimit ? 0 : 0.25;
-    if (vf > PHYS.pitLimit + 0.5) brakeA += 10;
+  const capA = car.limiter ? Math.min(PHYS.pitLimit, car.speedCap) : car.speedCap;
+  if (vf > capA - 1.5) {
+    engineA *= vf > capA ? 0 : 0.25;
+    if (vf > capA + 0.5) brakeA += Math.min(10, (vf - capA) * 4);
   }
 
   // traction circle: braking/accelerating reduces what is left for cornering
@@ -337,7 +363,7 @@ function stepArcade(car, dt, surf) {
 
   let vx = nfx * vf2 + nrx * vl2;
   let vz = nfz * vf2 + nrz * vl2;
-  const dragK = Math.max(0, 1 - (PHYS.drag * (1 - 0.45 * car.tow) * speed + surf.drag) * dt);
+  const dragK = Math.max(0, 1 - (PHYS.drag * (1 - 0.45 * car.tow) * (1 - 0.2 * car.drs) * speed + surf.drag) * dt);
   vx *= dragK; vz *= dragK;
 
   // accelerations for visuals
@@ -382,7 +408,7 @@ const tmpQ = {};
 const WALL_E = 0.14, WALL_MU = 0.22;
 const CAR_E = 0.2, CAR_MU = 0.18;
 
-export function collideWalls(car, track, events) {
+export function collideWalls(car, track, events, rand = Math.random) {
   const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
   const r = CAR.circleR;
   for (let k = 0; k < CAR.circleZ.length; k++) {
@@ -399,11 +425,11 @@ export function collideWalls(car, track, events) {
         if (d < (wa + wb) / 2) { pen = d + r - wa; ns = -1; } else { pen = wb - (d - r); ns = 1; }
       }
     }
-    if (pen > 0) wallImpulse(car, px, pz, q.nx * ns, q.nz * ns, pen, events, oz > 0);
+    if (pen > 0) wallImpulse(car, px, pz, q.nx * ns, q.nz * ns, pen, events, rand);
   }
 }
 
-function wallImpulse(car, px, pz, nx, nz, pen, events, front) {
+function wallImpulse(car, px, pz, nx, nz, pen, events, rand) {
   car.x += nx * pen; car.z += nz * pen;
   const r = CAR.circleR;
   const cpx = px + nx * pen - nx * r, cpz = pz + nz * pen - nz * r;
@@ -429,11 +455,11 @@ function wallImpulse(car, px, pz, nx, nz, pen, events, front) {
   car.vx *= 1 - loss; car.vz *= 1 - loss;
   car.wallHit = 0.3;
   const strength = -vn;
-  addDamage(car, strength, front);
+  applyImpact(car, cpx, cpz, strength, rand, events);
   if (strength > 1.5) events.push({ type: 'wall', car, strength, x: cpx, z: cpz });
 }
 
-export function collideCars(a, b, events) {
+export function collideCars(a, b, events, rand = Math.random) {
   const dx0 = a.x - b.x, dz0 = a.z - b.z;
   if (dx0 * dx0 + dz0 * dz0 > 49) return;
   const r2 = CAR.circleR * 2;
@@ -475,18 +501,10 @@ export function collideCars(a, b, events) {
       b.vx -= Jx * invM; b.vz -= Jz * invM;
       a.spin = clamp(a.spin + (raz * Jx - rax * Jz) * invI, -3.5, 3.5);
       b.spin = clamp(b.spin - (rbz * Jx - rbx * Jz) * invI, -3.5, 3.5);
-      addDamage(a, -vn * 0.8, CAR.circleZ[i] > 0);
-      addDamage(b, -vn * 0.8, CAR.circleZ[j] > 0);
+      applyImpact(a, cx, cz, -vn, rand, events);
+      applyImpact(b, cx, cz, -vn, rand, events);
       if (-vn > maxStrength) { maxStrength = -vn; hx = cx; hz = cz; }
     }
   }
   if (maxStrength > 1.2) events.push({ type: 'car', a, b, strength: maxStrength, x: hx, z: hz });
-}
-
-/** Front-wing damage from an impact of `strength` m/s (sim realism; nose hits hurt most). */
-function addDamage(car, strength, front) {
-  if (!car.damageOn || strength < 5) return;
-  const before = car.damage;
-  car.damage = Math.min(1, car.damage + (strength - 5) * (front ? 0.045 : 0.012));
-  if (car.damage - before > 0.05) car.damageEvent = (car.damageEvent || 0) + 1;
 }

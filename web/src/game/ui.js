@@ -57,7 +57,14 @@ const TEMPLATE = `
         <div class="tyre-temp"><span class="tt-f">--°</span><span class="tt-r">--°</span></div>
       </div>
       <button class="pitplan" data-act="pitplan" title="Tyres for the next pit stop (B)" aria-label="Next pit stop tyres">BOX <span class="cmp pp-cmp">H</span></button>
-      <div class="aids"><span class="aid aid-tc">TC</span><span class="aid aid-abs">ABS</span><span class="aid aid-dmg" hidden>WING</span></div>
+      <svg class="dmgcar" viewBox="0 0 40 74" aria-label="Car damage">
+        <rect data-p="wingL" x="2" y="2" width="17" height="6" rx="1.5"/><rect data-p="wingR" x="21" y="2" width="17" height="6" rx="1.5"/>
+        <rect data-p="w0" x="2" y="12" width="7" height="14" rx="2"/><rect data-p="w1" x="31" y="12" width="7" height="14" rx="2"/>
+        <rect data-p="floor" x="12" y="10" width="16" height="50" rx="5"/>
+        <rect data-p="w2" x="1" y="46" width="8" height="15" rx="2"/><rect data-p="w3" x="31" y="46" width="8" height="15" rx="2"/>
+        <rect data-p="rear" x="8" y="65" width="24" height="7" rx="1.5"/>
+      </svg>
+      <div class="aids"><span class="aid aid-tc">TC</span><span class="aid aid-abs">ABS</span><span class="aid aid-drs">DRS</span></div>
     </div>
     <div class="revs" aria-hidden="true"></div>
     <div class="speedo">
@@ -99,6 +106,7 @@ const TEMPLATE = `
   </div>
   <div class="t-mid">
     <div class="t-wheel" aria-hidden="true">${WHEEL_SVG}</div>
+    <button class="tbtn small drs-btn" data-k="drs" aria-label="DRS">DRS</button>
     <button class="tbtn small" data-k="hand" aria-label="Handbrake">HB</button>
   </div>
   <div class="t-right">
@@ -316,7 +324,8 @@ export class UI {
       lapsVal: q('.laps-val'), recVal: q('.rec-val'), camName: q('.cam-name'), sndName: q('.snd-name'),
       ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'),
       tyrebox: q('.tyrebox'), tyCmp: q('.tyrebox .cmp'), axF: q('.ax-f'), axR: q('.ax-r'), ttF: q('.tt-f'), ttR: q('.tt-r'),
-      ppCmp: q('.pp-cmp'), pitplan: q('.pitplan'), aidTc: q('.aid-tc'), aidAbs: q('.aid-abs'), aidDmg: q('.aid-dmg'),
+      ppCmp: q('.pp-cmp'), pitplan: q('.pitplan'), aidTc: q('.aid-tc'), aidAbs: q('.aid-abs'), aidDrs: q('.aid-drs'), drsBtn: q('.drs-btn'),
+      dmgParts: Object.fromEntries(qa('.dmgcar [data-p]').map((r) => [r.dataset.p, r])),
       pitstop: q('.pitstop'), psTime: q('.ps-time'), psBar: q('.ps-bar i'), psInfo: q('.ps-info'),
       trialbox: q('.trialbox'), tbGhost: q('.tb-ghost'), tbNext: q('.tb-next'), speedfx: q('.speedfx'),
       trialVal: q('.trial-val'), trialMedal: q('.trial-medal'), stats: q('.stats'), options: q('.options'), rotate: q('.rotate'), wheel: q('.t-wheel'),
@@ -496,7 +505,7 @@ export class UI {
   }
 
   /** Tyre / damage / aids widget. */
-  updateCar(car, plan, showWear) {
+  updateCar(car, plan, showWear, drsEnabled = false) {
     const e = this.el, ty = car.tyres, c = COMPOUNDS[ty.compound];
     if (this.cache.get(e.tyCmp) !== ty.compound) { this.cache.set(e.tyCmp, ty.compound); e.tyCmp.className = `cmp c-${ty.compound}`; e.tyCmp.textContent = c.short; }
     const axle = (el, w, T) => {
@@ -518,8 +527,24 @@ export class UI {
     e.aidTc.classList.toggle('on', car.tcCut > 0.05);
     e.aidAbs.classList.toggle('on', car.absOn > 0.05);
     e.aidTc.classList.toggle('off', !car.assist.tc); e.aidAbs.classList.toggle('off', !car.assist.abs);
-    e.aidDmg.hidden = car.damage < 0.05;
-    if (car.damage >= 0.05) this.setText(e.aidDmg, `WING ${Math.round(car.damage * 100)}%`);
+    // DRS: hidden off, dim = enabled in the race, green = available here, bright = open
+    const drsState = !drsEnabled ? 'off' : car.drs > 0.5 ? 'open' : car.drsAvail ? 'avail' : 'armed';
+    if (this.cache.get(e.aidDrs) !== drsState) {
+      this.cache.set(e.aidDrs, drsState);
+      e.aidDrs.className = `aid aid-drs drs-${drsState}`;
+      e.drsBtn.classList.toggle('avail', drsState === 'avail' || drsState === 'open');
+    }
+    // damage diagram (F1-game style): green -> yellow -> red, lost parts outlined only
+    const dm = car.dmg;
+    if (dm) {
+      const col = (v, lost) => (lost ? 'lost' : v >= 0.66 ? 'd3' : v >= 0.33 ? 'd2' : v > 0.03 ? 'd1' : 'd0');
+      const set = (k, cls) => { const r = e.dmgParts[k]; if (r && this.cache.get(r) !== cls) { this.cache.set(r, cls); r.setAttribute('class', cls); } };
+      set('wingL', col(dm.wingL, dm.lost.wingL));
+      set('wingR', col(dm.wingR, dm.lost.wingR));
+      set('rear', col(dm.rear, dm.lost.rear));
+      set('floor', col(dm.floor, false));
+      for (let i = 0; i < 4; i++) set('w' + i, dm.punct[i] > 0 ? 'flat' : col(dm.susp[i], dm.lost['wheel' + i]));
+    }
   }
 
   /** Pit stop overlay: null to hide. */
@@ -664,7 +689,8 @@ export class UI {
       const r = this.rows[i];
       this.setText(r.p, String(i + 1));
       this.setText(r.c, o.code);
-      this.setText(r.g, o.inPit ? 'PIT' : i === 0 ? (o.finished ? 'FIN' : 'LEAD') : formatGap(o.gap));
+      this.setText(r.g, o.retired ? 'OUT' : o.inPit ? 'PIT' : i === 0 ? (o.finished ? 'FIN' : 'LEAD') : formatGap(o.gap));
+      r.row.classList.toggle('out', !!o.retired);
       if (this.cache.get(r.cmp) !== o.compound) { this.cache.set(r.cmp, o.compound); r.cmp.className = `tcmp cmp c-${o.compound}`; r.cmp.textContent = COMPOUNDS[o.compound].short; }
       if (this.cache.get(r.bar) !== o.color) { this.cache.set(r.bar, o.color); r.bar.style.background = o.color; }
       r.row.classList.toggle('me', o.isPlayer);
@@ -740,7 +766,7 @@ export class UI {
     e.resPos.textContent = ord(me.pos);
     e.resPos.className = `res-pos p${Math.min(me.pos, 4)}`;
     const msgs = { 1: 'Victory! You won the race.', 2: 'Podium — second place!', 3: 'Podium — third place!' };
-    e.resMsg.textContent = msgs[me.pos] || (me.finished ? `You finished ${ord(me.pos)} of ${results.length}.` : 'Did not finish.');
+    e.resMsg.textContent = msgs[me.pos] && me.finished ? msgs[me.pos] : (me.finished ? `You finished ${ord(me.pos)} of ${results.length}.` : `Did not finish${me.reason ? ' (' + me.reason + ')' : ''}.`);
     if (newRecord) e.resMsg.textContent += ' New lap record!';
     let fastest = null;
     results.forEach((r) => { if (isFinite(r.bestLap) && (!fastest || r.bestLap < fastest.bestLap)) fastest = r; });
@@ -749,7 +775,7 @@ export class UI {
         <td class="c-pos">${r.pos}</td>
         <td class="c-drv"><i style="background:${r.car.team.color}"></i><b>${r.car.code}</b> <span>${r.car.name}</span></td>
         <td class="c-team">${r.car.team.name}</td>
-        <td>${r.finished ? formatTime(r.time) : 'DNF'}</td>
+        <td>${r.finished ? formatTime(r.time) : r.retired ? `DNF <small>${r.reason}</small>` : 'DNF'}</td>
         <td>${r.pos === 1 ? '—' : r.finished && r.gap != null ? '+' + r.gap.toFixed(3) : '—'}</td>
         <td class="${r === fastest ? 'fl' : ''}">${isFinite(r.bestLap) ? formatTime(r.bestLap) : '--'}</td>
         <td class="c-stops">${(r.tyres || []).map((c) => `<span class="cmp c-${c}">${COMPOUNDS[c].short}</span>`).join('')}</td>
