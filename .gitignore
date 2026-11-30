@@ -1,2 +1,25 @@
+# web
 node_modules
 dist
+
+# Unreal Engine
+unreal/**/Binaries/
+unreal/**/Intermediate/
+unreal/**/Saved/
+unreal/**/DerivedDataCache/
+unreal/**/.vs/
+unreal/**/*.sln
+unreal/**/*.VC.db
+unreal/**/*.opensdf
+unreal/**/*.sdf
+unreal/**/*.suo
+
+# C++ sim core build output
+sim/build/
+
+# Third-party car model (CC BY-NC-SA, must not be redistributed) - each developer downloads it locally
+third_party_models/
+unreal/**/Content/ThirdParty/
+*.blend
+*.blend1
+*.c4d

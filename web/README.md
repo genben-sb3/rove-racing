@@ -1,0 +1,98 @@
+# APEXLINE GP — browser open-wheel racing
+
+A complete, playable open-wheel racing game built with **Three.js** and plain JavaScript/CSS.
+All team names, liveries, emblems, sponsors and drivers are original/fictional.
+
+## Run it
+
+Requires Node.js 18+.
+
+```bash
+npm install
+npm run dev        # open the printed URL (http://localhost:5173)
+```
+
+Or build a single self-contained file and open it directly (double-click works, no server needed):
+
+```bash
+npm run build      # produces dist/index.html
+```
+
+## Controls
+
+| Key | Action |
+|---|---|
+| W / ↑ | Accelerate |
+| S / ↓ | Brake, then reverse |
+| A / ← , D / → | Steer |
+| Space | Handbrake (drift) |
+| C | Cycle camera: Chase → Far chase → Hood → Cockpit |
+| R | Reset onto the track (if stuck) |
+| Esc / P | Pause |
+| M | Mute |
+
+### Modes, aids & progression
+
+- **Time trial**: you alone on track, endless laps. Your best lap is saved and replayed as a translucent **ghost**. Medal times: Gold 1:12.000, Silver 1:16.000, Bronze 1:22.000.
+- **Racing line** (on/off, also in the pause menu): coloured by your speed vs. the target speed ahead: green = go, yellow = at the limit, red = brake now.
+- **Options**: time of day (Midday / Sunset), graphics, sound, tilt sensitivity (phones).
+- Speed-lines effect above ~230 km/h and in the slipstream.
+- Career stats on the title screen (races, wins, podiums) and best finish per difficulty on the results screen.
+
+### Mobile
+
+Phones and tablets switch to the mobile version automatically (touch detected):
+
+- **Steering** (title screen or pause menu): *Swipe* (floating thumb-stick on the left half, analog), *Tilt* (hold the phone like a wheel; re-centres at the start and on resume), or *Buttons* (◀ ▶).
+- **Auto gas** (on by default): the car accelerates by itself and you only brake.
+- ⟲ button resets you onto the track, HB = handbrake, little wheel icon shows the tilt input.
+- Starting a race goes fullscreen and locks landscape (Android). In portrait the game pauses and asks you to rotate.
+- Vibration on start lights and crashes (Android), lower render resolution and 1024 px shadows for phone GPUs.
+- Installable: "Add to Home Screen" runs it fullscreen in landscape (also the way to get fullscreen on iPhone).
+
+To play on your phone in the same Wi-Fi: `npm run dev -- --host` and open the printed network URL. Note: iOS only allows tilt steering over **HTTPS** (or from the built `dist/index.html` served via HTTPS).
+Gamepads work too: left stick steer, RT gas, LT brake, A handbrake, Start pause.
+
+## Features
+
+- 3.7 km closed circuit: long main straight, fast sweepers, slow corners, curbs, gravel traps, tyre walls, ad-covered barriers, trackside scenery, pit lane with garages, pit wall and an 80 km/h limiter
+- Player car + 7 AI cars (8-car grid, you start P6) with distinct team colours and emblems
+- Speed-sensitive grip with downforce, traction circle, handbrake drift, curb/grass/gravel slowdown, slipstream
+- Impulse-based collisions with walls and other cars (sparks, spin, sound)
+- Racing-line AI: speed profile from track curvature, overtaking, avoidance, difficulty levels
+- Start lights countdown, configurable laps (1–15), 8 checkpoints per lap with split deltas, lap timing, live positions and gaps, finish + results table (with fast-forwarded final classification)
+- HUD: speed, gear, rev lights, lap, position, timer, last/best lap, minimap, timing tower
+- Title screen (team, laps, difficulty, graphics, sound), pause menu (resume / restart / camera / sound / controls / quit), results screen
+- Procedural WebAudio: engines (per car, stereo + doppler), tyre squeal, wind, rumble, impacts, beeps
+- Responsive layout (desktop, tablet, phone portrait/landscape), adaptive resolution/shadows in *Auto* graphics mode, auto-pause when the tab is hidden
+
+## Project layout
+
+```
+index.html              page shell (title: APEXLINE GP)
+src/App.tsx             thin host that mounts the game
+src/game/
+  main.js               renderer, game loop, state machine, glue
+  config.js             teams, drivers, physics/difficulty constants
+  track.js              spline circuit, queries, pit lane, racing line, speed profile
+  world.js              track meshes, barriers, pit buildings, gantry, scenery, sky
+  physics.js            car dynamics + wall/car collisions
+  ai.js                 AI drivers
+  race.js               grid, laps, checkpoints, positions, results
+  carModel.js           procedural open-wheel car + livery decals
+  emblems.js            original team emblems
+  camera.js             chase / far / hood / cockpit / title orbit
+  fx.js                 particles + skid marks
+  audio.js              WebAudio sound
+  input.js              keyboard / touch / gamepad
+  ui.js, game.css       DOM interface
+tools/                  headless dev tools (track plot, AI/physics simulation)
+```
+
+## Dev tools
+
+```bash
+node tools/plot-track.mjs     # renders tools/track.png + track stats
+node tools/sim-test.mjs normal 3   # headless 3-lap AI race (easy|normal|hard)
+node tools/digital-test.mjs   # keyboard-style driver, pit lane and respawn checks
+```
