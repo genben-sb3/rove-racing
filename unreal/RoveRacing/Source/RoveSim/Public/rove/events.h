@@ -9,7 +9,7 @@ namespace rove {
 class Car;
 
 struct RaceEvent {
-  enum class Type { Wall, CarHit, Checkpoint, Lap, Finish, Respawn, PitIn, PitOut, Part, Retire, Puncture } type;
+  enum class Type { Wall, CarHit, Checkpoint, Lap, Finish, Respawn, PitIn, PitOut, Part, Retire, Puncture, Penalty, TrackLimits } type;
   explicit RaceEvent(Type t) : type(t) {}
   Car* car = nullptr;     // main car (Wall/Checkpoint/Lap/Finish/Respawn/Pit*) or car A (CarHit)
   Car* other = nullptr;   // car B (CarHit)
@@ -21,6 +21,11 @@ struct RaceEvent {
   std::string part, reason;   // Part: wingL | wingR | rear | wheel0..3; Retire: reason
   double vx = 0, vz = 0;      // Part: velocity of the car when the part came off
   int wheel = 0;              // Puncture
+  bool blowout = false;       // Puncture from a worn-out tyre
+  bool invalid = false;       // Lap: deleted for track limits
+  bool warning = false;       // TrackLimits: still a warning
+  int count = 0;              // TrackLimits: offence number
+  double seconds = 0;         // Penalty
 };
 
 }  // namespace rove

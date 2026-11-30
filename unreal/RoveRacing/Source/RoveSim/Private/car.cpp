@@ -5,6 +5,7 @@
 
 #include "rove/ai.h"
 #include "rove/events.h"
+#include "rove/detmath.h"
 
 namespace rove {
 
@@ -19,24 +20,24 @@ inline double approach(double cur, double target, double rate, double dt) {
 // Simulation constants: mu * (g + down * v^2) reproduces PHYS.gripBase + PHYS.gripAero * v^2,
 // so the precomputed racing-line speed profile stays valid.
 struct SimConst {
-  double a = 1.87, b = 1.53, L = 3.4, h = 0.30;
+  double a = 1.87, b = 1.53, L = 3.4, h = 0.27;
   double mu = PHYS::gripBase / G;
   double down = PHYS::gripAero / (PHYS::gripBase / G);
-  double aeroF = 0.43, B = 17, C = 1.45, brakeBias = 0.58, baseMass = CAR::mass;
+  double aeroF = 0.40, B = 17, C = 1.45, brakeBias = 0.6, baseMass = CAR::mass;
 };
 const SimConst SIM;
 
-inline double pac(double alpha, double fmax) { return fmax * std::sin(SIM.C * std::atan(SIM.B * alpha)); }
+inline double pac(double alpha, double fmax) { return fmax * dsin(SIM.C * datan(SIM.B * alpha)); }
 
 struct Combined { double fx = 0, fy = 0, slip = 0, cut = 0; };
 
 // Split a longitudinal force request against the remaining tyre force (friction ellipse).
-Combined combine(double req, double fy, double fmax, bool assist) {
+Combined combine(double req, double fy, double fmax, bool assist, double minFrac = 0.22, double roomFrac = 0.96) {
   Combined o;
   if (fmax < 1) return o;
   if (assist) {
     double room = std::sqrt(std::max(0.0, fmax * fmax - fy * fy));
-    double lim = std::max(0.22 * fmax, 0.96 * room);
+    double lim = std::max(minFrac * fmax, roomFrac * room);
     if (std::abs(req) > lim) { o.cut = 1 - lim / std::abs(req); req = sgn(req) * lim; }
   }
   double ra = std::abs(req);
@@ -54,10 +55,10 @@ Combined combine(double req, double fy, double fmax, bool assist) {
 void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   const double thr = car.throttle, brk = car.brake;
   const double h = car.heading;
-  const double fx = std::sin(h), fz = std::cos(h), rx = -fz, rz = fx;
+  const double fx = dsin(h), fz = dcos(h), rx = -fz, rz = fx;
   const double u = car.vx * fx + car.vz * fz;
   const double v = car.vx * rx + car.vz * rz;
-  const double speed = std::hypot(u, v);
+  const double speed = dhypot(u, v);
   const double m = SIM.baseMass + car.fuel;
   double r = car.yawRate + car.spin;
   car.spin = 0;
@@ -70,7 +71,7 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   double delta = car.steer * dFull + 0.05 * (dm.susp[1] - dm.susp[0]);  // bent front suspension pulls
   const double uAbs = std::max(std::abs(u), 5.0);
   const double vFa = v - r * SIM.a, vRa = v + r * SIM.b;
-  const double betaF = std::atan2(vFa, uAbs), betaR = std::atan2(vRa, uAbs);
+  const double betaF = datan2(vFa, uAbs), betaR = datan2(vRa, uAbs);
   if (car.assist.stab && u > 3) delta = clampd(delta, betaF - 0.13, betaF + 0.13);
   const double aF = betaF - delta * (u >= 0 ? 1 : -1);
   const double aR = betaR;
@@ -82,10 +83,13 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   const double dz = (m * car.axF * SIM.h) / SIM.L;
   const double FzF = std::max(0.15 * m * G, (m * G * SIM.b) / SIM.L + downF - dz);
   const double FzR = std::max(0.15 * m * G, (m * G * SIM.a) / SIM.L + downR + dz);
-  const double gF = axleGrip(car.tyres, true) * surf.grip, gR = axleGrip(car.tyres, false) * surf.grip;
+  car.tyreClock += dt;
+  const double wbF = wobble(car.tyres.wearF), wbR = wobble(car.tyres.wearR), tck = car.tyreClock;
+  const double gF = axleGrip(car.tyres, true) * surf.grip * (1 - 0.14 * wbF * (0.5 + 0.5 * tri(tck * 1.8)));
+  const double gR = axleGrip(car.tyres, false) * surf.grip * (1 - 0.14 * wbR * (0.5 + 0.5 * tri(tck * 1.55 + 0.2)));
   const double pF = std::max(dm.punct[0], dm.punct[1]), pR = std::max(dm.punct[2], dm.punct[3]);
-  const double FmF = SIM.mu * FzF * gF * (1 - 0.55 * pF) * (1 - 0.15 * std::max(dm.susp[0], dm.susp[1]));
-  const double FmR = SIM.mu * FzR * gR * (1 - 0.55 * pR) * (1 - 0.15 * std::max(dm.susp[2], dm.susp[3]));
+  const double FmF = SIM.mu * FzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * std::max(dm.susp[0], dm.susp[1]));
+  const double FmR = SIM.mu * FzR * gR * (1 - 0.45 * pR) * (1 - 0.15 * std::max(dm.susp[2], dm.susp[3]));
 
   const double FyF0 = -pac(aF, FmF), FyR0 = -pac(aR, FmR);
 
@@ -108,12 +112,12 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   Combined CF = combine(-sgnU * bF, FyF0, FmF, car.assist.abs);
   const double rearReq = drive - sgnU * bR;
   const bool rearAssist = car.hb > 0.05 ? false : rearReq > 0 ? car.assist.tc : car.assist.abs;
-  Combined CR = combine(rearReq, FyR0, FmR, rearAssist);
+  Combined CR = combine(rearReq, FyR0, FmR, rearAssist, rearReq > 0 ? 0.06 : 0.15, rearReq > 0 ? 0.96 : 0.85);
   car.tcCut = rearReq > 0 ? CR.cut : 0;
   car.absOn = std::max(CF.cut, rearReq < 0 ? CR.cut : 0.0);
 
   // body forces and yaw moment
-  const double cd = std::cos(delta), sd = std::sin(delta);
+  const double cd = dcos(delta), sd = dsin(delta);
   const double FfF = CF.fx * cd - CF.fy * sd, FrF = CF.fx * sd + CF.fy * cd;
   double Ff = FfF + CR.fx;
   const double Fr = FrF + CR.fy;
@@ -121,11 +125,12 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   if (u > 0.5) {
     for (int w = 0; w < 4; w++) {
       if (!(dm.punct[w] != 0)) continue;
-      const double res = m * 1.6 * dm.punct[w];
+      const double res = m * 0.8 * dm.punct[w];
       Ff -= res;
       Mr += ((w & 1) ? 0.8 : -0.8) * res;
     }
     Mr += 9000 * (dm.susp[3] - dm.susp[2]) * std::min(1.0, u / 30);
+    Mr += 7000 * std::max(wbF, wbR) * tri(tck * 1.13) * std::min(1.0, u / 30);
   }
   if (car.assist.stab && u > 5) {
     double ex = aR - clampd(aR, -0.1, 0.1);
@@ -139,16 +144,16 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
 
   double nr = r - (Mr / CAR::inertia) * dt;
   const double kb = clampd((std::abs(u) - 1.5) / 4.5, 0, 1);
-  const double rKin = -(u * std::tan(car.steer * CAR::steerLock)) / SIM.L;
+  const double rKin = -(u * dtan(car.steer * CAR::steerLock)) / SIM.L;
   nr = rKin + (nr - rKin) * kb;
   nr = clampd(nr, -6, 6);
   car.yawRate = nr;
   car.heading += nr * dt;
 
-  const double nfx = std::sin(car.heading), nfz = std::cos(car.heading), nrx = -nfz, nrz = nfx;
+  const double nfx = dsin(car.heading), nfz = dcos(car.heading), nrx = -nfz, nrz = nfx;
   double nu = nvx * nfx + nvz * nfz;
   double nv = nvx * nrx + nvz * nrz;
-  if (kb < 1) nv *= kb + (1 - kb) * std::exp(-10 * dt);
+  if (kb < 1) nv *= kb + (1 - kb) / (1 + 10 * dt);  // decay without exp(): bit-identical in JS and C++
   if (brakeTotal > 0 && nu * u < 0) nu = 0;
   const double rd = (roll / m) * dt;
   nu = std::abs(nu) <= rd ? 0 : nu - sgn(nu) * rd;
@@ -162,27 +167,28 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   car.vx = vx; car.vz = vz;
   car.x += vx * dt; car.z += vz * dt;
   car.vf = nu; car.vl = nv;
-  car.speed = std::hypot(vx, vz);
+  car.speed = dhypot(vx, vz);
 
   const double slideF = CF.slip + std::max(0.0, std::abs(aF) - 0.13) * 4;
   const double slideR = CR.slip + std::max(0.0, std::abs(aR) - 0.11) * 4;
   car.lockF = CF.slip; car.lockR = CR.slip;
   car.slipF = aF; car.slipR = aR;
   if (car.speed > 1) {
-    updateAxle(car.tyres, true, std::hypot(CF.fx, CF.fy) / std::max(1.0, FmF), std::min(1.0, slideF), car.speed, dt, car.wearMult);
-    updateAxle(car.tyres, false, std::hypot(CR.fx, CR.fy) / std::max(1.0, FmR), std::min(1.0, slideR), car.speed, dt, car.wearMult);
+    updateAxle(car.tyres, true, dhypot(CF.fx, CF.fy) / std::max(1.0, FmF), std::min(1.0, slideF), car.speed, dt, car.wearMult);
+    updateAxle(car.tyres, false, dhypot(CR.fx, CR.fy) / std::max(1.0, FmR), std::min(1.0, slideR), car.speed, dt, car.wearMult);
   }
   car.slide = std::min(1.0, std::max(slideF, slideR) * 1.4 + std::max(0.0, std::abs(nv) - 2.5) / 5);
   car.yawCap = std::max(0.05, (latLimit(std::max(4.0, std::abs(nu))) * std::min(gF, gR)) / std::max(4.0, std::abs(nu)));
-  car.latFactor = std::sqrt(std::max(0.0, 1 - std::pow(CR.fx / std::max(1.0, FmR), 2)));
+  const double rx2 = CR.fx / std::max(1.0, FmR);
+  car.latFactor = std::sqrt(std::max(0.0, 1 - rx2 * rx2));
 }
 
 void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   const double h = car.heading;
-  const double fx = std::sin(h), fz = std::cos(h), rx = -fz, rz = fx;
+  const double fx = dsin(h), fz = dcos(h), rx = -fz, rz = fx;
   const double vf = car.vx * fx + car.vz * fz;
   const double vl = car.vx * rx + car.vz * rz;
-  const double speed = std::hypot(car.vx, car.vz);
+  const double speed = dhypot(car.vx, car.vz);
   const double thr = car.throttle, brk = car.brake;
 
   const double maxPunct = std::max({car.dmg.punct[0], car.dmg.punct[1], car.dmg.punct[2], car.dmg.punct[3]});
@@ -218,18 +224,18 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   const double absV = std::abs(nvf);
   const double sg = nvf >= -0.05 ? 1 : -1;
   const double gripLat = gripMax * latFactor;
-  const double kinMax = (absV * std::tan(CAR::steerLock)) / CAR::wheelbase;
+  const double kinMax = (absV * dtan(CAR::steerLock)) / CAR::wheelbase;
   const double gripYaw = gripLat / std::max(absV, 4.0);
   const double yawMag = std::min(kinMax, gripYaw);
   car.yawCap = std::max(0.05, yawMag);
   double yawTarget = -car.steer * sg * yawMag;
   if (car.hb > 0.05) yawTarget += -car.steer * car.hb * std::min(1.0, absV / 12) * 1.5;
-  car.yawRate += (yawTarget - car.yawRate) * (1 - std::exp(-14 * dt));
-  car.spin *= std::exp(-2.0 * dt);
+  car.yawRate += (yawTarget - car.yawRate) * ((14 * dt) / (1 + 14 * dt));
+  car.spin /= 1 + 2 * dt;
   car.heading += (car.yawRate + car.spin) * dt;
 
   const double wvx = fx * nvf + rx * vl, wvz = fz * nvf + rz * vl;
-  const double nfx = std::sin(car.heading), nfz = std::cos(car.heading), nrx = -nfz, nrz = nfx;
+  const double nfx = dsin(car.heading), nfz = dcos(car.heading), nrx = -nfz, nrz = nfx;
   double vf2 = wvx * nfx + wvz * nfz;
   double vl2 = wvx * nrx + wvz * nrz;
   const double rearGrip = gripMax * (1 - 0.74 * car.hb);
@@ -248,8 +254,8 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   car.vx = vx; car.vz = vz;
   car.x += vx * dt; car.z += vz * dt;
   car.vf = vf2 * dragK; car.vl = vl2 * dragK;
-  car.speed = std::hypot(vx, vz);
-  const double usage = std::min(1.2, std::hypot(used, std::abs(car.yawRate * vf2)) / std::max(1.0, gripMax));
+  car.speed = dhypot(vx, vz);
+  const double usage = std::min(1.2, dhypot(used, std::abs(car.yawRate * vf2)) / std::max(1.0, gripMax));
   const double sl = std::min(1.0, std::max(0.0, std::abs(vl2) - 1.5) / 4);
   updateAxle(car.tyres, true, usage, sl, car.speed, dt, car.wearMult);
   updateAxle(car.tyres, false, usage, sl, car.speed, dt, car.wearMult);
@@ -315,7 +321,7 @@ Car::~Car() = default;
 
 void Car::place(double px, double pz, double h, double sp) {
   x = px; z = pz; heading = h;
-  vx = std::sin(h) * sp; vz = std::cos(h) * sp;
+  vx = dsin(h) * sp; vz = dcos(h) * sp;
   yawRate = 0; spin = 0; steer = 0; throttle = 0; brake = 0; hb = 0;
   speed = sp; vf = sp; vl = 0; slide = 0; surface = Surface::Asphalt;
   axF = 0;
@@ -324,14 +330,14 @@ void Car::place(double px, double pz, double h, double sp) {
 
 double Car::gripFactor() const { return (axleGrip(tyres, true) + axleGrip(tyres, false)) / 2; }
 
-void stepCar(Car& car, double dt, const Track& track, const Controls& ctl) {
+void stepCar(Car& car, double dt, const Track& track, const Controls& ctl, std::vector<RaceEvent>* events) {
   track.query(car.x, car.z, car.hint, car.q);
   car.hint = car.q.i;
   car.surface = track.surface(car.q);
   const SurfaceInfo surf = surfaceInfo(car.surface);
   car.limiter = (car.isPlayer || car.limitPit) ? track.inPitLane(car.q) : false;
   car.drs += ((car.drsOpen ? 1 : 0) - car.drs) * std::min(1.0, 9 * dt);
-  updateDamage(car, dt);
+  updateDamage(car, dt, events);
 
   if (car.hold) {
     car.vx = car.vz = 0; car.speed = car.vf = car.vl = 0;
@@ -345,7 +351,7 @@ void stepCar(Car& car, double dt, const Track& track, const Controls& ctl) {
     return;
   }
 
-  const double speed0 = std::hypot(car.vx, car.vz);
+  const double speed0 = dhypot(car.vx, car.vz);
   const double steerTarget = clampd(ctl.steer, -1, 1);
   const bool releasing = steerTarget == 0 || sgn(steerTarget) != sgn(car.steer);
   const double steerRate = releasing ? 9 : 5.4 / (1 + speed0 / 55);
@@ -362,7 +368,7 @@ void stepCar(Car& car, double dt, const Track& track, const Controls& ctl) {
 }
 
 void collideWalls(Car& car, const Track& track, std::vector<RaceEvent>& events, Rng& rand) {
-  const double fx = std::sin(car.heading), fz = std::cos(car.heading);
+  const double fx = dsin(car.heading), fz = dcos(car.heading);
   const double r = CAR::circleR;
   TrackQuery q;
   for (double oz : CAR::circleZ) {
@@ -386,8 +392,8 @@ void collideCars(Car& a, Car& b, std::vector<RaceEvent>& events, Rng& rand) {
   const double dx0 = a.x - b.x, dz0 = a.z - b.z;
   if (dx0 * dx0 + dz0 * dz0 > 49) return;
   const double r2 = CAR::circleR * 2;
-  const double afx = std::sin(a.heading), afz = std::cos(a.heading);
-  const double bfx = std::sin(b.heading), bfz = std::cos(b.heading);
+  const double afx = dsin(a.heading), afz = dcos(a.heading);
+  const double bfx = dsin(b.heading), bfz = dcos(b.heading);
   const double invM = 1 / CAR::mass, invI = 1 / CAR::inertia;
   double maxStrength = 0, hx = 0, hz = 0;
   for (int i = 0; i < 3; i++) {

@@ -4,6 +4,7 @@ import { PIT } from './track.js';
 import { COMPOUNDS, COMPOUND_ORDER, freshTyres, MEDIUM_LIFE_1X } from './tyres.js';
 import { needsRepair, repairTime, repairInPits, severity } from './damage.js';
 import { compoundsUsed } from './rules.js';
+import { dcos, dsin } from './detmath.js';
 
 const WEAR_PER_LAP_1X = 0.7 / MEDIUM_LIFE_1X;  // medium wear per lap at 1x (cliff at 30 % left)
 const CLIFF = 0.3;
@@ -57,7 +58,7 @@ export function updatePit(race, car, dt) {
       const pt = track.pointAt(p.s0 + p.trav, lat);
       car.x = pt.x; car.z = pt.z; car.heading = pt.heading;
       const sp = p.trav >= p.dist ? 0 : v;
-      car.vx = Math.sin(pt.heading) * sp; car.vz = Math.cos(pt.heading) * sp;
+      car.vx = dsin(pt.heading) * sp; car.vz = dcos(pt.heading) * sp;
       car.speed = car.vf = sp; car.vl = 0; car.yawRate = 0; car.spin = 0; car.slide = 0;
       car.accelLong = -6; car.steer = 0;
       if (p.trav >= p.dist) {

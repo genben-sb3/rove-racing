@@ -7,8 +7,9 @@
 // Positive yaw rate = heading increasing = turning LEFT. steer > 0 = steer RIGHT.
 import { CAR, PHYS, SURFACES, GEAR_LIMITS } from './config.js';
 import { PIT } from './track.js';
-import { freshTyres, axleGrip, updateAxle, wobble } from './tyres.js';
+import { freshTyres, axleGrip, updateAxle, wobble, tri } from './tyres.js';
 import { freshDamage, aeroFactors, severity, applyImpact, updateDamage } from './damage.js';
+import { datan, datan2, dcos, dhypot, dsin, dtan } from './detmath.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const approach = (cur, target, rate, dt) => {
@@ -32,7 +33,7 @@ export const SIM = {
   brakeBias: 0.6,
   baseMass: CAR.mass,
 };
-const pac = (alpha, fmax) => fmax * Math.sin(SIM.C * Math.atan(SIM.B * alpha));
+const pac = (alpha, fmax) => fmax * dsin(SIM.C * datan(SIM.B * alpha));
 /** Lateral acceleration limit (m/s^2) of a fresh car at speed v. */
 export const latLimit = (v) => SIM.mu * (G + SIM.down * v * v);
 
@@ -75,7 +76,7 @@ export class Car {
 
   place(x, z, heading, speed = 0) {
     this.x = x; this.z = z; this.heading = heading;
-    this.vx = Math.sin(heading) * speed; this.vz = Math.cos(heading) * speed;
+    this.vx = dsin(heading) * speed; this.vz = dcos(heading) * speed;
     this.yawRate = 0; this.spin = 0; this.steer = 0; this.throttle = 0; this.brake = 0; this.hb = 0;
     this.speed = speed; this.vf = speed; this.vl = 0; this.slide = 0; this.surface = 'asphalt';
     this.axF = 0;
@@ -111,7 +112,7 @@ export function stepCar(car, dt, track, ctl, events) {
   }
 
   // ---- input smoothing
-  const speed0 = Math.hypot(car.vx, car.vz);
+  const speed0 = dhypot(car.vx, car.vz);
   const steerTarget = clamp(ctl.steer, -1, 1);
   const releasing = steerTarget === 0 || Math.sign(steerTarget) !== Math.sign(car.steer);
   const steerRate = releasing ? 9 : 5.4 / (1 + speed0 / 55);
@@ -153,11 +154,11 @@ const CF = {}, CR = {};
 function stepSim(car, dt, surf) {
   const thr = car.throttle, brk = car.brake;
   const h = car.heading;
-  const fx = Math.sin(h), fz = Math.cos(h);
+  const fx = dsin(h), fz = dcos(h);
   const rx = -fz, rz = fx;
   const u = car.vx * fx + car.vz * fz;      // forward speed
   const v = car.vx * rx + car.vz * rz;      // sideways speed (+ right)
-  const speed = Math.hypot(u, v);
+  const speed = dhypot(u, v);
   const m = SIM.baseMass + car.fuel;
   // collisions write an angular impulse into `spin`; fold it into the yaw rate
   let r = car.yawRate + car.spin;
@@ -173,7 +174,7 @@ function stepSim(car, dt, surf) {
 
   const uAbs = Math.max(Math.abs(u), 5);
   const vFa = v - r * SIM.a, vRa = v + r * SIM.b;  // sideways speed at the axles
-  const betaF = Math.atan2(vFa, uAbs), betaR = Math.atan2(vRa, uAbs);
+  const betaF = datan2(vFa, uAbs), betaR = datan2(vRa, uAbs);
   if (car.assist.stab && u > 3) delta = clamp(delta, betaF - 0.13, betaF + 0.13);
   // slip angles: direction of the tyre's sideways sliding relative to where it points
   const aF = betaF - delta * (u >= 0 ? 1 : -1);
@@ -189,8 +190,8 @@ function stepSim(car, dt, surf) {
   // worn-out tyres: grip flickers and the car twitches
   car.tyreClock = (car.tyreClock || 0) + dt;
   const wbF = wobble(car.tyres.wearF), wbR = wobble(car.tyres.wearR), tck = car.tyreClock;
-  const gF = axleGrip(car.tyres, true) * surf.grip * (1 - 0.14 * wbF * (0.5 + 0.5 * Math.sin(tck * 11.3)));
-  const gR = axleGrip(car.tyres, false) * surf.grip * (1 - 0.14 * wbR * (0.5 + 0.5 * Math.sin(tck * 9.7 + 1.3)));
+  const gF = axleGrip(car.tyres, true) * surf.grip * (1 - 0.14 * wbF * (0.5 + 0.5 * tri(tck * 1.8)));
+  const gR = axleGrip(car.tyres, false) * surf.grip * (1 - 0.14 * wbR * (0.5 + 0.5 * tri(tck * 1.55 + 0.2)));
   // punctured / bent corners lose grip on their axle
   const pF = Math.max(dm.punct[0], dm.punct[1]), pR = Math.max(dm.punct[2], dm.punct[3]);
   const FmF = SIM.mu * FzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * Math.max(dm.susp[0], dm.susp[1]));
@@ -224,7 +225,7 @@ function stepSim(car, dt, surf) {
   car.absOn = Math.max(CF.cut, rearReq < 0 ? CR.cut : 0);
 
   // ---- body forces and yaw moment
-  const cd = Math.cos(delta), sd = Math.sin(delta);
+  const cd = dcos(delta), sd = dsin(delta);
   const FfF = CF.fx * cd - CF.fy * sd, FrF = CF.fx * sd + CF.fy * cd;
   let Ff = FfF + CR.fx;
   const Fr = FrF + CR.fy;
@@ -238,7 +239,7 @@ function stepSim(car, dt, surf) {
       Mr += (w & 1 ? 0.8 : -0.8) * res;
     }
     Mr += 9000 * (dm.susp[3] - dm.susp[2]) * Math.min(1, u / 30);
-    Mr += 7000 * Math.max(wbF, wbR) * Math.sin(tck * 7.1) * Math.min(1, u / 30);
+    Mr += 7000 * Math.max(wbF, wbR) * tri(tck * 1.13) * Math.min(1, u / 30);
   }
   if (car.assist.stab && u > 5) {
     const ex = aR - clamp(aR, -0.1, 0.1);              // rear sliding beyond the peak
@@ -254,18 +255,18 @@ function stepSim(car, dt, surf) {
   // ---- yaw
   let nr = r - (Mr / CAR.inertia) * dt;
   const kb = clamp((Math.abs(u) - 1.5) / 4.5, 0, 1);    // low speed: blend to kinematic steering
-  const rKin = -(u * Math.tan(car.steer * CAR.steerLock)) / SIM.L;
+  const rKin = -(u * dtan(car.steer * CAR.steerLock)) / SIM.L;
   nr = rKin + (nr - rKin) * kb;
   nr = clamp(nr, -6, 6);
   car.yawRate = nr;
   car.heading += nr * dt;
 
   // ---- re-express velocity in the new heading frame
-  const nfx = Math.sin(car.heading), nfz = Math.cos(car.heading);
+  const nfx = dsin(car.heading), nfz = dcos(car.heading);
   const nrx = -nfz, nrz = nfx;
   let nu = nvx * nfx + nvz * nfz;
   let nv = nvx * nrx + nvz * nrz;
-  if (kb < 1) nv *= kb + (1 - kb) * Math.exp(-10 * dt);
+  if (kb < 1) nv *= kb + (1 - kb) / (1 + 10 * dt);  // decay without exp(): bit-identical in JS and C++
   // braking must not push the car backwards; rolling resistance likewise
   if (brakeTotal > 0 && nu * u < 0) nu = 0;
   const rd = (roll / m) * dt;
@@ -281,7 +282,7 @@ function stepSim(car, dt, surf) {
   car.vx = vx; car.vz = vz;
   car.x += vx * dt; car.z += vz * dt;
   car.vf = nu; car.vl = nv;
-  car.speed = Math.hypot(vx, vz);
+  car.speed = dhypot(vx, vz);
 
   // ---- tyre state, telemetry for AI / HUD / fx
   const slideF = CF.slip + Math.max(0, Math.abs(aF) - 0.13) * 4;
@@ -290,21 +291,22 @@ function stepSim(car, dt, surf) {
   car.slipF = aF; car.slipR = aR;
   const onTyres = car.speed > 1;
   if (onTyres) {
-    updateAxle(car.tyres, true, Math.hypot(CF.fx, CF.fy) / Math.max(1, FmF), Math.min(1, slideF), car.speed, dt, car.wearMult);
-    updateAxle(car.tyres, false, Math.hypot(CR.fx, CR.fy) / Math.max(1, FmR), Math.min(1, slideR), car.speed, dt, car.wearMult);
+    updateAxle(car.tyres, true, dhypot(CF.fx, CF.fy) / Math.max(1, FmF), Math.min(1, slideF), car.speed, dt, car.wearMult);
+    updateAxle(car.tyres, false, dhypot(CR.fx, CR.fy) / Math.max(1, FmR), Math.min(1, slideR), car.speed, dt, car.wearMult);
   }
   car.slide = Math.min(1, Math.max(slideF, slideR) * 1.4 + Math.max(0, Math.abs(nv) - 2.5) / 5);
   car.yawCap = Math.max(0.05, (latLimit(Math.max(4, Math.abs(nu))) * Math.min(gF, gR)) / Math.max(4, Math.abs(nu)));
-  car.latFactor = Math.sqrt(Math.max(0, 1 - (CR.fx / Math.max(1, FmR)) ** 2));
+  const rx2 = CR.fx / Math.max(1, FmR);
+  car.latFactor = Math.sqrt(Math.max(0, 1 - rx2 * rx2));
 }
 
 function stepArcade(car, dt, surf) {
   const h = car.heading;
-  const fx = Math.sin(h), fz = Math.cos(h);
+  const fx = dsin(h), fz = dcos(h);
   const rx = -fz, rz = fx;
   const vf = car.vx * fx + car.vz * fz;
   const vl = car.vx * rx + car.vz * rz;
-  const speed = Math.hypot(car.vx, car.vz);
+  const speed = dhypot(car.vx, car.vz);
   const thr = car.throttle, brk = car.brake;
 
   // ---- grip
@@ -344,20 +346,20 @@ function stepArcade(car, dt, surf) {
   const absV = Math.abs(nvf);
   const sgn = nvf >= -0.05 ? 1 : -1;
   const gripLat = gripMax * latFactor;
-  const kinMax = (absV * Math.tan(CAR.steerLock)) / CAR.wheelbase;
+  const kinMax = (absV * dtan(CAR.steerLock)) / CAR.wheelbase;
   const gripYaw = gripLat / Math.max(absV, 4);
   const yawMag = Math.min(kinMax, gripYaw);
   car.yawCap = Math.max(0.05, yawMag);
   let yawTarget = -car.steer * sgn * yawMag;
   if (car.hb > 0.05) yawTarget += -car.steer * car.hb * Math.min(1, absV / 12) * 1.5;
-  car.yawRate += (yawTarget - car.yawRate) * (1 - Math.exp(-14 * dt));
-  car.spin *= Math.exp(-2.0 * dt);
+  car.yawRate += (yawTarget - car.yawRate) * ((14 * dt) / (1 + 14 * dt));
+  car.spin /= 1 + 2 * dt;
   car.heading += (car.yawRate + car.spin) * dt;
 
   // ---- re-project velocity on the new heading and apply lateral tyre grip
   const wvx = fx * nvf + rx * vl;
   const wvz = fz * nvf + rz * vl;
-  const nfx = Math.sin(car.heading), nfz = Math.cos(car.heading);
+  const nfx = dsin(car.heading), nfz = dcos(car.heading);
   const nrx = -nfz, nrz = nfx;
   let vf2 = wvx * nfx + wvz * nfz;
   let vl2 = wvx * nrx + wvz * nrz;
@@ -382,9 +384,9 @@ function stepArcade(car, dt, surf) {
   car.x += vx * dt; car.z += vz * dt;
 
   car.vf = vf2 * dragK; car.vl = vl2 * dragK;
-  car.speed = Math.hypot(vx, vz);
+  car.speed = dhypot(vx, vz);
   // tyre wear / temperature (usage estimated from the traction circle)
-  const usage = Math.min(1.2, Math.hypot(used, Math.abs(car.yawRate * vf2)) / Math.max(1, gripMax));
+  const usage = Math.min(1.2, dhypot(used, Math.abs(car.yawRate * vf2)) / Math.max(1, gripMax));
   const sl = Math.min(1, Math.max(0, Math.abs(vl2) - 1.5) / 4);
   updateAxle(car.tyres, true, usage, sl, car.speed, dt, car.wearMult);
   updateAxle(car.tyres, false, usage, sl, car.speed, dt, car.wearMult);
@@ -417,7 +419,7 @@ const WALL_E = 0.14, WALL_MU = 0.22;
 const CAR_E = 0.2, CAR_MU = 0.18;
 
 export function collideWalls(car, track, events, rand = Math.random) {
-  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+  const fx = dsin(car.heading), fz = dcos(car.heading);
   const r = CAR.circleR;
   for (let k = 0; k < CAR.circleZ.length; k++) {
     const oz = CAR.circleZ[k];
@@ -471,8 +473,8 @@ export function collideCars(a, b, events, rand = Math.random) {
   const dx0 = a.x - b.x, dz0 = a.z - b.z;
   if (dx0 * dx0 + dz0 * dz0 > 49) return;
   const r2 = CAR.circleR * 2;
-  const afx = Math.sin(a.heading), afz = Math.cos(a.heading);
-  const bfx = Math.sin(b.heading), bfz = Math.cos(b.heading);
+  const afx = dsin(a.heading), afz = dcos(a.heading);
+  const bfx = dsin(b.heading), bfz = dcos(b.heading);
   const invM = 1 / CAR.mass, invI = 1 / CAR.inertia;
   let maxStrength = 0, hx = 0, hz = 0;
   for (let i = 0; i < 3; i++) {

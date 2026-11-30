@@ -6,11 +6,13 @@
 #include "rove/ai.h"
 #include "rove/damage.h"
 #include "rove/race.h"
+#include "rove/rules.h"
+#include "rove/detmath.h"
 
 namespace rove {
 
 namespace {
-constexpr double WEAR_PER_LAP_1X = 0.038;  // medium at racing pace
+constexpr double WEAR_PER_LAP_1X = 0.7 / MEDIUM_LIFE_1X;  // medium wear per lap at 1x (cliff at 30 % left)
 constexpr double CLIFF = 0.3;
 double smooth(double t) { t = clampd(t, 0, 1); return t * t * (3 - 2 * t); }
 double wrapDs(double ds, double L) { if (ds > L / 2) ds -= L; else if (ds < -L / 2) ds += L; return ds; }
@@ -59,7 +61,7 @@ bool updatePit(Race& race, Car& car, double dt) {
       TrackPoint pt = track.pointAt(p.s0 + p.trav, lat);
       car.x = pt.x; car.z = pt.z; car.heading = pt.heading;
       double sp = p.trav >= p.dist ? 0 : v;
-      car.vx = std::sin(pt.heading) * sp; car.vz = std::cos(pt.heading) * sp;
+      car.vx = dsin(pt.heading) * sp; car.vz = dcos(pt.heading) * sp;
       car.speed = car.vf = sp; car.vl = 0; car.yawRate = 0; car.spin = 0; car.slide = 0;
       car.accelLong = -6; car.steer = 0;
       if (p.trav >= p.dist) {
@@ -113,9 +115,17 @@ void aiStrategy(Race& race, Car& car) {
   const double left = wm > 0 ? (wMin - CLIFF) / (compoundInfo(car.tyres.compound).wear * wm * WEAR_PER_LAP_1X)
                              : std::numeric_limits<double>::infinity();
   const bool damaged = car.damage > 0.35 && needsRepair(car.dmg);
-  if (!damaged && (left >= lapsAfter + 0.15 || left >= 1.3)) return;
+  // FIA: two different dry compounds - make the mandatory stop by half distance at the latest
+  if (race.rules.mandatoryCompounds && compoundsUsed(car) < 2 && lapsAfter <= std::max(1.0, std::floor(race.laps / 2))) {
+    int mplan = -1;
+    for (Compound c : COMPOUND_ORDER) if (c != car.tyres.compound && stintLaps(c, wm) >= lapsAfter + 0.6) { mplan = (int)c; break; }
+    if (mplan < 0) mplan = (int)(car.tyres.compound == Compound::Hard ? Compound::Medium : Compound::Hard);
+    p.plan = (Compound)mplan; p.want = true;
+    return;
+  }
+  if (!damaged && (left >= lapsAfter + 0.4 || left >= 1.5)) return;
   Compound plan = Compound::Hard;
-  for (Compound c : COMPOUND_ORDER) if (stintLaps(c, wm) >= lapsAfter + 0.2) { plan = c; break; }
+  for (Compound c : COMPOUND_ORDER) if (stintLaps(c, wm) >= lapsAfter + 0.6) { plan = c; break; }
   if (damaged && left >= lapsAfter + 0.15) plan = car.tyres.compound;
   p.plan = plan; p.want = true;
 }

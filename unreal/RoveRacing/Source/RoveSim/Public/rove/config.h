@@ -47,9 +47,9 @@ struct Difficulty {
   double skill, spread, aggression;
 };
 inline constexpr std::array<Difficulty, 3> DIFFICULTIES = {{
-    {"easy", "Rookie", 0.82, 0.035, 0.35},
-    {"normal", "Pro", 0.90, 0.030, 0.55},
-    {"hard", "Champion", 0.965, 0.020, 0.80},
+    {"easy", "Rookie", 0.86, 0.025, 0.45},
+    {"normal", "Pro", 0.92, 0.015, 0.65},
+    {"hard", "Champion", 0.955, 0.008, 0.85},
 }};
 
 inline constexpr int GRID_SIZE = 8;

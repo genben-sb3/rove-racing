@@ -6,6 +6,7 @@
 #include "rove/ai.h"
 #include "rove/pit.h"
 #include "rove/race.h"
+#include "rove/detmath.h"
 
 namespace rove {
 
@@ -27,7 +28,7 @@ void spawnDebris(Race& race, const RaceEvent& e) {
   const bool wheel = e.part.rfind("wheel", 0) == 0;
   const double k = wheel ? 0.75 : 0.45;
   const double side = (race.rand() - 0.5) * (wheel ? 10 : 6);
-  const double fx = std::sin(e.car->heading), fz = std::cos(e.car->heading);
+  const double fx = dsin(e.car->heading), fz = dcos(e.car->heading);
   Debris d;
   d.id = rc.nextDebrisId++;
   d.part = e.part; d.car = e.car; d.teamIndex = e.car->teamIndex;
@@ -121,16 +122,16 @@ void updateRaceControl(Race& race, double dt, bool playerDrs) {
   // ---- debris slides to a stop and can puncture tyres
   for (Debris& d : rc.debris) {
     d.age += dt;
-    const double sp = std::hypot(d.vx, d.vz);
+    const double sp = dhypot(d.vx, d.vz);
     if (sp > 0) {
       const double dec = std::min(sp, 7 * dt);
       d.vx -= (d.vx / sp) * dec; d.vz -= (d.vz / sp) * dec;
       d.x += d.vx * dt; d.z += d.vz * dt;
-      d.rot += d.spin * dt; d.spin *= std::exp(-2 * dt);
+      d.rot += d.spin * dt; d.spin /= 1 + 2 * dt;  // decay without exp(): bit-identical in JS and C++
     }
     for (Car* c : race.cars) {
       if (c->retired || c->recovered || c->speed < 12 || std::find(d.hit.begin(), d.hit.end(), c) != d.hit.end()) continue;
-      if (std::hypot(c->x - d.x, c->z - d.z) > 1.4) continue;
+      if (dhypot(c->x - d.x, c->z - d.z) > 1.4) continue;
       d.hit.push_back(c);
       if (c->damageOn && race.rand() < 0.14) {
         const int w = (int)std::floor(race.rand() * 4);

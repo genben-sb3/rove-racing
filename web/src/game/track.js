@@ -3,8 +3,8 @@
 // Convention: heading theta -> forward = (sin t, cos t) in (x, z).
 // Lateral coordinate d is positive to the RIGHT of the direction of travel,
 // right = (-tz, tx). The pit lane sits on the right of the main straight.
-import * as THREE from 'three';
 import { PHYS, CHECKPOINT_COUNT } from './config.js';
+import { datan2, dhypot } from './detmath.js';
 
 // Control points (x, z) in metres. Index 0 is mid main-straight, heading +x.
 export const CONTROL_POINTS = [
@@ -40,23 +40,67 @@ export function wrapAngle(a) {
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smoothstep = (t) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 
+// Closed centripetal Catmull-Rom spline (same maths as three.js CatmullRomCurve3), written out so
+// it matches the C++ track (RoveSim/Private/track.cpp) bit for bit.
+function cubicNonuniform(x0, x1, x2, x3, dt0, dt1, dt2) {
+  let t1 = (x1 - x0) / dt0 - (x2 - x0) / (dt0 + dt1) + (x2 - x1) / dt1;
+  let t2 = (x2 - x1) / dt1 - (x3 - x1) / (dt1 + dt2) + (x3 - x2) / dt2;
+  t1 *= dt1; t2 *= dt1;
+  return [x1, t1, -3 * x1 + 3 * x2 - 2 * t1 - t2, 2 * x1 - 2 * x2 + t1 + t2];
+}
+function curvePoint(t) {
+  const P = CONTROL_POINTS, l = P.length;
+  const p = l * t;
+  let ip = Math.floor(p);
+  const w = p - ip;
+  ip += ip > 0 ? 0 : (Math.floor(Math.abs(ip) / l) + 1) * l;
+  const p0 = P[(((ip - 1) % l) + l) % l], p1 = P[ip % l], p2 = P[(ip + 1) % l], p3 = P[(ip + 2) % l];
+  const d2 = (a, b) => { const dx = a[0] - b[0], dz = a[1] - b[1]; return dx * dx + dz * dz; };
+  let dt0 = Math.sqrt(Math.sqrt(d2(p0, p1))), dt1 = Math.sqrt(Math.sqrt(d2(p1, p2))), dt2 = Math.sqrt(Math.sqrt(d2(p2, p3)));
+  if (dt1 < 1e-4) dt1 = 1.0;
+  if (dt0 < 1e-4) dt0 = dt1;
+  if (dt2 < 1e-4) dt2 = dt1;
+  const cx = cubicNonuniform(p0[0], p1[0], p2[0], p3[0], dt0, dt1, dt2);
+  const cz = cubicNonuniform(p0[1], p1[1], p2[1], p3[1], dt0, dt1, dt2);
+  const w2 = w * w;
+  return [cx[0] + cx[1] * w + cx[2] * w2 + cx[3] * w2 * w, cz[0] + cz[1] * w + cz[2] * w2 + cz[3] * w2 * w];
+}
+
 export function buildTrack() {
-  const pts = CONTROL_POINTS.map(([x, z]) => new THREE.Vector3(x, 0, z));
-  const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
-  curve.arcLengthDivisions = 8000;
-  const rough = curve.getLength();
+  // arc-length table (8000 divisions, like three.js getPointAt)
+  const DIV = 8000;
+  const arc = new Float64Array(DIV + 1);
+  let [lx0, lz0] = curvePoint(0);
+  for (let p = 1; p <= DIV; p++) {
+    const [x, z] = curvePoint(p / DIV);
+    arc[p] = arc[p - 1] + dhypot(x - lx0, z - lz0);
+    lx0 = x; lz0 = z;
+  }
+  const rough = arc[DIV];
+  const uToT = (u) => {
+    const target = u * arc[DIV];
+    let low = 0, high = DIV, i = 0;
+    while (low <= high) {
+      i = Math.floor(low + (high - low) / 2);
+      const c = arc[i] - target;
+      if (c < 0) low = i + 1; else if (c > 0) high = i - 1; else { high = i; break; }
+    }
+    i = high;
+    if (arc[i] === target) return i / DIV;
+    return (i + (target - arc[i]) / (arc[i + 1] - arc[i])) / DIV;
+  };
   const N = Math.round(rough / TARGET_DS);
 
   const cx = new Float64Array(N), cz = new Float64Array(N);
   for (let i = 0; i < N; i++) {
-    const p = curve.getPointAt(i / N);
-    cx[i] = p.x; cz[i] = p.z;
+    const [x, z] = curvePoint(uToT(i / N));
+    cx[i] = x; cz[i] = z;
   }
   const S = new Float64Array(N + 1);
   const segLen = new Float64Array(N);
   for (let i = 0; i < N; i++) {
     const j = (i + 1) % N;
-    segLen[i] = Math.hypot(cx[j] - cx[i], cz[j] - cz[i]);
+    segLen[i] = dhypot(cx[j] - cx[i], cz[j] - cz[i]);
     S[i + 1] = S[i] + segLen[i];
   }
   const length = S[N];
@@ -67,11 +111,11 @@ export function buildTrack() {
   for (let i = 0; i < N; i++) {
     const a = (i - 1 + N) % N, b = (i + 1) % N;
     let dx = cx[b] - cx[a], dz = cz[b] - cz[a];
-    const l = Math.hypot(dx, dz);
+    const l = dhypot(dx, dz);
     dx /= l; dz /= l;
     tx[i] = dx; tz[i] = dz;
     nx[i] = -dz; nz[i] = dx;
-    psi[i] = Math.atan2(dx, dz);
+    psi[i] = datan2(dx, dz);
   }
 
   // signed curvature (dtheta/ds, positive = left turn), smoothed
@@ -199,7 +243,7 @@ export function buildTrack() {
     const j = bestJ, j1 = (j + 1) % N, t = bestT;
     let ttx = tx[j] + (tx[j1] - tx[j]) * t;
     let ttz = tz[j] + (tz[j1] - tz[j]) * t;
-    const tl = Math.hypot(ttx, ttz);
+    const tl = dhypot(ttx, ttz);
     ttx /= tl; ttz /= tl;
     const px = cx[j] + (cx[j1] - cx[j]) * t, pz = cz[j] + (cz[j1] - cz[j]) * t;
     out.i = j; out.t = t;
@@ -248,11 +292,11 @@ export function buildTrack() {
     const j1 = (j + 1) % N;
     const t = clamp((s - S[j]) / segLen[j], 0, 1);
     let ttx = tx[j] + (tx[j1] - tx[j]) * t, ttz = tz[j] + (tz[j1] - tz[j]) * t;
-    const tl = Math.hypot(ttx, ttz); ttx /= tl; ttz /= tl;
+    const tl = dhypot(ttx, ttz); ttx /= tl; ttz /= tl;
     const px = cx[j] + (cx[j1] - cx[j]) * t, pz = cz[j] + (cz[j1] - cz[j]) * t;
     out.x = px - ttz * d;
     out.z = pz + ttx * d;
-    out.heading = Math.atan2(ttx, ttz);
+    out.heading = datan2(ttx, ttz);
     out.tx = ttx; out.tz = ttz;
     return out;
   };
@@ -309,7 +353,7 @@ function computeRacingLine(track) {
   const lseg = new Float64Array(N);
   for (let i = 0; i < N; i++) {
     const j = (i + 1) % N;
-    lseg[i] = Math.hypot(lx[j] - lx[i], lz[j] - lz[i]);
+    lseg[i] = dhypot(lx[j] - lx[i], lz[j] - lz[i]);
   }
   const lk = new Float64Array(N);
   const K = 3;
@@ -319,7 +363,7 @@ function computeRacingLine(track) {
     const bx = lx[b] - lx[i], bz = lz[b] - lz[i];
     const cxx = lx[b] - lx[a], czz = lz[b] - lz[a];
     const cross = ax * bz - az * bx;
-    const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz), lc = Math.hypot(cxx, czz);
+    const la = dhypot(ax, az), lb = dhypot(bx, bz), lc = dhypot(cxx, czz);
     lk[i] = (2 * Math.abs(cross)) / Math.max(1e-6, la * lb * lc);
   }
   const lkS = blur(lk, 2, 2);

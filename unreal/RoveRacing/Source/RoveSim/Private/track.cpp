@@ -1,4 +1,5 @@
 #include "rove/track.h"
+#include "rove/detmath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -48,7 +49,7 @@ void curvePoint(double t, double& ox, double& oz) {
   const double* p2 = CONTROL_POINTS[(ip + 1) % l];
   const double* p3 = CONTROL_POINTS[(ip + 2) % l];
   auto d2 = [](const double* a, const double* b) { double dx = a[0] - b[0], dz = a[1] - b[1]; return dx * dx + dz * dz; };
-  double dt0 = std::pow(d2(p0, p1), 0.25), dt1 = std::pow(d2(p1, p2), 0.25), dt2 = std::pow(d2(p2, p3), 0.25);
+  double dt0 = std::sqrt(std::sqrt(d2(p0, p1))), dt1 = std::sqrt(std::sqrt(d2(p1, p2))), dt2 = std::sqrt(std::sqrt(d2(p2, p3)));
   if (dt1 < 1e-4) dt1 = 1.0;
   if (dt0 < 1e-4) dt0 = dt1;
   if (dt2 < 1e-4) dt2 = dt1;
@@ -119,7 +120,7 @@ Track::Track() {
   for (int p = 1; p <= DIV; p++) {
     double x, z;
     curvePoint((double)p / DIV, x, z);
-    arc[p] = arc[p - 1] + std::hypot(x - lx, z - lz);
+    arc[p] = arc[p - 1] + dhypot(x - lx, z - lz);
     lx = x; lz = z;
   }
   const double rough = arc[DIV];
@@ -145,7 +146,7 @@ Track::Track() {
   S.assign(N + 1, 0); segLen.assign(N, 0);
   for (int i = 0; i < N; i++) {
     int j = (i + 1) % N;
-    segLen[i] = std::hypot(cx[j] - cx[i], cz[j] - cz[i]);
+    segLen[i] = dhypot(cx[j] - cx[i], cz[j] - cz[i]);
     S[i + 1] = S[i] + segLen[i];
   }
   length = S[N];
@@ -154,10 +155,10 @@ Track::Track() {
   for (int i = 0; i < N; i++) {
     int a = (i - 1 + N) % N, b = (i + 1) % N;
     double dx = cx[b] - cx[a], dz = cz[b] - cz[a];
-    double l = std::hypot(dx, dz);
+    double l = dhypot(dx, dz);
     dx /= l; dz /= l;
     tx[i] = dx; tz[i] = dz; nx[i] = -dz; nz[i] = dx;
-    psi[i] = std::atan2(dx, dz);
+    psi[i] = datan2(dx, dz);
   }
   std::vector<double> kRaw(N);
   for (int i = 0; i < N; i++) {
@@ -257,7 +258,7 @@ void Track::query(double x, double z, int hint, TrackQuery& out) const {
   const int j = bestJ, j1 = (j + 1) % N;
   const double t = bestT;
   double ttx = tx[j] + (tx[j1] - tx[j]) * t, ttz = tz[j] + (tz[j1] - tz[j]) * t;
-  double tl = std::hypot(ttx, ttz);
+  double tl = dhypot(ttx, ttz);
   ttx /= tl; ttz /= tl;
   double px = cx[j] + (cx[j1] - cx[j]) * t, pz = cz[j] + (cz[j1] - cz[j]) * t;
   out.i = j; out.t = t;
@@ -307,9 +308,9 @@ TrackPoint Track::pointAt(double s, double d) const {
   int j1 = (j + 1) % N;
   double t = clampd((s - S[j]) / segLen[j], 0, 1);
   double ttx = tx[j] + (tx[j1] - tx[j]) * t, ttz = tz[j] + (tz[j1] - tz[j]) * t;
-  double tl = std::hypot(ttx, ttz); ttx /= tl; ttz /= tl;
+  double tl = dhypot(ttx, ttz); ttx /= tl; ttz /= tl;
   double px = cx[j] + (cx[j1] - cx[j]) * t, pz = cz[j] + (cz[j1] - cz[j]) * t;
-  return {px - ttz * d, pz + ttx * d, std::atan2(ttx, ttz), ttx, ttz};
+  return {px - ttz * d, pz + ttx * d, datan2(ttx, ttz), ttx, ttz};
 }
 
 Track::GridSlot Track::gridSlot(int k) const {
@@ -345,14 +346,14 @@ void Track::computeRacingLine() {
     lz[i] = cz[i] + nz[i] * off[i];
   }
   std::vector<double> lseg(N), lk(N);
-  for (int i = 0; i < N; i++) { int j = (i + 1) % N; lseg[i] = std::hypot(lx[j] - lx[i], lz[j] - lz[i]); }
+  for (int i = 0; i < N; i++) { int j = (i + 1) % N; lseg[i] = dhypot(lx[j] - lx[i], lz[j] - lz[i]); }
   const int K = 3;
   for (int i = 0; i < N; i++) {
     int a = (i - K + N) % N, b = (i + K) % N;
     double ax = lx[i] - lx[a], az = lz[i] - lz[a], bx = lx[b] - lx[i], bz = lz[b] - lz[i];
     double cxx = lx[b] - lx[a], czz = lz[b] - lz[a];
     double cross = ax * bz - az * bx;
-    double la = std::hypot(ax, az), lb = std::hypot(bx, bz), lc = std::hypot(cxx, czz);
+    double la = dhypot(ax, az), lb = dhypot(bx, bz), lc = dhypot(cxx, czz);
     lk[i] = (2 * std::abs(cross)) / std::max(1e-6, la * lb * lc);
   }
   std::vector<double> lkS = blur(lk, 2, 2);

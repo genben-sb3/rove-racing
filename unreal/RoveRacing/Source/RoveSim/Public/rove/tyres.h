@@ -1,6 +1,7 @@
 // Tyre compounds, wear and temperature (per axle), plus fuel. Ported from web/src/game/tyres.js.
 #pragma once
 #include <array>
+#include <cmath>
 #include "rove/api.h"
 #include <string>
 
@@ -13,6 +14,7 @@ struct CompoundInfo {
   const char* label;
   char shortName;
   unsigned color;     // 0xRRGGBB (sidewall marking)
+  const char* cId;    // nominated C1..C5 compound
   double grip, wear;
   double optLo, optHi;  // temperature window (deg C)
   double heat;
@@ -23,6 +25,12 @@ inline constexpr std::array<Compound, 3> COMPOUND_ORDER = {Compound::Soft, Compo
 ROVESIM_API Compound compoundFromId(const std::string& id, Compound fallback = Compound::Medium);
 
 inline constexpr double BLANKET_TEMP = 78;
+/** Medium-tyre life (laps to the cliff) at 1x wear on this circuit at racing pace. */
+inline constexpr double MEDIUM_LIFE_1X = 27;
+
+/** Circuit profile: nominated compounds (C1..C5) and surface abrasion. */
+struct TrackProfile { const char* name; const char* soft; const char* medium; const char* hard; double abrasion; };
+inline constexpr TrackProfile TRACK_PROFILE = {"Rove Park", "C4", "C3", "C2", 1.0};
 inline constexpr double FUEL_PER_LAP = 1.7;  // kg
 
 struct Tyres {
@@ -33,6 +41,10 @@ struct Tyres {
 
 ROVESIM_API Tyres freshTyres(Compound c = Compound::Medium, double temp = BLANKET_TEMP);
 ROVESIM_API double wearGrip(double w);
+/** 0..1: how badly worn tyres make the car twitch (below 25 % left). */
+ROVESIM_API double wobble(double w);
+/** Triangle wave in -1..1 (bit-identical in JS and C++, unlike sin). */
+inline double tri(double cycles) { const double t = cycles - std::floor(cycles); return 4 * std::abs(t - 0.5) - 1; }
 ROVESIM_API double tempGrip(double T, const CompoundInfo& c);
 ROVESIM_API double axleGrip(const Tyres& t, bool front);
 ROVESIM_API void updateAxle(Tyres& t, bool front, double usage, double slide, double speed, double dt, double wearMult);

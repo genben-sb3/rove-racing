@@ -32,6 +32,6 @@ ROVESIM_API void repairInPits(Damage& dm);
 /** Impact at world point (x, z) with closing speed s (m/s). rand = race RNG. */
 ROVESIM_API void applyImpact(Car& car, double x, double z, double s, Rng& rand, std::vector<RaceEvent>& events);
 ROVESIM_API void retire(Car& car, const char* reason, std::vector<RaceEvent>& events);
-ROVESIM_API void updateDamage(Car& car, double dt);
+ROVESIM_API void updateDamage(Car& car, double dt, std::vector<RaceEvent>* events);
 
 }  // namespace rove

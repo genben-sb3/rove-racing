@@ -7,6 +7,7 @@ import { freshTyres, wearMultiplier, FUEL_PER_LAP, COMPOUNDS } from './tyres.js'
 import { initPit, updatePit, aiStrategy } from './pit.js';
 import { initRaceControl, handleIncidents, updateRaceControl, trafficCars } from './raceControl.js';
 import { initRules, updateRules, onFinish, POINTS } from './rules.js';
+import { dhypot } from './detmath.js';
 
 const STUCK_AI_RESPAWN = 3.5;
 
@@ -267,7 +268,7 @@ export class Race {
       let clear = true;
       for (const o of cars) {
         if (o === car) continue;
-        if (Math.hypot(o.x - p.x, o.z - p.z) < 7) { clear = false; break; }
+        if (dhypot(o.x - p.x, o.z - p.z) < 7) { clear = false; break; }
       }
       if (clear) break;
       s -= 8; tries++;

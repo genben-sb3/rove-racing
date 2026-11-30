@@ -5,6 +5,7 @@ import { Car } from './physics.js';
 import { AIDriver } from './ai.js';
 import { CHECKPOINT_COUNT } from './config.js';
 import { initPit } from './pit.js';
+import { dcos, dhypot, dsin } from './detmath.js';
 
 // DRS zones: detection point, activation start, activation end (u, metres)
 export const DRS_ZONES = [
@@ -57,7 +58,7 @@ function spawnDebris(race, e) {
   const wheel = e.part.startsWith('wheel');
   const k = wheel ? 0.75 : 0.45;
   const side = (r() - 0.5) * (wheel ? 10 : 6);
-  const fx = Math.sin(e.car.heading), fz = Math.cos(e.car.heading);
+  const fx = dsin(e.car.heading), fz = dcos(e.car.heading);
   rc.debris.push({
     id: rc.nextDebrisId++, part: e.part, carId: e.car.id, team: e.car.team, x: e.x, z: e.z,
     vx: e.vx * k - fz * side, vz: e.vz * k + fx * side,
@@ -92,16 +93,16 @@ export function updateRaceControl(race, dt, playerDrs) {
   // ---- debris slides to a stop and can puncture tyres
   for (const d of rc.debris) {
     d.age += dt;
-    const sp = Math.hypot(d.vx, d.vz);
+    const sp = dhypot(d.vx, d.vz);
     if (sp > 0) {
       const dec = Math.min(sp, 7 * dt);
       d.vx -= (d.vx / sp) * dec; d.vz -= (d.vz / sp) * dec;
       d.x += d.vx * dt; d.z += d.vz * dt;
-      d.rot += d.spin * dt; d.spin *= Math.exp(-2 * dt);
+      d.rot += d.spin * dt; d.spin /= 1 + 2 * dt;  // decay without exp(): bit-identical in JS and C++
     }
     for (const c of cars) {
       if (c.retired || c.recovered || c.speed < 12 || d.hit.has(c.id)) continue;
-      if (Math.hypot(c.x - d.x, c.z - d.z) > 1.4) continue;
+      if (dhypot(c.x - d.x, c.z - d.z) > 1.4) continue;
       d.hit.add(c.id);
       if (c.damageOn && race.rand() < 0.14) {
         const w = Math.floor(race.rand() * 4);

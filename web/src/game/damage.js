@@ -1,6 +1,7 @@
 // Component damage: front wing (left/right), rear wing, floor, suspension + punctures per wheel.
 // Impacts are classified by where they hit the car (local coordinates) and how hard (m/s).
 // Wheel order everywhere: 0 FL, 1 FR, 2 RL, 3 RR. Lateral "lat" is + to the RIGHT.
+import { dcos, dsin } from './detmath.js';
 
 export const WHEEL_POS = [[1.6, -0.82], [1.6, 0.82], [-1.75, -0.8], [-1.75, 0.8]]; // [fwd, lat] (m)
 
@@ -55,7 +56,7 @@ function lose(car, part, events, x, z) {
  */
 export function applyImpact(car, x, z, s, rand, events) {
   if (!car.damageOn || s < 2.5 || car.retired) return;
-  const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+  const fx = dsin(car.heading), fz = dcos(car.heading);
   const dx = x - car.x, dz = z - car.z;
   const fwd = dx * fx + dz * fz;
   const lat = dx * -fz + dz * fx;

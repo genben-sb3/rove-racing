@@ -6,6 +6,8 @@
 
 #include "rove/pit.h"
 #include "rove/race_control.h"
+#include "rove/rules.h"
+#include "rove/detmath.h"
 
 namespace rove {
 
@@ -80,6 +82,7 @@ Race::Race(const Track& tr, const RaceSettings& s)
   for (Car* c : cars) placeOnGrid(*c);
   updatePositions();
   initRaceControl(*this);
+  initRules(*this);
 }
 
 std::vector<Car*> Race::traffic() const {
@@ -133,7 +136,7 @@ void Race::step(double dt, const Controls& playerCtl) {
       ctl = car->ai->control(dt, traf, AIDriver::Mode::Race);
       if (aiControlHook) aiControlHook(*car, ctl);
     }
-    stepCar(*car, dt, track, ctl);
+    stepCar(*car, dt, track, ctl, &events);
   }
   Car* sc = rc.scCar.get();
   if (sc) stepCar(*sc, dt, track, sc->ai->control(dt, traf, AIDriver::Mode::Race));
@@ -150,6 +153,7 @@ void Race::step(double dt, const Controls& playerCtl) {
   updatePositions();
   handleIncidents(*this, events, evStart);
   updateRaceControl(*this, dt, playerCtl.drs);
+  updateRules(*this);
 }
 
 void Race::updateProgress(Car& car, double dt) {
@@ -186,12 +190,14 @@ void Race::updateProgress(Car& car, double dt) {
       car.lastLap = lapTime;
       car.lapStart = tCross;
       bool personalBest = false;
-      if (lapTime < car.bestLap) { car.bestLap = lapTime; personalBest = true; car.bestSplits = car.curSplits; }
+      const bool invalid = car.lapInvalid;  // track limits: lap time deleted
+      car.lapInvalid = false;
+      if (!invalid && lapTime < car.bestLap) { car.bestLap = lapTime; personalBest = true; car.bestSplits = car.curSplits; }
       car.curSplits.clear();
       bool fastest = false;
-      if (lapTime < bestLapTime) { bestLapTime = lapTime; bestLapCar = &car; fastest = true; }
+      if (!invalid && lapTime < bestLapTime) { bestLapTime = lapTime; bestLapCar = &car; fastest = true; }
       RaceEvent e{RaceEvent::Type::Lap};
-      e.car = &car; e.lap = car.lapsDone; e.time = lapTime; e.personalBest = personalBest; e.fastest = fastest;
+      e.car = &car; e.lap = car.lapsDone; e.time = lapTime; e.personalBest = personalBest; e.fastest = fastest; e.invalid = invalid;
       events.push_back(e);
       if (car.lapsDone >= laps && !car.finished) {
         car.finished = true;
@@ -200,6 +206,7 @@ void Race::updateProgress(Car& car, double dt) {
         RaceEvent f{RaceEvent::Type::Finish};
         f.car = &car; f.time = tCross; f.position = car.finishOrder;
         events.push_back(f);
+        onFinish(*this, car);
       }
     }
   }
@@ -263,7 +270,7 @@ void Race::respawn(Car& car) {
     bool clear = true;
     for (Car* o : cars) {
       if (o == &car) continue;
-      if (std::hypot(o->x - p.x, o->z - p.z) < 7) { clear = false; break; }
+      if (dhypot(o->x - p.x, o->z - p.z) < 7) { clear = false; break; }
     }
     if (clear) break;
     s -= 8; tries++;
@@ -291,11 +298,18 @@ void Race::finishAll(double maxSeconds) {
 }
 
 std::vector<RaceResult> Race::results() const {
+  // classification: time penalties are added to the race time
+  std::vector<Car*> ordered = order;
+  std::stable_sort(ordered.begin(), ordered.end(), [&](Car* a, Car* b) {
+    if (a->finished && b->finished) return (a->finishTime + a->penalty) < (b->finishTime + b->penalty);
+    return std::find(order.begin(), order.end(), a) < std::find(order.begin(), order.end(), b);
+  });
   std::vector<RaceResult> out;
-  for (size_t i = 0; i < order.size(); i++) {
-    Car* c = order[i];
-    RaceResult r{c, (int)i + 1, c->finished, c->finished ? c->finishTime : std::numeric_limits<double>::infinity(),
-                 0, c->bestLap, false, c->lapsDone, c->pit.stops, c->pit.history, c->retired, c->retireReason};
+  for (size_t i = 0; i < ordered.size(); i++) {
+    Car* c = ordered[i];
+    const int pts = c->finished && !trial && i < POINTS.size() ? POINTS[i] : 0;
+    RaceResult r{c, (int)i + 1, c->finished, c->finished ? c->finishTime + c->penalty : std::numeric_limits<double>::infinity(),
+                 0, c->bestLap, false, c->lapsDone, c->pit.stops, c->pit.history, c->retired, c->retireReason, c->penalty, pts};
     out.push_back(r);
   }
   if (!out.empty()) {

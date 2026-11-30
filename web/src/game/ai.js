@@ -3,6 +3,7 @@
 import { CAR, PHYS, SURFACES } from './config.js';
 import { PIT } from './track.js';
 import { fastLane } from './pit.js';
+import { dcos, dsin } from './detmath.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -119,7 +120,7 @@ export class AIDriver {
     // ---- steering (pure pursuit) --------------------------------------
     const tx = track.cx[iLook] + track.nx[iLook] * (desired + this.extra);
     const tz = track.cz[iLook] + track.nz[iLook] * (desired + this.extra);
-    const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
+    const fx = dsin(car.heading), fz = dcos(car.heading);
     const rx = -fz, rz = fx;
     const dx = tx - car.x, dz = tz - car.z;
     const fwd = dx * fx + dz * fz;
@@ -132,7 +133,7 @@ export class AIDriver {
 
     // ---- speed ----------------------------------------------------------
     const iSpd = (q.i + Math.round((4 + vf * 0.28) / ds)) % N;
-    const wob = 1 + 0.012 * Math.sin(this.time * 0.35 + this.phase);
+    const wob = 1 + 0.012 * dsin(this.time * 0.35 + this.phase);
     // worn / cold tyres and a damaged wing lower the pace
     const gripK = car.gripFactor !== undefined ? car.gripFactor * (1 - 0.18 * (car.damage || 0)) : 1;
     let vt = line.speed[iSpd] * this.skill * wob * Math.sqrt(gripK);

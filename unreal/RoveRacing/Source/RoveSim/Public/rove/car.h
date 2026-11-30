@@ -94,6 +94,11 @@ class ROVESIM_API Car {
   double prevU = 0;
   bool noPass = false, yellowHere = false;
   double speedCap = 1e300;  // VSC / safety car limit (m/s), "infinite" by default
+  double tyreClock = 0;     // drives the worn-tyre wobble
+  // sporting rules
+  double penalty = 0;       // time penalties (s)
+  int tlCount = 0;
+  bool tlOut = false, lapInvalid = false, blue = false;
   double lockF = 0, lockR = 0, slipF = 0, slipR = 0, tcCut = 0, absOn = 0;
 
   // race state (managed by Race)
@@ -115,7 +120,7 @@ class ROVESIM_API Car {
 };
 
 /** Advance one car by dt. */
-ROVESIM_API void stepCar(Car& car, double dt, const Track& track, const Controls& ctl);
+ROVESIM_API void stepCar(Car& car, double dt, const Track& track, const Controls& ctl, std::vector<RaceEvent>* events = nullptr);
 ROVESIM_API void collideWalls(Car& car, const Track& track, std::vector<RaceEvent>& events, Rng& rand);
 ROVESIM_API void collideCars(Car& a, Car& b, std::vector<RaceEvent>& events, Rng& rand);
 

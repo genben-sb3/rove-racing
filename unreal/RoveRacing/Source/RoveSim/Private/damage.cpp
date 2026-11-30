@@ -5,6 +5,7 @@
 
 #include "rove/car.h"
 #include "rove/events.h"
+#include "rove/detmath.h"
 
 namespace rove {
 
@@ -72,7 +73,7 @@ void retire(Car& car, const char* reason, std::vector<RaceEvent>& events) {
 
 void applyImpact(Car& car, double x, double z, double s, Rng& rand, std::vector<RaceEvent>& events) {
   if (!car.damageOn || s < 2.5 || car.retired) return;
-  const double fx = std::sin(car.heading), fz = std::cos(car.heading);
+  const double fx = dsin(car.heading), fz = dcos(car.heading);
   const double dx = x - car.x, dz = z - car.z;
   const double fwd = dx * fx + dz * fz;
   const double lat = dx * -fz + dz * fx;
@@ -111,9 +112,21 @@ void applyImpact(Car& car, double x, double z, double s, Rng& rand, std::vector<
   if (car.damage - before > 0.05) car.damageEvents++;
 }
 
-void updateDamage(Car& car, double dt) {
-  for (double& p : car.dmg.punct)
-    if (p > 0 && p < 1) p = std::min(1.0, p + dt * 0.5);
+void updateDamage(Car& car, double dt, std::vector<RaceEvent>* events) {
+  auto& p = car.dmg.punct;
+  for (double& x : p)
+    if (x > 0 && x < 1) x = std::min(1.0, x + dt * 0.5);
+  if (car.damageOn && car.speed > 15) {
+    const int w = car.tyres.wearF <= 0 && !(p[0] != 0) ? 0 : car.tyres.wearR <= 0 && !(p[2] != 0) ? 2 : -1;
+    if (w >= 0) {
+      p[w] = 0.05;
+      if (events) {
+        RaceEvent e{RaceEvent::Type::Puncture};
+        e.car = &car; e.wheel = w; e.blowout = true;
+        events->push_back(e);
+      }
+    }
+  }
 }
 
 }  // namespace rove

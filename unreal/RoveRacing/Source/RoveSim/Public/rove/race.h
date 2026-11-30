@@ -10,6 +10,7 @@
 #include "rove/car.h"
 #include "rove/events.h"
 #include "rove/race_control.h"
+#include "rove/rules.h"
 #include "rove/track.h"
 
 namespace rove {
@@ -36,6 +37,8 @@ struct RaceResult {
   std::vector<Compound> tyres;
   bool retired;
   std::string reason;
+  double penalty;
+  int points;
 };
 
 class ROVESIM_API Race {
@@ -65,6 +68,7 @@ class ROVESIM_API Race {
   std::vector<Car*> order;  // current race order
   Car* player = nullptr;
   RaceControl rc;
+  Rules rules;
   /** Test hook: lets tools override AI controls after the AI decided (nullptr in the game). */
   std::function<void(Car&, Controls&)> aiControlHook;
 

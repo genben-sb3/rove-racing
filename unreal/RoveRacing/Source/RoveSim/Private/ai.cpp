@@ -4,6 +4,7 @@
 #include <limits>
 
 #include "rove/pit.h"
+#include "rove/detmath.h"
 
 namespace rove {
 
@@ -61,7 +62,8 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
       if ((sepToTarget < minSep || sepNow < minSep) && gap < blockGap) { blocker = o; blockGap = gap; }
       const double margin = minSep + 0.3 + clampd((vf - std::max(0.0, o->vf) - 12) * 0.12, 0, 5.5);
       if (sepNow < margin) {
-        const double l2 = std::max(0.0, o->vf) + std::sqrt(2 * 14 * std::max(0.0, gap - 4));
+        const double aheadV = std::max(0.0, o->vf + std::min(0.0, o->accelLong) * 0.45);  // watch the brake lights
+        const double l2 = aheadV + std::sqrt(2 * 14 * std::max(0.0, gap - 5));
         if (l2 < trafficLimit) trafficLimit = l2;
       }
     }
@@ -102,7 +104,7 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
   // ---- steering (pure pursuit)
   const double tx = track.cx[iLook] + track.nx[iLook] * (desired + extra);
   const double tz = track.cz[iLook] + track.nz[iLook] * (desired + extra);
-  const double fx = std::sin(car.heading), fz = std::cos(car.heading);
+  const double fx = dsin(car.heading), fz = dcos(car.heading);
   const double rx = -fz, rz = fx;
   const double dx = tx - car.x, dz = tz - car.z;
   const double fwd = dx * fx + dz * fz;
@@ -115,17 +117,19 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
 
   // ---- speed
   const int iSpd = (q.i + (int)std::round((4 + vf * 0.28) / ds)) % N;
-  const double wob = 1 + 0.012 * std::sin(time * 0.35 + phase);
+  const double wob = 1 + 0.012 * dsin(time * 0.35 + phase);
   const double gripK = car.gripFactor() * (1 - 0.18 * car.damage);
   double vt = line.speed[iSpd] * skill * wob * std::sqrt(gripK);
   const double offLine = std::abs(q.d - line.off[q.i]);
-  vt *= 1 - clampd((offLine - 1.5) * 0.035, 0, 0.25);
+  vt *= 1 - clampd((offLine - 1.0) * 0.05, 0, 0.3);
+  if (car.lapsDone == 0 && time < 30) vt *= 0.95;  // careful opening lap
   const double sg = surfaceInfo(car.surface).grip * gripK;
   const double dn = kappa - 0.84 * PHYS::gripAero * sg;
   if (dn > 1e-6) vt = std::min(vt, std::sqrt((0.84 * PHYS::gripBase * sg) / dn));
   if (car.surface == Surface::Grass || car.surface == Surface::Gravel) vt = std::min(vt, 38.0);
   if (mode == Mode::Cooldown) vt = std::min(vt, 42.0);
   if (car.yellowHere) vt *= 0.9;
+  if (car.blue) vt *= 0.93;
   if (car.speedCap < 1e299) vt = std::min(vt, car.speedCap - 0.5);
   if (car.isSafetyCar) vt = std::min(vt, 58.0);
   if (pitting) {

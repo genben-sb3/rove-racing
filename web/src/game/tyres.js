@@ -39,11 +39,15 @@ export function freshTyres(compound = 'medium', temp = BLANKET_TEMP) {
 export function wearGrip(w) {
   if (w >= 0.3) return 0.93 + 0.07 * ((w - 0.3) / 0.7);
   // past the cliff the tyre is finished: grip collapses towards 55 %
-  return 0.55 + 0.38 * Math.pow(Math.max(0, w) / 0.3, 1.5);
+  const x = Math.max(0, w) / 0.3;
+  return 0.55 + 0.38 * x * Math.sqrt(x);  // x^1.5, written so C++ and JS round identically
 }
 
 /** 0..1: how badly worn tyres make the car twitch (below 25 % wear left). */
 export const wobble = (w) => (w < 0.25 ? (0.25 - Math.max(0, w)) / 0.25 : 0);
+
+/** Triangle wave in -1..1 (bit-identical in JS and C++, unlike sin). */
+export const tri = (cycles) => { const t = cycles - Math.floor(cycles); return 4 * Math.abs(t - 0.5) - 1; };
 
 /** Medium-tyre life (laps to the cliff) at 1x wear, measured on this circuit at racing pace. */
 export const MEDIUM_LIFE_1X = 27;
@@ -68,7 +72,8 @@ export function axleGrip(ty, front) {
 export function updateAxle(ty, front, usage, slide, speed, dt, wearMult) {
   const c = COMPOUNDS[ty.compound] || COMPOUNDS.medium;
   const v = speed / 60;
-  const u2 = Math.min(1.5, usage) ** 2;
+  const um = Math.min(1.5, usage);
+  const u2 = um * um;
   // temperature: heated by tyre work, cooled by airflow
   // heat input fades out as the tread gets very hot (real tyres saturate around 140-160 deg C)
   const sat = Math.min(1, Math.max(0, (165 - ty[front ? 'tempF' : 'tempR']) / 45));
