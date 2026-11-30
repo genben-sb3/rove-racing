@@ -3,7 +3,7 @@ import { createGame } from "./game/main.js";
 import "./game/game.css";
 
 /**
- * Thin host for the APEXLINE GP game. The game itself is plain JavaScript
+ * Thin host for the Rove Racing game. The game itself is plain JavaScript
  * (Three.js + DOM) living in src/game/ and mounts into this container.
  */
 export default function App() {

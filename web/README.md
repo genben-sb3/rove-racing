@@ -1,4 +1,4 @@
-# APEXLINE GP — browser open-wheel racing
+# Rove Racing — browser open-wheel racing
 
 A complete, playable open-wheel racing game built with **Three.js** and plain JavaScript/CSS.
 All team names, liveries, emblems, sponsors and drivers are original/fictional.
@@ -69,7 +69,7 @@ Gamepads work too: left stick steer, RT gas, LT brake, A handbrake, Start pause.
 ## Project layout
 
 ```
-index.html              page shell (title: APEXLINE GP)
+index.html              page shell (title: Rove Racing)
 src/App.tsx             thin host that mounts the game
 src/game/
   main.js               renderer, game loop, state machine, glue

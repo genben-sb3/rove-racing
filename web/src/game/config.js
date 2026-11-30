@@ -1,7 +1,7 @@
 // Shared constants: teams, drivers, physics tuning, difficulty presets.
 // All names, colours and emblems are original creations.
 
-export const GAME_TITLE = 'APEXLINE GP';
+export const GAME_TITLE = 'ROVE RACING';
 
 export const TEAMS = [
   { id: 'vortex',  name: 'Vortex Racing',      short: 'VOR', color: '#1f6bff', accent: '#ffffff', emblem: 'vortex' },

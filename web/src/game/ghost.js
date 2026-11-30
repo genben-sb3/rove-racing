@@ -1,7 +1,7 @@
 // Time-trial ghost: records the player's lap and replays the best one as a translucent car.
 import { createCarModel } from './carModel.js';
 
-const STORE = 'apexline.ghost.v1';
+const STORE = 'rove.ghost.v1';
 const DT = 0.05; // sample interval (s)
 
 export function loadGhost() {

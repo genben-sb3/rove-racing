@@ -1,4 +1,4 @@
-# APEXLINE GP
+# Rove Racing
 
 Open-wheel racing game with simulation physics, tyre strategy and pit stops.
 All teams, drivers, liveries and sponsors are fictional.

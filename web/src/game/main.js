@@ -1,4 +1,4 @@
-// APEXLINE GP — game controller: renderer, loop, state machine, glue.
+// Rove Racing — game controller: renderer, loop, state machine, glue.
 import * as THREE from 'three';
 import { buildTrack, wrapAngle } from './track.js';
 import { buildWorld } from './world.js';
@@ -15,10 +15,17 @@ import { createRacingLine } from './assists.js';
 import { COMPOUNDS, COMPOUND_ORDER } from './tyres.js';
 import { formatTime } from './util.js';
 
-const STORE_SETTINGS = 'apexline.settings.v1';
-const STORE_RECORD = 'apexline.record.v1';
-const STORE_TRIAL = 'apexline.trial.v1';
-const STORE_STATS = 'apexline.stats.v1';
+// Saved data from before the rename (apexline.*) is carried over once.
+try {
+  ['settings', 'record', 'trial', 'stats', 'ghost'].forEach((k) => {
+    const old = localStorage.getItem(`apexline.${k}.v1`);
+    if (old !== null && localStorage.getItem(`rove.${k}.v1`) === null) localStorage.setItem(`rove.${k}.v1`, old);
+  });
+} catch (e) { /* storage unavailable */ }
+const STORE_SETTINGS = 'rove.settings.v1';
+const STORE_RECORD = 'rove.record.v1';
+const STORE_TRIAL = 'rove.trial.v1';
+const STORE_STATS = 'rove.stats.v1';
 const TILT_DEG = { low: 32, normal: 24, high: 16 };
 
 const IS_MOBILE = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
@@ -657,6 +664,6 @@ export function createGame(container) {
     },
   };
   void GRID_SIZE;
-  if (typeof window !== 'undefined') window.__apexline = api;
+  if (typeof window !== 'undefined') window.__rove = api;
   return api;
 }
