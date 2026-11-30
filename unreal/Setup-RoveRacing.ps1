@@ -127,12 +127,36 @@ if (Test-Path (Join-Path $ExportDir "SM_Body.fbx")) {
     }
 }
 
+# ------------------------------------------------------------------ 3a. Visual Studio C++ toolchain present?
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+if (Test-Path $vswhere) {
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property displayName
+    $vsAll = & $vswhere -all -products * -property displayName
+    Add-Content -Path $Log -Value ("Visual Studio gefunden: " + ($vsAll -join ", "))
+    if (-not $vs) {
+        Say "Visual Studio ist installiert, aber ohne C++-Compiler." "Yellow"
+        Say "So behebst du das:" "Yellow"
+        Say "  1. 'Visual Studio Installer' im Startmenue oeffnen"
+        Say "  2. Bei deinem Visual Studio auf 'Aendern' klicken"
+        Say "  3. Arbeitsauslastung 'Spieleentwicklung mit C++' anhaken"
+        Say "     (rechts muessen 'MSVC ... Buildtools' und ein 'Windows 11 SDK' angehakt sein)"
+        Say "  4. 'Aendern' klicken, warten, dann dieses Setup nochmal starten"
+        Fail "Kein C++-Compiler (MSVC) gefunden."
+    }
+    Say "Visual Studio C++ gefunden: $vs" "Green"
+} else {
+    Say "Visual Studio Installer nicht gefunden - ich versuche es trotzdem." "Yellow"
+}
+
 # ------------------------------------------------------------------ 3. compile the C++ project
 Say ""
 Say "Kompiliere das Projekt (beim ersten Mal 3-10 Minuten) ..." "Cyan"
 $build = Join-Path $UEPath "Engine\Build\BatchFiles\Build.bat"
 & $build RoveRacingEditor Win64 Development "-Project=$UProject" -WaitMutex -NoHotReload *>> $Log
-if ($LASTEXITCODE -ne 0) { Fail "Das Kompilieren ist fehlgeschlagen." }
+if ($LASTEXITCODE -ne 0) {
+    Select-String -Path $Log -Pattern "error|Error:|fatal" | Select-Object -First 8 | ForEach-Object { Write-Host ("   " + $_.Line) -ForegroundColor Red }
+    Fail "Das Kompilieren ist fehlgeschlagen."
+}
 Say "Kompilieren erfolgreich." "Green"
 
 # ------------------------------------------------------------------ 4. materials, car import, level
