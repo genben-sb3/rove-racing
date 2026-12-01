@@ -12,11 +12,11 @@ $UProject = Join-Path $ProjDir "RoveRacing.uproject"
 $SavedDir = Join-Path $ProjDir "Saved"
 New-Item -ItemType Directory -Force -Path $SavedDir | Out-Null
 $Log = Join-Path $SavedDir "RoveSetup.log"
-if ($Mode -eq "setup") { "" | Set-Content $Log }
+if ($Mode -eq "setup") { "" | Set-Content -Path $Log -Encoding UTF8 }
 
 function Say([string]$text, [string]$color = "White") {
     Write-Host $text -ForegroundColor $color
-    Add-Content -Path $Log -Value $text
+    Add-Content -Path $Log -Encoding UTF8 -Value $text
 }
 function Fail([string]$text) {
     Say ""
@@ -119,7 +119,7 @@ if (Test-Path (Join-Path $ExportDir "SM_Body.fbx")) {
     if ($blend -and $blender -and $PrepScript) {
         Say "Bereite das Automodell mit Blender vor (dauert ein paar Minuten) ..." "Cyan"
         New-Item -ItemType Directory -Force -Path $ExportDir | Out-Null
-        & $blender.FullName -b $blend --python $PrepScript -- --out $ExportDir *>> $Log
+        & $blender.FullName -b $blend --python $PrepScript -- --out $ExportDir 2>&1 | ForEach-Object { "$_" } | Add-Content -Path $Log -Encoding UTF8
         if (-not (Test-Path (Join-Path $ExportDir "SM_Body.fbx"))) { Say "Automodell konnte nicht vorbereitet werden - es geht mit dem Platzhalter-Auto weiter." "Yellow" }
         else { Say "Automodell fertig." "Green" }
     } else {
@@ -132,7 +132,7 @@ $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.e
 if (Test-Path $vswhere) {
     $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property displayName
     $vsAll = & $vswhere -all -products * -property displayName
-    Add-Content -Path $Log -Value ("Visual Studio gefunden: " + ($vsAll -join ", "))
+    Add-Content -Path $Log -Encoding UTF8 -Value ("Visual Studio gefunden: " + ($vsAll -join ", "))
     if (-not $vs) {
         Say "Visual Studio ist installiert, aber ohne C++-Compiler." "Yellow"
         Say "So behebst du das:" "Yellow"
@@ -152,7 +152,7 @@ if (Test-Path $vswhere) {
 Say ""
 Say "Kompiliere das Projekt (beim ersten Mal 3-10 Minuten) ..." "Cyan"
 $build = Join-Path $UEPath "Engine\Build\BatchFiles\Build.bat"
-& $build RoveRacingEditor Win64 Development "-Project=$UProject" -WaitMutex -NoHotReload *>> $Log
+& $build RoveRacingEditor Win64 Development "-Project=$UProject" -WaitMutex -NoHotReload 2>&1 | ForEach-Object { "$_" } | Add-Content -Path $Log -Encoding UTF8
 if ($LASTEXITCODE -ne 0) {
     Select-String -Path $Log -Pattern "error|Error:|fatal" | Select-Object -First 8 | ForEach-Object { Write-Host ("   " + $_.Line) -ForegroundColor Red }
     Fail "Das Kompilieren ist fehlgeschlagen."
@@ -163,7 +163,7 @@ Say "Kompilieren erfolgreich." "Green"
 Say ""
 Say "Lege Materialien, Auto und Strecke an ..." "Cyan"
 $py = Join-Path $ProjDir "Scripts\setup_project.py"
-& $EditorCmd $UProject "-ExecutePythonScript=$py" -unattended -nosplash -stdout -FullStdOutLogOutput *>> $Log
+& $EditorCmd $UProject "-ExecutePythonScript=$py" -unattended -nosplash -stdout -FullStdOutLogOutput 2>&1 | ForEach-Object { "$_" } | Add-Content -Path $Log -Encoding UTF8
 $okLine = Select-String -Path $Log -Pattern "\[Rove\] setup finished" -SimpleMatch:$false
 if (-not $okLine) { Fail "Das Einrichten im Editor hat nicht geklappt." }
 Say "Inhalte angelegt." "Green"
