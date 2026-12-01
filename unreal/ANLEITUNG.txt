@@ -45,3 +45,10 @@ WENN ETWAS SCHIEFGEHT
 
 EINSTELLUNGEN (Runden, Gegner, Tageszeit, Fahrhilfen ...)
   RoveRacing\Config\DefaultGame.ini, Abschnitt [/Script/RoveRacing.RoveGameMode]
+  Grafik: Zeile  Quality=high  (low / medium / high / epic).
+  Ruckelt es: medium. Sieht es zu flach aus und die Grafikkarte ist stark: epic.
+
+ERSTER START
+  Beim ersten Start steht oben "SHADER WERDEN KOMPILIERT ... (Zahl)".
+  Bis die Zahl weg ist, ist alles grau und ruckelt - einfach warten (einige Minuten),
+  das Rennen startet erst danach. Ab dem zweiten Start geht es schnell.

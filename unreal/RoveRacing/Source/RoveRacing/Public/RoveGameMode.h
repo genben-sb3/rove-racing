@@ -39,6 +39,8 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|Sim") bool bStability = true;
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|Sim") bool bDamage = true;
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|World") FString TimeOfDay = TEXT("day");
+	/** Graphics preset: low / medium / high / epic. */
+	UPROPERTY(Config, EditAnywhere, Category = "Rove|World") FString Quality = TEXT("high");
 
 	// ---- read access for HUD / controller
 	const rove::Race* GetRace() const { return Race.Get(); }
@@ -64,6 +66,7 @@ private:
 	void StepSimulation(float DeltaSeconds);
 	void HandleEvents();
 	void SyncVisuals(float Alpha, float DeltaSeconds);
+	void ApplyQuality();
 	void ShowToast(const FString& Text, const FLinearColor& Color, float Seconds = 2.5f);
 
 	TUniquePtr<rove::Track> Track;

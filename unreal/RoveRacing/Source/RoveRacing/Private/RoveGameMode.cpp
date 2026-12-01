@@ -1,7 +1,10 @@
 #include "RoveGameMode.h"
 
+#include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "GameFramework/GameUserSettings.h"
 #include "GameFramework/PlayerController.h"
+#include "ShaderCompiler.h"
 #include "Kismet/GameplayStatics.h"
 #include "RoveCarPawn.h"
 #include "RoveCoords.h"
@@ -48,11 +51,34 @@ void ARoveGameMode::BeginPlay()
 	TrackActor = World->SpawnActor<ARoveTrackActor>(FVector::ZeroVector, FRotator::ZeroRotator, P);
 	TrackActor->Build(*Track);
 	Environment = World->SpawnActor<ARoveEnvironment>(FVector::ZeroVector, FRotator::ZeroRotator, P);
-	Environment->Setup(TimeOfDay);
+	ApplyQuality();
+	Environment->Setup(TimeOfDay, Quality.Equals(TEXT("epic"), ESearchCase::IgnoreCase));
 
 	SpawnCars();
 	CdHold = FMath::FRandRange(0.8f, 1.8f);
 	Banner = TEXT("GET READY");
+}
+
+void ARoveGameMode::ApplyQuality()
+{
+	// 0 = low, 1 = medium, 2 = high, 3 = epic. Lumen GI/reflections only run from "high" up.
+	// Render resolution is scaled down and upsampled with TSR - the biggest single performance lever.
+	static const TCHAR* Names[] = {TEXT("low"), TEXT("medium"), TEXT("high"), TEXT("epic")};
+	static const int32 ScreenPct[] = {55, 65, 75, 100};
+	int32 Level = 2;
+	for (int32 i = 0; i < 4; i++)
+		if (Quality.Equals(Names[i], ESearchCase::IgnoreCase)) Level = i;
+	if (UGameUserSettings* GUS = GEngine ? GEngine->GetGameUserSettings() : nullptr)
+	{
+		GUS->SetOverallScalabilityLevel(Level);
+		GUS->ApplySettings(false);
+	}
+	if (GEngine)
+	{
+		GEngine->Exec(GetWorld(), *FString::Printf(TEXT("r.ScreenPercentage %d"), ScreenPct[Level]));
+		if (Level < 3) GEngine->Exec(GetWorld(), TEXT("r.Shadow.Virtual.Enable 0"));  // classic shadow maps: much cheaper
+	}
+	UE_LOG(LogTemp, Display, TEXT("[Rove] graphics quality %s (scalability %d, screen %d%%)"), Names[Level], Level, ScreenPct[Level]);
 }
 
 void ARoveGameMode::EndPlay(const EEndPlayReason::Type Reason)
@@ -95,6 +121,16 @@ void ARoveGameMode::Tick(float DeltaSeconds)
 	{
 	case ERovePhase::Countdown:
 	{
+		// Uncooked builds compile shaders on demand: everything is grey and slow until they are done,
+		// so hold the start lights until the compiler queue is empty.
+		const int32 ShaderJobs = GShaderCompilingManager ? GShaderCompilingManager->GetNumRemainingJobs() : 0;
+		if (ShaderJobs > 0 && CdTime < 1.2f)
+		{
+			Banner = FString::Printf(TEXT("SHADER WERDEN KOMPILIERT ... %d"), ShaderJobs);
+			StepSimulation(Dt);
+			break;
+		}
+		if (Banner.StartsWith(TEXT("SHADER"))) Banner = TEXT("GET READY");
 		CdTime += Dt;
 		const float Start = 1.2f, Gap = 0.9f;
 		const int32 N = CdTime < Start ? 0 : FMath::Min(5, FMath::FloorToInt((CdTime - Start) / Gap) + 1);

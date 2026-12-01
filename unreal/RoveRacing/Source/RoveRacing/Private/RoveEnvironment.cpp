@@ -25,7 +25,7 @@ static bool LevelHas(UWorld* World)
 	return false;
 }
 
-void ARoveEnvironment::Setup(const FString& TimeOfDay)
+void ARoveEnvironment::Setup(const FString& TimeOfDay, bool bHeavyEffects)
 {
 	UWorld* World = GetWorld();
 	const bool bSunset = TimeOfDay.Equals(TEXT("sunset"), ESearchCase::IgnoreCase);
@@ -44,7 +44,7 @@ void ARoveEnvironment::Setup(const FString& TimeOfDay)
 		Sun->SetActorRotation(bSunset ? FRotator(-7, 205, 0) : FRotator(-42, 135, 0));
 	}
 	if (!LevelHas<ASkyAtmosphere>(World)) World->SpawnActor<ASkyAtmosphere>(ASkyAtmosphere::StaticClass(), Origin);
-	if (!LevelHas<AVolumetricCloud>(World)) World->SpawnActor<AVolumetricCloud>(AVolumetricCloud::StaticClass(), Origin);
+	if (bHeavyEffects && !LevelHas<AVolumetricCloud>(World)) World->SpawnActor<AVolumetricCloud>(AVolumetricCloud::StaticClass(), Origin);
 	if (!LevelHas<ASkyLight>(World))
 	{
 		ASkyLight* Sky = World->SpawnActorDeferred<ASkyLight>(ASkyLight::StaticClass(), Origin);
@@ -61,7 +61,7 @@ void ARoveEnvironment::Setup(const FString& TimeOfDay)
 		UExponentialHeightFogComponent* F = Fog->GetComponent();
 		F->SetFogDensity(bSunset ? 0.006f : 0.0035f);
 		F->SetFogHeightFalloff(0.08f);
-		F->SetVolumetricFog(true);
+		F->SetVolumetricFog(bHeavyEffects);
 	}
 	if (!LevelHas<APostProcessVolume>(World))
 	{

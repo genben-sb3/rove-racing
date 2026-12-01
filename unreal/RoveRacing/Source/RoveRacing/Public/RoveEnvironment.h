@@ -16,8 +16,9 @@ class ROVERACING_API ARoveEnvironment : public AActor
 
 public:
 	ARoveEnvironment();
-	/** "day" or "sunset". Skips anything the level already contains (e.g. your own sky setup). */
-	void Setup(const FString& TimeOfDay);
+	/** "day" or "sunset". Skips anything the level already contains (e.g. your own sky setup).
+	 *  bHeavyEffects: volumetric clouds + volumetric fog (expensive, only on "epic" quality). */
+	void Setup(const FString& TimeOfDay, bool bHeavyEffects);
 
 private:
 	UPROPERTY() TObjectPtr<ADirectionalLight> Sun;
