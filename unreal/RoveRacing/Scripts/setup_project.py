@@ -41,6 +41,26 @@ def lc(r, g, b, a=1.0):
     return unreal.LinearColor(r, g, b, a)
 
 
+def mat_prop(*names):
+    """Material output pin by enum name, or None if this engine version does not expose it to Python
+    (e.g. the clear coat pins MP_CUSTOM_DATA0/1 are hidden in UE 5.8)."""
+    for n in names:
+        if hasattr(unreal.MaterialProperty, n):
+            return getattr(unreal.MaterialProperty, n)
+    return None
+
+
+def connect_prop(mat, make_expr, *names):
+    """Create the expression and wire it to the output pin - skipped with a log line if the pin is missing."""
+    prop = mat_prop(*names)
+    if prop is None:
+        log(f"note: material pin {names[0]} not available in this Unreal version - using the default value")
+        return None
+    expr = make_expr()
+    mel.connect_material_property(expr, "", prop)
+    return expr
+
+
 # ----------------------------------------------------------------------------- master materials
 def new_material(name):
     path = f"{MAT_DIR}/{name}"
@@ -99,13 +119,14 @@ def build_surface():
 
 def build_paint():
     mat = new_material("M_RovePaint")
-    mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_CLEAR_COAT)
+    if hasattr(unreal.MaterialShadingModel, "MSM_CLEAR_COAT"):
+        mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_CLEAR_COAT)
     col = vec_param(mat, "Color", lc(0.05, 0.25, 1.0), -400, -100)
     mel.connect_material_property(col, "", unreal.MaterialProperty.MP_BASE_COLOR)
     mel.connect_material_property(scalar_param(mat, "Roughness", 0.3, -400, 100), "", unreal.MaterialProperty.MP_ROUGHNESS)
     mel.connect_material_property(scalar_param(mat, "Metallic", 0.15, -400, 200), "", unreal.MaterialProperty.MP_METALLIC)
-    mel.connect_material_property(scalar_param(mat, "ClearCoat", 1.0, -400, 300), "", unreal.MaterialProperty.MP_CUSTOM_DATA0)
-    mel.connect_material_property(scalar_param(mat, "ClearCoatRoughness", 0.04, -400, 400), "", unreal.MaterialProperty.MP_CUSTOM_DATA1)
+    connect_prop(mat, lambda: scalar_param(mat, "ClearCoat", 1.0, -400, 300), "MP_CUSTOM_DATA0", "MP_CUSTOM_DATA_0", "MP_CLEAR_COAT")
+    connect_prop(mat, lambda: scalar_param(mat, "ClearCoatRoughness", 0.04, -400, 400), "MP_CUSTOM_DATA1", "MP_CUSTOM_DATA_1", "MP_CLEAR_COAT_ROUGHNESS")
     mel.recompile_material(mat)
     return mat
 
