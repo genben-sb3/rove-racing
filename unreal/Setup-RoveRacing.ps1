@@ -98,7 +98,7 @@ if (Test-Path (Join-Path $ExportDir "SM_Body.fbx")) {
     if (-not $blend) {
         foreach ($d in $searchDirs) {
             if (-not $blend -and (Test-Path $d)) {
-                $zip = Get-ChildItem $d -Filter "F1-2022-Monopost*.zip" -ErrorAction SilentlyContinue | Select-Object -First 1
+                $zip = Get-ChildItem $d -Filter "*Monopost*.zip" -ErrorAction SilentlyContinue | Select-Object -First 1
                 if ($zip) {
                     Say "Entpacke Blender.blend aus $($zip.Name) (nur diese Datei) ..."
                     Add-Type -AssemblyName System.IO.Compression.FileSystem
