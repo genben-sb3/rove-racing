@@ -24,6 +24,7 @@ const Difficulty& findDifficulty(const std::string& id) {
 
 Race::Race(const Track& tr, const RaceSettings& s)
     : track(tr), settings(s), rand((s.seed ? s.seed : 1337u) + 99u) {
+  setTrackProfile(track.profile);
   trial = s.mode == "trial";
   laps = trial ? std::numeric_limits<double>::infinity() : s.laps;
   cpLen = track.length / CHECKPOINT_COUNT;
@@ -72,6 +73,8 @@ Race::Race(const Track& tr, const RaceSettings& s)
   pl->teamIndex = playerTeam; pl->isPlayer = true; pl->slot = trial ? 0 : PLAYER_GRID_SLOT;
   pl->ai = std::make_unique<AIDriver>(*pl, track, 0.8, 0.3, 0);  // autopilot after finishing
   pl->assist = {s.tc, s.abs, s.stab};
+  pl->manual = s.gearbox == "manual";
+  pl->manualGear = 1;
   setup(*pl, compoundFromId(s.startTyre));
   pl->pit.plan = pl->tyres.compound == Compound::Medium ? Compound::Hard : Compound::Medium;
   player = pl.get();

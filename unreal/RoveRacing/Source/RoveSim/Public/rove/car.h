@@ -18,6 +18,7 @@ struct Controls {
   double steer = 0, throttle = 0, brake = 0;  // steer -1..1 (+ = right), pedals 0..1
   bool handbrake = false;
   bool drs = false;  // player: open DRS when available
+  bool shiftUp = false, shiftDown = false;  // manual gearbox paddles (held state; the car edge-detects)
 };
 
 struct Assists {
@@ -75,6 +76,9 @@ class ROVESIM_API Car {
   double speed = 0, vf = 0, vl = 0;
   int gear = 0;
   double rpmNorm = 0.05;
+  bool manual = false;      // manual gearbox (player option)
+  int manualGear = 1;
+  bool shiftHeld = false;
   Surface surface = Surface::Asphalt;
   double slide = 0, yawCap = 1, latFactor = 1;
   double tow = 0;

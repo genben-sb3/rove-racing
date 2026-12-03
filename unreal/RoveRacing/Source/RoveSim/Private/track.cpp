@@ -8,15 +8,39 @@
 namespace rove {
 
 namespace {
-// Control points (x, z) in metres. Index 0 is mid main-straight, heading +x.
-const double CONTROL_POINTS[][2] = {
+// Circuit profiles, mirrored from web/src/game/tracks.js. Control points (x, z) in metres;
+// index 0 is mid main-straight heading +x, +z to the right, pit lane on the right of the main straight.
+struct CircuitDef {
+  TrackProfile profile;
+  const double (*cp)[2];
+  int ncp;
+  std::vector<DrsZone> drs;
+};
+const double CP_PARK[][2] = {
     {0, 0},       {150, 0},    {310, 0},    {470, 0},    {575, 30},   {640, 100},  {650, 190},
     {610, 270},   {530, 310},  {455, 370},  {460, 450},  {530, 500},  {600, 560},  {595, 650},
     {520, 710},   {410, 730},  {310, 700},  {220, 650},  {130, 650},  {60, 710},   {-30, 770},
     {-150, 775},  {-250, 730}, {-310, 650}, {-300, 560}, {-230, 490}, {-180, 410}, {-220, 330},
     {-330, 290},  {-430, 230}, {-470, 130}, {-440, 40},  {-380, -10}, {-300, 0},   {-150, 0},
 };
-constexpr int NCP = sizeof(CONTROL_POINTS) / sizeof(CONTROL_POINTS[0]);
+const double CP_COAST[][2] = {
+    {0, 0},      {200, 0},    {420, 0},
+    {600, 30},   {740, 130},  {800, 290},
+    {780, 450},  {690, 560},  {540, 610},
+    {330, 625},  {100, 635},  {-130, 645}, {-360, 655},
+    {-520, 640}, {-600, 560}, {-560, 470},
+    {-460, 420}, {-380, 340}, {-430, 250},
+    {-560, 190}, {-660, 110}, {-660, 10},
+    {-590, -50}, {-470, -20}, {-250, 0},
+};
+const CircuitDef CIRCUITS[] = {
+    {{"park", "Rove Park", "C4", "C3", "C2", 1.0}, CP_PARK, (int)(sizeof(CP_PARK) / sizeof(CP_PARK[0])), {{-1750, -1600, -1360}, {-430, -130, 620}}},
+    {{"coast", "Vela Coast", "C5", "C4", "C3", 0.9}, CP_COAST, (int)(sizeof(CP_COAST) / sizeof(CP_COAST[0])), {{-2000, -1960, -1720}, {-430, -200, 540}}},
+};
+const CircuitDef& circuit(const std::string& id) {
+  for (const CircuitDef& c : CIRCUITS) if (id == c.profile.id) return c;
+  return CIRCUITS[0];
+}
 constexpr double TARGET_DS = 3.0;
 constexpr double kPi = 3.14159265358979323846;
 constexpr double kTau = kPi * 2;
@@ -38,8 +62,7 @@ struct Cubic {
   double calc(double t) const { double t2 = t * t; return c0 + c1 * t + c2 * t2 + c3 * t2 * t; }
 };
 
-void curvePoint(double t, double& ox, double& oz) {
-  const int l = NCP;
+void curvePoint(const double (*CONTROL_POINTS)[2], int l, double t, double& ox, double& oz) {
   double p = l * t;
   int ip = (int)std::floor(p);
   double w = p - ip;
@@ -110,16 +133,20 @@ const char* surfaceName(Surface s) {
   return "?";
 }
 
-Track::Track() {
+Track::Track(const std::string& wanted) {
+  const CircuitDef& def = circuit(wanted);
+  id = def.profile.id; name = def.profile.name; profile = def.profile; drsZones = def.drs;
+  const double (*CP)[2] = def.cp;
+  const int NCP = def.ncp;
   // arc-length table exactly like three.js (arcLengthDivisions = 8000)
   const int DIV = 8000;
   std::vector<double> arc(DIV + 1);
   double lx, lz;
-  curvePoint(0, lx, lz);
+  curvePoint(CP, NCP, 0, lx, lz);
   arc[0] = 0;
   for (int p = 1; p <= DIV; p++) {
     double x, z;
-    curvePoint((double)p / DIV, x, z);
+    curvePoint(CP, NCP, (double)p / DIV, x, z);
     arc[p] = arc[p - 1] + dhypot(x - lx, z - lz);
     lx = x; lz = z;
   }
@@ -142,7 +169,7 @@ Track::Track() {
 
   N = (int)std::lround(rough / TARGET_DS);
   cx.resize(N); cz.resize(N);
-  for (int i = 0; i < N; i++) curvePoint(uToT((double)i / N), cx[i], cz[i]);
+  for (int i = 0; i < N; i++) curvePoint(CP, NCP, uToT((double)i / N), cx[i], cz[i]);
   S.assign(N + 1, 0); segLen.assign(N, 0);
   for (int i = 0; i < N; i++) {
     int j = (i + 1) % N;

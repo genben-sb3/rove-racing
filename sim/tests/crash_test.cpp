@@ -22,8 +22,10 @@ int main(int argc, char** argv) {
   const int laps = argc > 1 ? atoi(argv[1]) : 5;
   const double crashAt = argc > 2 ? atof(argv[2]) : 30, crashSteer = argc > 3 ? atof(argv[3]) : 1;
   const uint32_t seed = argc > 4 ? (uint32_t)atoi(argv[4]) : 11;
+  const bool manual = argc > 5 && std::string(argv[5]) == "manual";   // player drives a manual gearbox (fixed shift policy)
   RaceSettings s;
   s.laps = laps; s.difficulty = "normal"; s.teamId = "vortex"; s.seed = seed; s.wear = "race";
+  s.gearbox = manual ? "manual" : "auto";
   Track track;
   Race race(track, s);
   race.start();
@@ -41,6 +43,7 @@ int main(int argc, char** argv) {
   while (t < laps * 120 && running()) {
     Controls pc{};
     if (!P->finished && !P->retired) pc = P->ai->control(dt, race.cars, AIDriver::Mode::Race);
+    if (manual) { pc.shiftUp = P->rpmNorm > 0.95; pc.shiftDown = P->rpmNorm < 0.45 && P->manualGear > 1 && P->brake > 0.3; }
     race.step(dt, pc);
     t += dt;
     for (Car* c : race.cars) if (c->drsOpen) { if (!drsSteps.count(c->code)) drsOrder.push_back(c->code); drsSteps[c->code]++; }
@@ -91,4 +94,5 @@ int main(int argc, char** argv) {
     for (size_t i = 0; i < r.tyres.size(); i++) printf("%s%s", i ? ">" : "", compoundInfo(r.tyres[i]).id);
     printf(" dmg %.2f\n", r.car->damage);
   }
+  if (manual) printf("player gear %d best %.3f\n", P->manualGear, P->bestLap > 1e17 ? INFINITY : P->bestLap);
 }

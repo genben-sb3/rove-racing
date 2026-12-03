@@ -33,7 +33,7 @@ void ARoveGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 
-	Track = MakeUnique<rove::Track>();
+	Track = MakeUnique<rove::Track>(ToStd(TrackId));
 	rove::RaceSettings S;
 	S.laps = FMath::Clamp(Laps, 1, 50);
 	S.difficulty = ToStd(Difficulty);

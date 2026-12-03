@@ -10,19 +10,21 @@ export const C_COMPOUNDS = {
   C5: { grip: 1.075, wear: 2.45, opt: [72, 95],  heat: 1.14 },
 };
 
-/** Circuit profile: which three compounds are nominated and how hard the surface is on tyres. */
+/** Circuit profile in use: which three compounds are nominated and how hard the surface is on tyres. */
 export const TRACK_PROFILE = {
   name: 'Rove Park',
   allocation: { soft: 'C4', medium: 'C3', hard: 'C2' },
   abrasion: 1.0,
 };
 
-const nominate = (role, label, short, color) => ({ id: role, label, short, color, cId: TRACK_PROFILE.allocation[role], ...C_COMPOUNDS[TRACK_PROFILE.allocation[role]] });
-export const COMPOUNDS = {
-  soft: nominate('soft', 'Soft', 'S', '#ff3b30'),
-  medium: nominate('medium', 'Medium', 'M', '#ffd21f'),
-  hard: nominate('hard', 'Hard', 'H', '#f2f4f8'),
-};
+const ROLES = { soft: ['Soft', 'S', '#ff3b30'], medium: ['Medium', 'M', '#ffd21f'], hard: ['Hard', 'H', '#f2f4f8'] };
+const nominate = (role) => ({ id: role, label: ROLES[role][0], short: ROLES[role][1], color: ROLES[role][2], cId: TRACK_PROFILE.allocation[role], ...C_COMPOUNDS[TRACK_PROFILE.allocation[role]] });
+export const COMPOUNDS = { soft: nominate('soft'), medium: nominate('medium'), hard: nominate('hard') };
+/** Switch circuit: re-nominates the compounds in place (everyone holds references to COMPOUNDS). */
+export function setTrackProfile(p) {
+  TRACK_PROFILE.name = p.name; TRACK_PROFILE.allocation = { ...p.allocation }; TRACK_PROFILE.abrasion = p.abrasion;
+  for (const role of Object.keys(ROLES)) Object.assign(COMPOUNDS[role], nominate(role));
+}
 export const COMPOUND_ORDER = ['soft', 'medium', 'hard'];
 
 const AMBIENT = 32;          // °C track/air

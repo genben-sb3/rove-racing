@@ -7,11 +7,7 @@ import { CHECKPOINT_COUNT } from './config.js';
 import { initPit } from './pit.js';
 import { dcos, dhypot, dsin } from './detmath.js';
 
-// DRS zones: detection point, activation start, activation end (u, metres)
-export const DRS_ZONES = [
-  { det: -1750, a: -1600, b: -1360 },  // back stretch
-  { det: -430, a: -130, b: 620 },      // main straight
-];
+// DRS zones (detection point, activation start / end in u metres) come from the circuit profile.
 const DRS_GAP = 1.0;                   // s
 const SECTORS = CHECKPOINT_COUNT;      // marshal sectors
 export const SAFETY_CAR_TEAM = { id: 'safety', name: 'Safety Car', short: 'SC', color: '#e8e8ec', accent: '#ffb000', emblem: 'star' };
@@ -169,6 +165,7 @@ export function updateRaceControl(race, dt, playerDrs) {
     const u = c.q.u ?? 0, pu = c.prevU ?? u;
     c.prevU = u;
     if (c.retired || c.recovered) { c.drsOpen = false; c.drsAvail = false; continue; }
+    const DRS_ZONES = track.drsZones;
     DRS_ZONES.forEach((z, k) => {
       if (pu < z.det && u >= z.det && u - pu < 50) c.drsEligible[k] = gapToCarAhead(race, c) < DRS_GAP;
     });

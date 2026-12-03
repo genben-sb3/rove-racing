@@ -21,16 +21,25 @@ CompoundInfo nominate(const char* id, const char* label, char s, unsigned color,
   const CSpec& c = spec(cId);
   return {id, label, s, color, cId, c.grip, c.wear, c.optLo, c.optHi, c.heat};
 }
-const CompoundInfo COMPOUNDS[3] = {
-    nominate("soft", "Soft", 'S', 0xff3b30, TRACK_PROFILE.soft),
-    nominate("medium", "Medium", 'M', 0xffd21f, TRACK_PROFILE.medium),
-    nominate("hard", "Hard", 'H', 0xf2f4f8, TRACK_PROFILE.hard),
+TrackProfile g_profile = {"park", "Rove Park", "C4", "C3", "C2", 1.0};
+CompoundInfo COMPOUNDS[3] = {
+    nominate("soft", "Soft", 'S', 0xff3b30, g_profile.soft),
+    nominate("medium", "Medium", 'M', 0xffd21f, g_profile.medium),
+    nominate("hard", "Hard", 'H', 0xf2f4f8, g_profile.hard),
 };
 constexpr double AMBIENT = 32;
 constexpr double WEAR_BASE = 3.3e-4;
 }  // namespace
 
 const CompoundInfo& compoundInfo(Compound c) { return COMPOUNDS[(int)c]; }
+
+void setTrackProfile(const TrackProfile& p) {
+  g_profile = p;
+  COMPOUNDS[0] = nominate("soft", "Soft", 'S', 0xff3b30, p.soft);
+  COMPOUNDS[1] = nominate("medium", "Medium", 'M', 0xffd21f, p.medium);
+  COMPOUNDS[2] = nominate("hard", "Hard", 'H', 0xf2f4f8, p.hard);
+}
+const TrackProfile& trackProfile() { return g_profile; }
 
 Compound compoundFromId(const std::string& id, Compound fallback) {
   for (int i = 0; i < 3; i++) if (id == COMPOUNDS[i].id) return (Compound)i;
@@ -73,7 +82,7 @@ void updateAxle(Tyres& t, bool front, double usage, double slide, double speed, 
   T = T + (heat - cool) * dt;
   if (wearMult > 0) {
     double over = T > c.optHi ? 1 + (T - c.optHi) * 0.03 : 1;
-    double dw = WEAR_BASE * wearMult * c.wear * TRACK_PROFILE.abrasion * over * (0.35 * v + 2.4 * u2 * v + 5 * slide) * dt;
+    double dw = WEAR_BASE * wearMult * c.wear * g_profile.abrasion * over * (0.35 * v + 2.4 * u2 * v + 5 * slide) * dt;
     double& w = front ? t.wearF : t.wearR;
     w = std::max(0.0, w - dw);
   }

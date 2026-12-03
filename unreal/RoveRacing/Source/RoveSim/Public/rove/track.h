@@ -5,8 +5,10 @@
 // Lateral coordinate d is positive to the RIGHT of the direction of travel, right = (-tz, tx).
 // Unreal mapping used by the game layer: UE.X = x * 100, UE.Y = z * 100, UE yaw = 90deg - theta.
 #pragma once
+#include <string>
 #include <vector>
 #include "rove/config.h"
+#include "rove/tyres.h"
 
 namespace rove {
 
@@ -32,9 +34,14 @@ struct RacingLine {
   double length = 0;
 };
 
+struct DrsZone { double det, a, b; };  // detection point, activation start / end (u, metres)
+
 class ROVESIM_API Track {
  public:
-  Track();  // builds the circuit (deterministic)
+  explicit Track(const std::string& id = "park");  // builds the circuit (deterministic); unknown id -> first
+  std::string id, name;
+  TrackProfile profile;          // tyre nomination + abrasion (Race hands it to setTrackProfile)
+  std::vector<DrsZone> drsZones;
   Track(const Track&) = delete;
   Track& operator=(const Track&) = delete;
 

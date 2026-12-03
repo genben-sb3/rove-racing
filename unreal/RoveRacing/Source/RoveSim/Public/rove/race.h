@@ -25,6 +25,7 @@ struct RaceSettings {
   bool tc = true, abs = true, stab = true, damage = true;
   std::string wear = "race";           // off | real | race
   std::string startTyre = "medium";    // soft | medium | hard
+  std::string gearbox = "auto";        // auto | manual (player only)
 };
 
 struct RaceResult {

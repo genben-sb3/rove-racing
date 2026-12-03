@@ -5,19 +5,7 @@
 // right = (-tz, tx). The pit lane sits on the right of the main straight.
 import { PHYS, CHECKPOINT_COUNT } from './config.js';
 import { datan2, dhypot } from './detmath.js';
-
-// Control points (x, z) in metres. Index 0 is mid main-straight, heading +x.
-export const CONTROL_POINTS = [
-  [0, 0], [150, 0], [310, 0], [470, 0],
-  [575, 30], [640, 100], [650, 190],
-  [610, 270], [530, 310], [455, 370], [460, 450], [530, 500],
-  [600, 560], [595, 650], [520, 710],
-  [410, 730], [310, 700], [220, 650], [130, 650], [60, 710],
-  [-30, 770], [-150, 775], [-250, 730],
-  [-310, 650], [-300, 560], [-230, 490], [-180, 410], [-220, 330],
-  [-330, 290], [-430, 230], [-470, 130], [-440, 40],
-  [-380, -10], [-300, 0], [-150, 0],
-];
+import { TRACKS } from './tracks.js';
 
 export const CURB_W = 1.6;
 const TARGET_DS = 3.0;
@@ -48,8 +36,8 @@ function cubicNonuniform(x0, x1, x2, x3, dt0, dt1, dt2) {
   t1 *= dt1; t2 *= dt1;
   return [x1, t1, -3 * x1 + 3 * x2 - 2 * t1 - t2, 2 * x1 - 2 * x2 + t1 + t2];
 }
-function curvePoint(t) {
-  const P = CONTROL_POINTS, l = P.length;
+function curvePoint(P, t) {
+  const l = P.length;
   const p = l * t;
   let ip = Math.floor(p);
   const w = p - ip;
@@ -66,13 +54,15 @@ function curvePoint(t) {
   return [cx[0] + cx[1] * w + cx[2] * w2 + cx[3] * w2 * w, cz[0] + cz[1] * w + cz[2] * w2 + cz[3] * w2 * w];
 }
 
-export function buildTrack() {
+/** Builds a circuit from a profile (see tracks.js); the default is the first one. */
+export function buildTrack(profile = TRACKS[0]) {
+  const CP = profile.controlPoints;
   // arc-length table (8000 divisions, like three.js getPointAt)
   const DIV = 8000;
   const arc = new Float64Array(DIV + 1);
-  let [lx0, lz0] = curvePoint(0);
+  let [lx0, lz0] = curvePoint(CP, 0);
   for (let p = 1; p <= DIV; p++) {
-    const [x, z] = curvePoint(p / DIV);
+    const [x, z] = curvePoint(CP, p / DIV);
     arc[p] = arc[p - 1] + dhypot(x - lx0, z - lz0);
     lx0 = x; lz0 = z;
   }
@@ -93,7 +83,7 @@ export function buildTrack() {
 
   const cx = new Float64Array(N), cz = new Float64Array(N);
   for (let i = 0; i < N; i++) {
-    const [x, z] = curvePoint(uToT(i / N));
+    const [x, z] = curvePoint(CP, uToT(i / N));
     cx[i] = x; cz[i] = z;
   }
   const S = new Float64Array(N + 1);
@@ -199,6 +189,7 @@ export function buildTrack() {
   }
 
   const track = {
+    profile, id: profile.id, name: profile.name, drsZones: profile.drsZones,
     N, length, S, segLen, cx, cz, tx, tz, nx, nz, psi, curv, hw,
     curbL, curbR, gravelL: gravelLs, gravelR: gravelRs, barL, barR,
     pitActive, pitE, pitOuter, pitWall,

@@ -10,6 +10,12 @@
 namespace rove {
 
 namespace {
+/** Manual gearbox: share of the engine's pull available in the chosen gear (1 in automatic mode). */
+double gearPower(const Car& car, double v) {
+  if (!car.manual || car.manualGear <= 1) return 1;
+  const double low = GEAR_LIMITS[car.manualGear - 2] * 0.6;
+  return clampd(std::abs(v) / low, 0.25, 1);
+}
 constexpr double G = 9.81;
 inline double sgn(double v) { return v > 0 ? 1 : v < 0 ? -1 : 0; }
 inline double approach(double cur, double target, double rate, double dt) {
@@ -96,8 +102,9 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   // longitudinal requests
   const double sgnU = u >= 0 ? 1 : -1;
   double drive = 0;
-  if (thr > 0.02 && u > -0.8) drive = thr * std::min(m * 15, (SIM.baseMass * PHYS::power) / std::max(u, 3.0)) * surf.power;
-  const double cap = car.limiter ? std::min(PHYS::pitLimit, car.speedCap) : car.speedCap;
+  if (thr > 0.02 && u > -0.8) drive = thr * std::min(m * 15, (SIM.baseMass * PHYS::power) / std::max(u, 3.0)) * surf.power * gearPower(car, u);
+  double cap = car.limiter ? std::min(PHYS::pitLimit, car.speedCap) : car.speedCap;
+  if (car.manual) cap = std::min(cap, GEAR_LIMITS[car.manualGear - 1]);   // rev limiter
   if (u > cap - 1.5) drive *= u > cap ? 0 : 0.25;
   drive *= 1 - car.hb;
   double brakeTotal = 0;
@@ -198,7 +205,7 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   double engineA = 0, brakeA = 0;
   if (thr > 0.02) {
     if (vf < -0.8) brakeA = thr * gripMax * 0.6;
-    else engineA = thr * std::min(PHYS::accelMax, PHYS::power / std::max(vf, 3.0)) * surf.power;
+    else engineA = thr * std::min(PHYS::accelMax, PHYS::power / std::max(vf, 3.0)) * surf.power * gearPower(car, vf);
   }
   if (brk > 0.02) {
     if (vf > 0.8) brakeA = std::max(brakeA, brk * (PHYS::brakeBase + PHYS::brakeAero * speed * speed) * surf.grip);
@@ -206,7 +213,8 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   }
   engineA *= 1 - car.hb;
   brakeA += car.hb * 9;
-  const double capA = car.limiter ? std::min(PHYS::pitLimit, car.speedCap) : car.speedCap;
+  double capA = car.limiter ? std::min(PHYS::pitLimit, car.speedCap) : car.speedCap;
+  if (car.manual) capA = std::min(capA, GEAR_LIMITS[car.manualGear - 1]);   // rev limiter
   if (vf > capA - 1.5) {
     engineA *= vf > capA ? 0 : 0.25;
     if (vf > capA + 0.5) brakeA += std::min(10.0, (vf - capA) * 4);
@@ -266,7 +274,8 @@ void updateGearbox(Car& car, double dt) {
   const double thr = car.throttle;
   const double av = std::abs(car.vf);
   int gear = 1;
-  while (gear < (int)GEAR_LIMITS.size() && av > GEAR_LIMITS[gear - 1]) gear++;
+  if (car.manual) gear = car.manualGear;
+  else while (gear < (int)GEAR_LIMITS.size() && av > GEAR_LIMITS[gear - 1]) gear++;
   const double hi = GEAR_LIMITS[gear - 1];
   const double lo = gear == 1 ? 0 : GEAR_LIMITS[gear - 2] * 0.74;
   double target = gear == 1 ? 0.12 + 0.88 * (av / hi) : 0.58 + 0.42 * clampd((av - lo) / (hi - lo), 0, 1);
@@ -274,7 +283,7 @@ void updateGearbox(Car& car, double dt) {
   else target *= 0.9 + 0.1 * thr;
   car.rpmNorm += (target - car.rpmNorm) * std::min(1.0, 14 * dt);
   if (car.vf < -0.6) car.gear = -1;
-  else if (av < 0.6 && thr < 0.05) car.gear = 0;
+  else if (av < 0.6 && thr < 0.05 && !car.manual) car.gear = 0;
   else car.gear = gear;
 }
 
@@ -347,8 +356,16 @@ void stepCar(Car& car, double dt, const Track& track, const Controls& ctl, std::
     car.brake = approach(car.brake, clampd(ctl.brake, 0, 1), 9, dt);
     car.hb = 0; car.slide = 0; car.accelLong *= 0.9; car.accelLat *= 0.9;
     car.rpmNorm += (0.1 + 0.6 * car.throttle - car.rpmNorm) * std::min(1.0, 10 * dt);
-    car.gear = car.throttle > 0.05 ? 1 : 0;
+    car.gear = car.manual ? car.manualGear : car.throttle > 0.05 ? 1 : 0;
     return;
+  }
+
+  // ---- manual gearbox: paddles / keys shift once per press; a downshift that would over-rev is refused
+  if (car.manual) {
+    const bool up = ctl.shiftUp, down = ctl.shiftDown;
+    if (up && !car.shiftHeld && car.manualGear < (int)GEAR_LIMITS.size()) car.manualGear++;
+    else if (down && !car.shiftHeld && car.manualGear > 1 && std::abs(car.vf) < GEAR_LIMITS[car.manualGear - 2] * 1.06) car.manualGear--;
+    car.shiftHeld = up || down;
   }
 
   const double speed0 = dhypot(car.vx, car.vz);

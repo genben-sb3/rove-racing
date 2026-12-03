@@ -8,6 +8,7 @@
 
 #include "rove/api.h"
 #include "rove/config.h"
+#include "rove/track.h"
 
 namespace rove {
 
@@ -15,8 +16,6 @@ class Car;
 class Race;
 struct RaceEvent;
 
-struct DrsZone { double det, a, b; };  // detection point, activation start/end (u, metres)
-inline constexpr std::array<DrsZone, 2> DRS_ZONES = {{{-1750, -1600, -1360}, {-430, -130, 620}}};
 
 struct Debris {
   int id = 0;

@@ -205,6 +205,7 @@ void updateRaceControl(Race& race, double dt, bool playerDrs) {
     const double u = c->q.u, pu = c->prevU;
     c->prevU = u;
     if (c->retired || c->recovered) { c->drsOpen = false; c->drsAvail = false; continue; }
+    const std::vector<DrsZone>& DRS_ZONES = track.drsZones;
     for (int k = 0; k < (int)DRS_ZONES.size(); k++) {
       const DrsZone& z = DRS_ZONES[k];
       if (pu < z.det && u >= z.det && u - pu < 50) c->drsEligible[k] = gapToCarAhead(race, *c) < DRS_GAP;

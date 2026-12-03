@@ -1,12 +1,26 @@
 // Keyboard, touch (buttons / swipe / tilt) and gamepad input -> a single control state.
 const KEY_MAP = {
   KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
-  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand', KeyE: 'drs',
+  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand',
+  KeyE: 'shiftUp', KeyQ: 'shiftDown', ShiftRight: 'shiftUp', ControlRight: 'shiftDown',
 };
 
 // Tilt steering: degrees of "steering wheel" rotation for full lock, and dead zone.
 const TILT_FULL_DEG = 24;
 const TILT_DEAD_DEG = 1.8;
+
+/**
+ * Gamepad / wheel mapping (standard layout by default: left stick, RT / LT). Pedals may be axes
+ * (wheels: rest value +1 or -1, pressed goes the other way) or analog buttons. `range` is the
+ * share of the steering axis travel that means full lock (wheels with 900 deg want 0.33-0.5).
+ */
+export const DEFAULT_PAD = {
+  steer: { index: 0, invert: false },
+  throttle: { kind: 'button', index: 7 },
+  brake: { kind: 'button', index: 6 },
+  range: 1, deadzone: 0.08,
+};
+const CAPTURE_MS = 8000;
 
 /**
  * Steering-wheel style tilt sensor based on the gravity vector.
@@ -109,9 +123,10 @@ export class Input {
   constructor(handlers) {
     this.h = handlers; // { pause, camera, reset, mute }
     this.down = new Set();
-    this.touch = { left: false, right: false, gas: false, brake: false, hand: false, drs: false };
+    this.tapped = new Set();   // keys pressed since the last read(): a quick tap must not fall between two frames
+    this.touch = { left: false, right: false, gas: false, brake: false, hand: false };
     this.capture = false;      // true while racing: swallow game keys
-    this.ctl = { steer: 0, throttle: 0, brake: 0, handbrake: false, drs: false };
+    this.ctl = { steer: 0, throttle: 0, brake: 0, handbrake: false, drs: true, shiftUp: false, shiftDown: false };
     this.padPrev = {};
     // mobile
     this.touchActive = false;  // on-screen controls are in use
@@ -121,11 +136,15 @@ export class Input {
     this.steerScale = 0.8;     // touch steering sensitivity (max lock fraction)
     this.steerExpo = 1.6;      // response curve of swipe / tilt: > 1 = softer around the centre
     this.tilt = new TiltSensor();
+    // gamepad / wheel
+    this.pad = JSON.parse(JSON.stringify(DEFAULT_PAD));
+    this.padId = '';           // id of the controller in use ('' = none)
+    this.capturing = null;     // { what, axes, buttons, cb, until } while assigning a control
     this.onKeyDown = (e) => {
       if (e.repeat) { if (this.capture && (KEY_MAP[e.code] || e.code === 'Escape')) e.preventDefault(); return; }
       const k = KEY_MAP[e.code];
       if (k) {
-        if (this.capture) { this.down.add(k); e.preventDefault(); }
+        if (this.capture) { this.down.add(k); this.tapped.add(k); e.preventDefault(); }
         return;
       }
       switch (e.code) {
@@ -150,7 +169,7 @@ export class Input {
   setTouch(name, on) { this.touch[name] = on; }
   setSwipe(v) { this.swipe = Math.max(-1, Math.min(1, v)); }
   calibrateTilt() { this.tilt.wantCal = true; if (this.tilt.alive) this.tilt.calibrate(); }
-  clear() { this.down.clear(); Object.keys(this.touch).forEach((k) => (this.touch[k] = false)); this.swipe = 0; }
+  clear() { this.down.clear(); this.tapped.clear(); Object.keys(this.touch).forEach((k) => (this.touch[k] = false)); this.swipe = 0; }
 
   /** Poll all devices and return the control state (reused object). */
   read() {
@@ -166,19 +185,30 @@ export class Input {
     let throttle = d.has('up') || t.gas ? 1 : 0;
     let brake = d.has('down') || t.brake ? 1 : 0;
     let hand = d.has('hand') || t.hand;
-    // DRS opens when available (key held / tapped); with auto gas on a phone it opens by itself
-    let drs = d.has('drs') || t.drs || (this.touchActive && this.autoGas);
+    let shiftUp = d.has('shiftUp') || this.tapped.has('shiftUp'), shiftDown = d.has('shiftDown') || this.tapped.has('shiftDown');
+    this.tapped.clear();
+    // DRS opens by itself whenever race control allows it (the sim closes it under braking)
+    let drs = true;
     if (this.touchActive && this.autoGas && !brake) throttle = 1;
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     const pad = pads && Array.from(pads).find((p) => p && p.connected);
-    if (pad) {
-      const ax = pad.axes[0] || 0;
-      if (Math.abs(ax) > 0.12) steer = Math.max(-1, Math.min(1, ax));
-      const rt = pad.buttons[7] ? pad.buttons[7].value : 0, lt = pad.buttons[6] ? pad.buttons[6].value : 0;
+    this.padId = pad ? pad.id : '';
+    if (pad && this.capturing) this.pollCapture(pad);
+    else if (pad) {
+      const cfg = this.pad;
+      let ax = pad.axes[cfg.steer.index] || 0;
+      if (cfg.steer.invert) ax = -ax;
+      if (Math.abs(ax) > cfg.deadzone) {
+        const sgn = ax < 0 ? -1 : 1;
+        const mag = (Math.abs(ax) - cfg.deadzone) / (1 - cfg.deadzone) / Math.max(0.1, cfg.range);
+        steer = sgn * Math.min(1, mag);
+      }
+      const rt = this.pedal(pad, cfg.throttle), lt = this.pedal(pad, cfg.brake);
       if (rt > 0.05) throttle = Math.max(throttle, rt);
       if (lt > 0.05) brake = Math.max(brake, lt);
       if (pad.buttons[0] && pad.buttons[0].pressed) hand = true;
-      if (pad.buttons[5] && pad.buttons[5].pressed) drs = true;
+      if (pad.buttons[5] && pad.buttons[5].pressed) shiftUp = true;    // RB / right paddle
+      if (pad.buttons[4] && pad.buttons[4].pressed) shiftDown = true;  // LB / left paddle
       const edge = (name, idx, fn) => {
         const p = pad.buttons[idx] && pad.buttons[idx].pressed;
         if (p && !this.padPrev[name] && fn) fn();
@@ -186,8 +216,59 @@ export class Input {
       };
       edge('start', 9, this.h.pause); edge('y', 3, this.h.camera); edge('x', 2, this.h.reset); edge('b', 1, this.h.pitPlan);
     }
-    c.steer = steer; c.throttle = throttle; c.brake = brake; c.handbrake = hand; c.drs = drs;
+    c.steer = steer; c.throttle = throttle; c.brake = brake; c.handbrake = hand; c.drs = drs; c.shiftUp = shiftUp; c.shiftDown = shiftDown;
     return c;
+  }
+
+  /** 0..1 from a pedal mapping (analog button, or an axis with its rest position and direction). */
+  pedal(pad, m) {
+    if (!m) return 0;
+    if (m.kind === 'button') return pad.buttons[m.index] ? pad.buttons[m.index].value : 0;
+    const v = pad.axes[m.index];
+    if (v == null) return 0;
+    const span = Math.abs(m.rest) > 0.5 ? 2 : 1;   // a pedal resting at +1 / -1 travels the whole axis
+    return Math.max(0, Math.min(1, ((v - m.rest) * m.dir) / span));
+  }
+
+  /**
+   * Assign a control by moving it: `what` = steer | throttle | brake. The callback gets the new
+   * mapping, or null when nothing moved in time / no controller is connected.
+   */
+  capturePad(what, cb) {
+    const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+    const pad = pads.find((p) => p && p.connected);
+    if (!pad) { cb(null); return false; }
+    this.capturing = { what, axes: Array.from(pad.axes), buttons: pad.buttons.map((b) => b.value), cb, until: performance.now() + CAPTURE_MS };
+    return true;
+  }
+  cancelCapture() { if (this.capturing) { const c = this.capturing; this.capturing = null; c.cb(null); } }
+  pollCapture(pad) {
+    const c = this.capturing;
+    let result = null;
+    for (let i = 0; i < pad.axes.length && !result; i++) {
+      const d = pad.axes[i] - (c.axes[i] || 0);
+      if (Math.abs(d) > 0.5) {
+        result = c.what === 'steer' ? { index: i, invert: d < 0 } : { kind: 'axis', index: i, rest: Math.round((c.axes[i] || 0) * 100) / 100, dir: d > 0 ? 1 : -1 };
+      }
+    }
+    if (!result && c.what !== 'steer') {
+      for (let i = 0; i < pad.buttons.length && !result; i++) {
+        if (pad.buttons[i].value > 0.6 && (c.buttons[i] || 0) < 0.3) result = { kind: 'button', index: i };
+      }
+    }
+    if (result) { this.capturing = null; this.pad[c.what] = result; c.cb(result); }
+    else if (performance.now() > c.until) { this.capturing = null; c.cb(null); }
+  }
+
+  /** Force feedback / rumble on gamepads that support it (ms, 0..1). */
+  rumble(ms, strength = 0.6) {
+    try {
+      const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+      const pad = pads.find((p) => p && p.connected);
+      const act = pad && (pad.vibrationActuator || (pad.hapticActuators && pad.hapticActuators[0]));
+      if (act && act.playEffect) act.playEffect('dual-rumble', { duration: ms, strongMagnitude: strength, weakMagnitude: strength * 0.6 });
+      else if (act && act.pulse) act.pulse(strength, ms);
+    } catch (e) { /* ignore */ }
   }
 
   dispose() {

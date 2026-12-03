@@ -4,8 +4,9 @@ import { buildTrack } from '../src/game/track.js';
 import { Race } from '../src/game/race.js';
 
 const laps = +(process.argv[2] || 5), crashAt = +(process.argv[3] || 30), crashSteer = +(process.argv[4] || 1), seed = +(process.argv[5] || 11);
+const manual = process.argv[6] === 'manual';   // player drives a manual gearbox (fixed shift policy)
 const track = buildTrack();
-const race = new Race(track, { laps, difficulty: 'normal', teamId: 'vortex', seed, wear: 'race' });
+const race = new Race(track, { laps, difficulty: 'normal', teamId: 'vortex', seed, wear: 'race', gearbox: manual ? 'manual' : 'auto' });
 race.start();
 const dt = 1 / 120;
 let t = 0;
@@ -20,7 +21,9 @@ const drsSteps = {};
 let scSeen = 0, vscSeen = 0, maxDebris = 0;
 const P = race.player;
 while (t < laps * 120 && race.cars.some((c) => !c.finished && !c.retired)) {
-  race.step(dt, P.finished || P.retired ? { steer: 0, throttle: 0, brake: 0 } : P.ai.control(dt, race.cars, 'race'));
+  let pc = P.finished || P.retired ? { steer: 0, throttle: 0, brake: 0 } : P.ai.control(dt, race.cars, 'race');
+  if (manual) pc = { ...pc, shiftUp: P.rpmNorm > 0.95, shiftDown: P.rpmNorm < 0.45 && P.manualGear > 1 && P.brake > 0.3 };
+  race.step(dt, pc);
   t += dt;
   for (const c of race.cars) if (c.drsOpen) drsSteps[c.code] = (drsSteps[c.code] || 0) + 1;
   if (race.rc.sc) scSeen += dt;
@@ -44,3 +47,4 @@ while (t < laps * 120 && race.cars.some((c) => !c.finished && !c.retired)) {
 console.log(`time ${t.toFixed(1)}  SC ${scSeen.toFixed(1)}s  VSC ${vscSeen.toFixed(1)}s  maxDebris ${maxDebris}`);
 console.log('DRS open seconds', Object.fromEntries(Object.entries(drsSteps).map(([k, v]) => [k, +(v * dt).toFixed(1)])));
 for (const r of race.results()) console.log(r.pos, r.car.code, r.finished ? r.time.toFixed(2) : `DNF (${r.reason})`, 'stops', r.stops, r.tyres.join('>'), 'dmg', r.car.damage.toFixed(2));
+if (manual) console.log('player gear', P.manualGear, 'best', P.bestLap.toFixed(3));

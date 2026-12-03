@@ -1,12 +1,13 @@
 // DOM user interface: title, HUD, minimap, countdown lights, pause, results, touch controls.
-import { TEAMS, DIFFICULTY, GAME_TITLE, GRID_SIZE, MEDALS, medalFor } from './config.js';
+import { TEAMS, DIFFICULTY, GAME_TITLE, GRID_SIZE } from './config.js';
+import { TRACKS } from './tracks.js';
 import { badgeURL } from './emblems.js';
 import { formatTime, formatGap } from './util.js';
 import { COMPOUNDS, COMPOUND_ORDER } from './tyres.js';
 
 const KEYS = [
   [['W', '↑'], 'Accelerate'], [['S', '↓'], 'Brake / reverse'], [['A', '←', 'D', '→'], 'Steer'],
-  [['Space'], 'Handbrake'], [['C'], 'Cycle camera'], [['R'], 'Reset onto track'],
+  [['Space'], 'Handbrake'], [['E', 'Q'], 'Shift up / down (manual gearbox)'], [['C'], 'Cycle camera'], [['R'], 'Reset onto track'],
   [['B'], 'Tyres for next pit stop'], [['Esc'], 'Pause'], [['M'], 'Mute'],
 ];
 
@@ -20,7 +21,7 @@ const TOUCH_HELP = [
   ['⟲', 'Puts you back on track if you get stuck. HB = handbrake for tight hairpins.'],
 ];
 const touchHelp = () => `<div class="touch-help">${TOUCH_HELP.map(([k, d]) => `<div class="keyrow"><span><kbd>${k}</kbd></span><em>${d}</em></div>`).join('')}</div>`;
-const BOOL_KEYS = ['sound', 'autoGas', 'line', 'damage'];
+const BOOL_KEYS = ['sound', 'autoGas', 'line', 'damage', 'music'];
 const CONTROL_LABEL = { tilt: 'Tilt', swipe: 'Swipe', buttons: 'Buttons' };
 const WHEEL_SVG = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="none" stroke="currentColor" stroke-width="5"/><path d="M5 24h38M24 24v19" stroke="currentColor" stroke-width="5"/><circle cx="24" cy="24" r="5" fill="currentColor"/><rect x="21" y="2" width="6" height="7" rx="2" fill="#ff3b30"/></svg>';
 
@@ -106,7 +107,6 @@ const TEMPLATE = `
   </div>
   <div class="t-mid">
     <div class="t-wheel" aria-hidden="true">${WHEEL_SVG}</div>
-    <button class="tbtn small drs-btn" data-k="drs" aria-label="DRS">DRS</button>
     <button class="tbtn small" data-k="hand" aria-label="Handbrake">HB</button>
   </div>
   <div class="t-right">
@@ -133,6 +133,12 @@ const TEMPLATE = `
 
     <div class="grid2">
       <div class="field">
+        <label id="lbl-track">Track</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-track" data-seg="track">
+          ${TRACKS.map((t) => `<button role="radio" data-v="${t.id}" title="${t.blurb}">${t.name}</button>`).join('')}
+        </div>
+      </div>
+      <div class="field">
         <label id="lbl-mode">Mode</label>
         <div class="seg" role="radiogroup" aria-labelledby="lbl-mode" data-seg="mode">
           <button role="radio" data-v="race">Race</button><button role="radio" data-v="trial">Time trial</button>
@@ -155,7 +161,7 @@ const TEMPLATE = `
       </div>
       <div class="field trial-only trial-card">
         <label>Medals</label>
-        <div class="medals">${MEDALS.map((m) => `<span class="medal m-${m.id}" title="${m.label}"><i></i>${formatTime(m.time)}</span>`).join('')}</div>
+        <div class="medals"></div>
       </div>
       <div class="field race-only">
         <label id="lbl-startTyre">Start tyres</label>
@@ -202,6 +208,12 @@ const TEMPLATE = `
           <button role="radio" data-v="sim">Simulation</button><button role="radio" data-v="arcade">Arcade</button>
         </div>
       </div>
+      <div class="field no-touch">
+        <label id="lbl-gearbox">Gearbox</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-gearbox" data-seg="gearbox">
+          <button role="radio" data-v="auto">Automatic</button><button role="radio" data-v="manual">Manual</button>
+        </div>
+      </div>
       <div class="field">
         <label id="lbl-aids">Driver aids</label>
         <div class="seg chips" role="group" aria-labelledby="lbl-aids">
@@ -219,6 +231,35 @@ const TEMPLATE = `
         <div class="seg" role="radiogroup" aria-labelledby="lbl-damage" data-seg="damage">
           <button role="radio" data-v="on">On</button><button role="radio" data-v="off">Off</button>
         </div>
+      </div>
+      </div>
+      <div class="opt-h">Controller / wheel</div>
+      <div class="grid2">
+      <div class="field">
+        <label>Status</label>
+        <div class="pad-status">No controller detected</div>
+      </div>
+      <div class="field">
+        <label id="lbl-padRange">Steering range</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-padRange" data-seg="padRange">
+          <button role="radio" data-v="full">Full</button><button role="radio" data-v="half">½</button><button role="radio" data-v="third">⅓</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Steering <small class="pad-map" data-map="steer"></small></label>
+        <div class="seg"><button data-act="padAssign" data-what="steer">Assign: turn the wheel</button></div>
+      </div>
+      <div class="field">
+        <label>Throttle <small class="pad-map" data-map="throttle"></small></label>
+        <div class="seg"><button data-act="padAssign" data-what="throttle">Assign: press the pedal</button></div>
+      </div>
+      <div class="field">
+        <label>Brake <small class="pad-map" data-map="brake"></small></label>
+        <div class="seg"><button data-act="padAssign" data-what="brake">Assign: press the pedal</button></div>
+      </div>
+      <div class="field">
+        <label>Mapping</label>
+        <div class="seg"><button data-act="padReset">Reset to gamepad default</button></div>
       </div>
       </div>
       <div class="opt-h">Display &amp; sound</div>
@@ -240,6 +281,17 @@ const TEMPLATE = `
         <div class="seg" role="radiogroup" aria-labelledby="lbl-sound" data-seg="sound">
           <button role="radio" data-v="on">On</button><button role="radio" data-v="off">Off</button>
         </div>
+      </div>
+      <div class="field">
+        <label id="lbl-music">Music</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-music" data-seg="music">
+          <button role="radio" data-v="on">On</button><button role="radio" data-v="off">Off</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Own music</label>
+        <div class="seg"><button data-act="musicFile" class="music-pick">Choose files…</button></div>
+        <input type="file" class="music-file" accept="audio/*" multiple hidden>
       </div>
       </div>
     </div>
@@ -265,7 +317,7 @@ const TEMPLATE = `
     <div class="howto" hidden>
       ${touchHelp()}
       <div class="keys">${KEYS.map(([k, d]) => `<div class="keyrow"><span>${keycaps(k)}</span><em>${d}</em></div>`).join('')}</div>
-      <p class="hint">Touch devices get on-screen buttons. Gamepads: left stick steer, RT gas, LT brake, A handbrake. Lift off before corners, brake in a straight line, and use slipstreams to overtake.</p>
+      <p class="hint">Touch devices get on-screen buttons. Gamepads: left stick steer, RT gas, LT brake, A handbrake, RB / LB shift up / down with the manual gearbox. DRS opens by itself when it is allowed. Lift off before corners, brake in a straight line, and use slipstreams to overtake.</p>
     </div>
   </div>
 </section>
@@ -279,6 +331,7 @@ const TEMPLATE = `
       <button class="btn" data-act="restart">Restart race</button>
       <button class="btn" data-act="camera">Camera: <span class="cam-name">Chase</span></button>
       <button class="btn" data-act="sound">Sound: <span class="snd-name">On</span></button>
+      <button class="btn" data-act="music">Music: <span class="mus-name">On</span></button>
       <button class="btn touch-only" data-act="controls">Steering: <span class="ctl-name">Swipe</span></button>
       <button class="btn touch-only" data-act="sens">Steering sensitivity: <span class="sens-name">Normal</span></button>
       <button class="btn touch-only" data-act="autogas">Auto gas: <span class="ag-name">On</span></button>
@@ -332,9 +385,9 @@ export class UI {
       lights: q('.lights'), lamps: qa('.lamps i'), lightsMsg: q('.lights-msg'),
       touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'),
       lapsVal: q('.laps-val'), recVal: q('.rec-val'), camName: q('.cam-name'), sndName: q('.snd-name'),
-      ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'), sensName: q('.sens-name'),
+      ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'), sensName: q('.sens-name'), padStatus: q('.pad-status'), padMaps: Object.fromEntries(qa('.pad-map').map((el) => [el.dataset.map, el])), musName: q('.mus-name'), musicFile: q('.music-file'), musicPick: q('.music-pick'),
       tyrebox: q('.tyrebox'), tyCmp: q('.tyrebox .cmp'), axF: q('.ax-f'), axR: q('.ax-r'), ttF: q('.tt-f'), ttR: q('.tt-r'),
-      ppCmp: q('.pp-cmp'), pitplan: q('.pitplan'), aidTc: q('.aid-tc'), aidAbs: q('.aid-abs'), aidDrs: q('.aid-drs'), drsBtn: q('.drs-btn'),
+      ppCmp: q('.pp-cmp'), pitplan: q('.pitplan'), aidTc: q('.aid-tc'), aidAbs: q('.aid-abs'), aidDrs: q('.aid-drs'),
       dmgParts: Object.fromEntries(qa('.dmgcar [data-p]').map((r) => [r.dataset.p, r])),
       pitstop: q('.pitstop'), psTime: q('.ps-time'), psBar: q('.ps-bar i'), psInfo: q('.ps-info'),
       trialbox: q('.trialbox'), tbGhost: q('.tb-ghost'), tbNext: q('.tb-next'), speedfx: q('.speedfx'),
@@ -381,6 +434,11 @@ export class UI {
       b.addEventListener('contextmenu', (e) => e.preventDefault());
     });
     this.initSteerPad();
+    this.el.musicFile.addEventListener('change', () => {
+      const files = Array.from(this.el.musicFile.files || []);
+      this.el.musicPick.textContent = files.length ? `${files.length} file${files.length > 1 ? 's' : ''} loaded` : 'Choose files…';
+      cb.musicFiles && cb.musicFiles(files);
+    });
     // iPhone Safari has no element fullscreen API -> hide the button (Add to Home Screen gives fullscreen there)
     const de = document.documentElement;
     if (!(de.requestFullscreen || de.webkitRequestFullscreen)) q('[data-act="fullscreen"]').hidden = true;
@@ -436,6 +494,10 @@ export class UI {
       case 'quit': cb.quit(); break;
       case 'camera': cb.camera(); (b.blur && b.closest('.hud') && b.blur()); break;
       case 'sound': cb.sound(); if (b.closest('.hud')) b.blur(); break;
+      case 'music': this.settings.music = !this.settings.music; this.syncSettings(); cb.settingsChanged(this.settings, 'music'); cb.click(); break;
+      case 'musicFile': this.el.musicFile.click(); break;
+      case 'padAssign': cb.padAssign && cb.padAssign(b.dataset.what); break;
+      case 'padReset': cb.padReset && cb.padReset(); cb.click(); break;
       case 'fullscreen': {
         const d = document, el = d.documentElement;
         if (!(d.fullscreenElement || d.webkitFullscreenElement)) {
@@ -547,7 +609,6 @@ export class UI {
     if (this.cache.get(e.aidDrs) !== drsState) {
       this.cache.set(e.aidDrs, drsState);
       e.aidDrs.className = `aid aid-drs drs-${drsState}`;
-      e.drsBtn.classList.toggle('avail', drsState === 'avail' || drsState === 'open');
     }
     // damage diagram (F1-game style): green -> yellow -> red, lost parts outlined only
     const dm = car.dmg;
@@ -574,6 +635,17 @@ export class UI {
 
   setPortraitBlock(on) { this.el.rotate.hidden = !on; }
 
+  /** Controller panel: connected device, current mapping, assignment in progress. */
+  setPadStatus(st) {
+    const e = this.el;
+    this.setText(e.padStatus, st.capturing ? `Move the ${st.capturing} now…` : st.id ? st.id.replace(/\s*\(.*$/, '').slice(0, 40) : 'No controller detected (press a button on it)');
+    e.padStatus.classList.toggle('busy', !!st.capturing);
+    const name = (m, steer) => !m ? '' : steer ? `axis ${m.index + 1}${m.invert ? ' (inverted)' : ''}` : m.kind === 'button' ? `button ${m.index + 1}` : `axis ${m.index + 1}`;
+    this.setText(e.padMaps.steer, name(st.map.steer, true));
+    this.setText(e.padMaps.throttle, name(st.map.throttle));
+    this.setText(e.padMaps.brake, name(st.map.brake));
+  }
+
   setSettings(s) { this.settings = s; this.syncSettings(); }
   syncSettings() {
     const s = this.settings;
@@ -585,6 +657,7 @@ export class UI {
       seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.v === cur)));
     });
     this.el.sndName.textContent = s.sound ? 'On' : 'Off';
+    this.el.musName.textContent = s.music ? 'On' : 'Off';
     this.el.ctlName.textContent = CONTROL_LABEL[s.controls] || 'Swipe';
     this.el.agName.textContent = s.autoGas ? 'On' : 'Off';
     this.el.sensName.textContent = { low: 'Low', normal: 'Normal', high: 'High' }[s.tiltSens] || 'Normal';
@@ -598,10 +671,18 @@ export class UI {
 
   setRecord(t) { this.el.recVal.textContent = isFinite(t) ? formatTime(t) : '--:--.---'; }
 
+  /** Medal table of the current circuit ([{ id, label, time }], best first). */
+  setMedals(list) {
+    this.medals = list;
+    this.root.querySelector('.medals').innerHTML = list.map((m) => `<span class="medal m-${m.id}" title="${m.label}"><i></i>${formatTime(m.time)}</span>`).join('');
+  }
+  medalFor(t) { return (this.medals || []).find((m) => t <= m.time) || null; }
+
   /** Title screen: best time-trial lap + medal. */
   setTrialRecord(t) {
     this.el.trialVal.textContent = isFinite(t) ? formatTime(t) : '--:--.---';
-    const m = isFinite(t) ? medalFor(t) : null;
+    const m = isFinite(t) ? this.medalFor(t) : null;
+    const MEDALS = this.medals || [];
     this.el.trialMedal.className = `trial-medal ${m ? 'medal m-' + m.id : ''}`;
     this.el.trialMedal.innerHTML = m ? `<i></i>${m.label}` : '';
     this.root.querySelectorAll('.medals .medal').forEach((el, i) => el.classList.toggle('won', isFinite(t) && t <= MEDALS[i].time));
@@ -614,7 +695,7 @@ export class UI {
     this.el.trialbox.hidden = !on;
     if (!on) return;
     this.el.tbGhost.textContent = isFinite(ghostTime) ? formatTime(ghostTime) : 'none yet';
-    const next = MEDALS.slice().reverse().find((m) => !(best <= m.time));
+    const next = (this.medals || []).slice().reverse().find((m) => !(best <= m.time));
     this.el.tbNext.className = `tb-next ${next ? 'medal m-' + next.id : ''}`;
     this.el.tbNext.innerHTML = next ? `<i></i>${next.label} ${formatTime(next.time)}` : '<b>ALL MEDALS WON</b>';
   }

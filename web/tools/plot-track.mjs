@@ -1,9 +1,13 @@
-// Dev tool: renders the track to tools/track.png and prints sanity stats.
+// Dev tool: renders the track to tools/track-${profile.id}.png and prints sanity stats.
 import zlib from 'zlib';
 import fs from 'fs';
-import { buildTrack, CONTROL_POINTS } from '../src/game/track.js';
+import { buildTrack } from '../src/game/track.js';
+import { trackById } from '../src/game/tracks.js';
 
-const track = buildTrack();
+const profile = trackById(process.argv[2] || 'park');
+const track = buildTrack(profile);
+const CONTROL_POINTS = profile.controlPoints;
+console.log('track', profile.name);
 const { N, cx, cz, nx, nz, hw, S, length, curv, line } = track;
 
 // ---- stats
@@ -65,5 +69,5 @@ function chunk(type, data) { const len = Buffer.alloc(4); len.writeUInt32BE(data
 const raw = Buffer.alloc((W * 3 + 1) * H);
 for (let y = 0; y < H; y++) { raw[y * (W * 3 + 1)] = 0; Buffer.from(buf.buffer, y * W * 3, W * 3).copy(raw, y * (W * 3 + 1) + 1); }
 const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
-fs.writeFileSync(new URL('./track.png', import.meta.url), Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
-console.log('wrote tools/track.png', W, 'x', H);
+fs.writeFileSync(new URL(`./track-${profile.id}.png`, import.meta.url), Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+console.log(`wrote tools/track-${profile.id}.png`, W, 'x', H);

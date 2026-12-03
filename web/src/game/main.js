@@ -8,12 +8,13 @@ import { SAFETY_CAR_TEAM } from './raceControl.js';
 import { CameraRig } from './camera.js';
 import { CarEffects } from './fx.js';
 import { GameAudio } from './audio.js';
-import { Input } from './input.js';
+import { Input, DEFAULT_PAD } from './input.js';
 import { UI } from './ui.js';
-import { GRID_SIZE, TEAMS, DIFFICULTY, medalFor } from './config.js';
+import { GRID_SIZE, TEAMS, DIFFICULTY } from './config.js';
+import { TRACKS, DEFAULT_TRACK, trackById, medalsOf, medalFor } from './tracks.js';
 import { GhostRecorder, GhostCar, loadGhost, saveGhost } from './ghost.js';
 import { createRacingLine } from './assists.js';
-import { COMPOUNDS, COMPOUND_ORDER, tyreGuide, wearMultiplier } from './tyres.js';
+import { COMPOUNDS, COMPOUND_ORDER, tyreGuide, wearMultiplier, setTrackProfile } from './tyres.js';
 import { compoundsUsed, TL_FREE } from './rules.js';
 import { formatTime } from './util.js';
 
@@ -29,18 +30,21 @@ const STORE_RECORD = 'rove.record.v1';
 const STORE_TRIAL = 'rove.trial.v1';
 const STORE_STATS = 'rove.stats.v1';
 const TILT_DEG = { low: 34, normal: 26, high: 18 };
-const STEER_SCALE = { low: 0.6, normal: 0.8, high: 1.0 };
+const STEER_SCALE = { low: 0.55, normal: 0.72, high: 0.9 };   // max lock fraction: a touch calmer in corners
 const STEER_EXPO = { low: 2.0, normal: 1.6, high: 1.25 };   // response curve: low = soft centre, high = direct
 
 const IS_MOBILE = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 const CONTROL_MODES = ['tilt', 'swipe', 'buttons'];
-const vibrate = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* ignore */ } };
+const PAD_RANGE = { full: 1, half: 0.5, third: 0.33 };
+let rumblePad = () => {};
+const vibrate = (ms) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* ignore */ } rumblePad(Array.isArray(ms) ? ms.reduce((a, b) => a + b, 0) : ms); };
 
 function loadSettings() {
   const def = {
     laps: 3, difficulty: 'normal', teamId: TEAMS[0].id, quality: 'auto', sound: true, controls: 'swipe', autoGas: true,
-    mode: 'race', line: true, tod: 'day', tiltSens: 'normal',
-    physics: 'sim', tc: true, abs: true, stab: true, wear: 'race', damage: true, startTyre: 'medium',
+    mode: 'race', line: true, tod: 'day', tiltSens: 'normal', music: true, track: DEFAULT_TRACK,
+    physics: 'sim', tc: true, abs: true, stab: true, wear: 'race', damage: true, startTyre: 'medium', gearbox: 'auto',
+    padRange: 'full', pad: null,
   };
   try {
     const s = JSON.parse(localStorage.getItem(STORE_SETTINGS) || '{}');
@@ -51,20 +55,25 @@ function loadSettings() {
       autoGas: typeof s.autoGas === 'boolean' ? s.autoGas : def.autoGas,
       line: typeof s.line === 'boolean' ? s.line : def.line,
       mode: s.mode === 'trial' ? 'trial' : 'race',
+      track: TRACKS.some((t) => t.id === s.track) ? s.track : DEFAULT_TRACK,
       tod: s.tod === 'sunset' ? 'sunset' : 'day',
       tiltSens: TILT_DEG[s.tiltSens] ? s.tiltSens : def.tiltSens,
       physics: s.physics === 'arcade' ? 'arcade' : 'sim',
+      gearbox: s.gearbox === 'manual' ? 'manual' : 'auto',
+      padRange: ['full', 'half', 'third'].includes(s.padRange) ? s.padRange : 'full',
+      pad: s.pad && s.pad.steer && s.pad.throttle && s.pad.brake ? s.pad : null,
       wear: ['off', 'real', 'race'].includes(s.wear) ? s.wear : def.wear,
       startTyre: COMPOUNDS[s.startTyre] ? s.startTyre : def.startTyre,
-      tc: s.tc !== false, abs: s.abs !== false, stab: s.stab !== false, damage: s.damage !== false,
+      tc: s.tc !== false, abs: s.abs !== false, stab: s.stab !== false, damage: s.damage !== false, music: s.music !== false,
     };
   } catch (e) { return def; }
 }
 const saveSettings = (s) => { try { localStorage.setItem(STORE_SETTINGS, JSON.stringify(s)); } catch (e) { /* ignore */ } };
-const loadRecord = () => { try { const v = parseFloat(localStorage.getItem(STORE_RECORD)); return isFinite(v) ? v : Infinity; } catch (e) { return Infinity; } };
-const saveRecord = (t) => { try { localStorage.setItem(STORE_RECORD, String(t)); } catch (e) { /* ignore */ } };
-const loadTrialBest = () => { try { const v = parseFloat(localStorage.getItem(STORE_TRIAL)); return isFinite(v) ? v : Infinity; } catch (e) { return Infinity; } };
-const saveTrialBest = (t) => { try { localStorage.setItem(STORE_TRIAL, String(t)); } catch (e) { /* ignore */ } };
+let storeSuffix = '';   // '' for the original circuit, '.<trackId>' for the others: records and ghosts are per circuit
+const loadRecord = () => { try { const v = parseFloat(localStorage.getItem(STORE_RECORD + storeSuffix)); return isFinite(v) ? v : Infinity; } catch (e) { return Infinity; } };
+const saveRecord = (t) => { try { localStorage.setItem(STORE_RECORD + storeSuffix, String(t)); } catch (e) { /* ignore */ } };
+const loadTrialBest = () => { try { const v = parseFloat(localStorage.getItem(STORE_TRIAL + storeSuffix)); return isFinite(v) ? v : Infinity; } catch (e) { return Infinity; } };
+const saveTrialBest = (t) => { try { localStorage.setItem(STORE_TRIAL + storeSuffix, String(t)); } catch (e) { /* ignore */ } };
 function loadStats() {
   const def = { races: 0, wins: 0, podiums: 0, bestPos: {} };
   try { return { ...def, ...JSON.parse(localStorage.getItem(STORE_STATS) || '{}') }; } catch (e) { return def; }
@@ -78,6 +87,7 @@ export function createGame(container) {
   // ------------------------------------------------------------------ core objects
   const audio = new GameAudio();
   audio.muted = !settings.sound;
+  audio.musicOn = settings.music;
   const input = new Input({
     pause: () => togglePause(),
     camera: () => cycleCamera(),
@@ -93,6 +103,14 @@ export function createGame(container) {
     input.steerExpo = STEER_EXPO[settings.tiltSens];
   }
   applySteerSensitivity();
+  function applyPad() {
+    const base = settings.pad || DEFAULT_PAD;
+    input.pad = { ...JSON.parse(JSON.stringify(base)), range: PAD_RANGE[settings.padRange] || 1, deadzone: DEFAULT_PAD.deadzone };
+  }
+  applyPad();
+  rumblePad = (ms) => input.rumble(Math.min(400, ms), 0.5);
+  let padCapture = '';
+  const padStatus = () => ui.setPadStatus({ id: input.padId, map: input.pad, capturing: padCapture });
   let booted = false;
 
   const cb = {
@@ -108,6 +126,18 @@ export function createGame(container) {
     reset: () => resetPlayer(),
     pitPlan: () => cyclePitPlan(),
     touchMode: (on) => { input.touchActive = on; if (booted) checkPortrait(); },
+    musicFiles: (files) => { audio.init(); audio.setMusicFiles(files); },
+    padAssign: (what) => {
+      input.cancelCapture();
+      const ok = input.capturePad(what, (res) => {
+        padCapture = '';
+        if (res) { settings.pad = { ...(settings.pad || JSON.parse(JSON.stringify(DEFAULT_PAD))), [what]: res }; saveSettings(settings); applyPad(); ui.toast(`${what} assigned`, 'good', 1500); }
+        else ui.toast('Nothing moved - controller connected?', 'bad', 2500);
+        padStatus();
+      });
+      if (ok) { padCapture = what; padStatus(); }
+    },
+    padReset: () => { settings.pad = null; saveSettings(settings); applyPad(); ui.toast('Gamepad default mapping restored', '', 1500); padStatus(); },
     settingsChanged: (s, key) => {
       saveSettings(s);
       if (key === 'controls') { input.mode = s.controls; input.clear(); if (s.controls === 'tilt') enableTilt(true); }
@@ -116,9 +146,13 @@ export function createGame(container) {
       if (key === 'tod') applyTimeOfDay();
       if (key === 'line') updateLineVisibility();
       if ((key === 'tc' || key === 'abs' || key === 'stab') && race) race.player.assist[key] = s[key];
+      if (key === 'padRange') applyPad();
+      if (key === 'gearbox' && race) { race.player.manual = s.gearbox === 'manual'; race.player.manualGear = Math.max(1, race.player.gear); }
       if ((key === 'team' || key === 'mode') && state === 'title') setupRace();
+      if (key === 'track' && state === 'title') { loadTrack(s.track); setupRace(); rig.updateOrbit(0.016, gridCenter, 40); }
       if (key === 'laps' || key === 'wear') refreshGuide();
       if (key === 'sound') audio.setMuted(!s.sound);
+      if (key === 'music') { audio.init(); audio.setMusic(s.music); }
       if (key === 'quality') applyQuality(true);
     },
   };
@@ -138,17 +172,32 @@ export function createGame(container) {
   const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 6500);
   const rig = new CameraRig(camera);
 
-  const track = buildTrack();
-  ui.buildMinimap(track);
-  refreshGuide();
-  const world = buildWorld(scene, track, { shadows: settings.quality !== 'low', shadowSize: IS_MOBILE ? 1024 : 2048 });
+  let track = null, world = null, racingLine = null;
+  let corners = [];          // corner analysis of the current circuit (see below)
+  let gridCenter = null;
   const fx = new CarEffects(scene);
-  const racingLine = createRacingLine(scene, track);
+  /** Builds (or swaps) the circuit: track model, scenery, racing line, minimap, medals, per-circuit records. */
+  function loadTrack(id) {
+    const profile = trackById(id);
+    if (world) { world.dispose(); racingLine.dispose(); }
+    track = buildTrack(profile);
+    setTrackProfile(profile);
+    storeSuffix = profile.id === DEFAULT_TRACK ? '' : `.${profile.id}`;
+    ui.buildMinimap(track);
+    ui.setMedals(medalsOf(profile));
+    world = buildWorld(scene, track, { shadows: settings.quality !== 'low' && shadowsOn, shadowSize: IS_MOBILE ? 1024 : 2048 });
+    racingLine = createRacingLine(scene, track);
+    gridCenter = track.pointAt(-42, 0);
+    applyTimeOfDay();
+    buildCorners();
+    refreshGuide();
+    ui.setRecord(loadRecord());
+    ui.setTrialRecord(loadTrialBest());
+  }
   function applyTimeOfDay() {
     world.setTimeOfDay(settings.tod);
     renderer.toneMappingExposure = world.exposure;
   }
-  applyTimeOfDay();
   function updateLineVisibility() {
     racingLine.setVisible(!!settings.line && !!race && (state === 'countdown' || state === 'racing' || state === 'paused'));
   }
@@ -166,6 +215,7 @@ export function createGame(container) {
   // ------------------------------------------------------------------ quality / resize
   let pixelRatio = 1;
   let shadowsOn = true;
+  loadTrack(settings.track);
   const dpr = () => window.devicePixelRatio || 1;
   function applyQuality(reset) {
     const q = settings.quality;
@@ -240,7 +290,6 @@ export function createGame(container) {
   let finishTimer = 0;
   let wrongWay = 0;
   let timeAcc = 0;
-  const gridCenter = track.pointAt(-42, 0);
 
   function disposeModels() {
     clearRaceControlVisuals();
@@ -333,7 +382,7 @@ export function createGame(container) {
     recorder.reset();
     racingLine.reset();
     resetCorners();
-    ghost = race.trial ? loadGhost() : null;
+    ghost = race.trial ? loadGhost(storeSuffix) : null;
     if (race.trial) spawnGhostCar(); else disposeGhostCar();
     ui.setTrial(race.trial, ghost ? ghost.time : Infinity, loadTrialBest());
     updateLineVisibility();
@@ -538,8 +587,8 @@ export function createGame(container) {
     audio.lap();
     if (e.time < prevBest) {
       saveTrialBest(e.time);
-      ghost = rec; saveGhost(rec); spawnGhostCar();
-      const before = isFinite(prevBest) ? medalFor(prevBest) : null, now = medalFor(e.time);
+      ghost = rec; saveGhost(rec, storeSuffix); spawnGhostCar();
+      const before = isFinite(prevBest) ? medalFor(track.profile, prevBest) : null, now = medalFor(track.profile, e.time);
       if (now && (!before || before.id !== now.id)) {
         ui.banner(`${now.label.toUpperCase()} MEDAL!`, 'info'); vibrate([60, 60, 120]);
         setTimeout(() => ui.banner(''), 2600);
@@ -553,7 +602,6 @@ export function createGame(container) {
   }
 
   // ------------------------------------------------------------------ corner analysis (player telemetry)
-  let corners = [];
   function buildCorners() {
     const L = track.line, N = track.N, f = L.fast;
     corners = [];
@@ -566,7 +614,6 @@ export function createGame(container) {
     }
     corners.forEach((c, k) => { c.n = k + 1; });
   }
-  buildCorners();
   function resetCorners() { corners.forEach((c) => { c.best = Infinity; c.cur = Infinity; }); }
   function trackCorners(p) {
     if (!p || p.q.i === undefined) return;
@@ -600,7 +647,7 @@ export function createGame(container) {
     ui.showResults(results, p, race.laps, newRecord);
     const rows = cornerRows();
     ui.showCorners(rows);
-    try { localStorage.setItem('rove.telemetry.v1', JSON.stringify({ date: Date.now(), laps: race.laps, best: p.bestLap, corners: rows })); } catch (e) { /* ignore */ }
+    try { localStorage.setItem('rove.telemetry.v1' + storeSuffix, JSON.stringify({ date: Date.now(), track: track.id, laps: race.laps, best: p.bestLap, corners: rows })); } catch (e) { /* ignore */ }
     const lvl = (DIFFICULTY[settings.difficulty] || DIFFICULTY.normal).label;
     const bp = st.bestPos[settings.difficulty];
     if (bp) ui.el.resMsg.textContent += ` Best on ${lvl}: P${bp}${prevPos && bp < prevPos ? ' (new!)' : ''}.`;
@@ -797,6 +844,9 @@ export function createGame(container) {
     }
   }
 
+  // controller panel: keep the status fresh; on the title screen nobody calls input.read() otherwise
+  const padTimer = setInterval(() => { if (disposed) return; if (state === 'title' || state === 'paused') { input.read(); padStatus(); } }, 400);
+
   // ------------------------------------------------------------------ boot
   setupRace();
   ui.show('title');
@@ -809,11 +859,12 @@ export function createGame(container) {
     get race() { return race; },
     get camera() { return camera; },
     get settings() { return settings; },
-    track, ui, input, rig, scene, world, renderer,
+    get track() { return track; }, get world() { return world; }, ui, input, rig, scene, renderer,
     startRace, togglePause, quitToTitle, finalizeRace,
     dispose() {
       disposed = true;
       cancelAnimationFrame(raf);
+      clearInterval(padTimer);
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisibility);
       if (portraitMq && portraitMq.removeEventListener) portraitMq.removeEventListener('change', checkPortrait);

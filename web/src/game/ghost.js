@@ -4,18 +4,19 @@ import { createCarModel } from './carModel.js';
 const STORE = 'rove.ghost.v1';
 const DT = 0.05; // sample interval (s)
 
-export function loadGhost() {
+/** suffix: '' for the original circuit, '.<trackId>' for the others (one ghost per circuit). */
+export function loadGhost(suffix = '') {
   try {
-    const g = JSON.parse(localStorage.getItem(STORE) || 'null');
+    const g = JSON.parse(localStorage.getItem(STORE + suffix) || 'null');
     if (g && isFinite(g.time) && Array.isArray(g.data) && g.data.length >= 8) return g;
   } catch (e) { /* ignore */ }
   return null;
 }
 
-export function saveGhost(g) {
+export function saveGhost(g, suffix = '') {
   try {
     const data = g.data.map((v) => Math.round(v * 100) / 100);
-    localStorage.setItem(STORE, JSON.stringify({ ...g, data }));
+    localStorage.setItem(STORE + suffix, JSON.stringify({ ...g, data }));
   } catch (e) { /* storage full / private mode: keep it in memory only */ }
 }
 

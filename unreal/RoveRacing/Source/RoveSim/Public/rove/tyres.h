@@ -28,9 +28,11 @@ inline constexpr double BLANKET_TEMP = 78;
 /** Medium-tyre life (laps to the cliff) at 1x wear on this circuit at racing pace. */
 inline constexpr double MEDIUM_LIFE_1X = 27;
 
-/** Circuit profile: nominated compounds (C1..C5) and surface abrasion. */
-struct TrackProfile { const char* name; const char* soft; const char* medium; const char* hard; double abrasion; };
-inline constexpr TrackProfile TRACK_PROFILE = {"Rove Park", "C4", "C3", "C2", 1.0};
+/** Circuit profile: nominated compounds (C1..C5) and surface abrasion (see track.cpp for the table). */
+struct TrackProfile { const char* id; const char* name; const char* soft; const char* medium; const char* hard; double abrasion; };
+/** Circuit in use; Race sets it from its Track. Re-nominates Soft / Medium / Hard in place. */
+ROVESIM_API void setTrackProfile(const TrackProfile& p);
+ROVESIM_API const TrackProfile& trackProfile();
 inline constexpr double FUEL_PER_LAP = 1.7;  // kg
 
 struct Tyres {

@@ -74,6 +74,8 @@ export class Race {
     player.assist = {
       tc: settings.tc !== false, abs: settings.abs !== false, stab: settings.stab !== false,
     };
+    player.manual = settings.gearbox === 'manual';
+    player.manualGear = 1;
     setup(player, COMPOUNDS[settings.startTyre] ? settings.startTyre : 'medium');
     player.pit.plan = player.tyres.compound === 'medium' ? 'hard' : 'medium';
     this.cars.push(player);

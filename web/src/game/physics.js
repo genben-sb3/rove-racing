@@ -46,6 +46,7 @@ export class Car {
     this.steer = 0; this.throttle = 0; this.brake = 0; this.hb = 0;
     this.speed = 0; this.vf = 0; this.vl = 0;
     this.gear = 0; this.rpmNorm = 0.05;
+    this.manual = false; this.manualGear = 1; this.shiftHeld = false;   // manual gearbox (player option)
     this.surface = 'asphalt';
     this.slide = 0; this.yawCap = 1; this.latFactor = 1;
     this.tow = 0; this.limiter = false;
@@ -107,8 +108,16 @@ export function stepCar(car, dt, track, ctl, events) {
     car.brake = approach(car.brake, clamp(ctl.brake, 0, 1), 9, dt);
     car.hb = 0; car.slide = 0; car.accelLong *= 0.9; car.accelLat *= 0.9;
     car.rpmNorm += (0.1 + 0.6 * car.throttle - car.rpmNorm) * Math.min(1, 10 * dt);
-    car.gear = car.throttle > 0.05 ? 1 : 0;
+    car.gear = car.manual ? car.manualGear : car.throttle > 0.05 ? 1 : 0;
     return;
+  }
+
+  // ---- manual gearbox: paddles / keys shift once per press; a downshift that would over-rev is refused
+  if (car.manual) {
+    const up = !!ctl.shiftUp, down = !!ctl.shiftDown;
+    if (up && !car.shiftHeld && car.manualGear < GEAR_LIMITS.length) car.manualGear++;
+    else if (down && !car.shiftHeld && car.manualGear > 1 && Math.abs(car.vf) < GEAR_LIMITS[car.manualGear - 2] * 1.06) car.manualGear--;
+    car.shiftHeld = up || down;
   }
 
   // ---- input smoothing
@@ -204,8 +213,9 @@ function stepSim(car, dt, surf) {
   // ---- longitudinal requests
   const sgnU = u >= 0 ? 1 : -1;
   let drive = 0;
-  if (thr > 0.02 && u > -0.8) drive = thr * Math.min(m * 15, (SIM.baseMass * PHYS.power) / Math.max(u, 3)) * surf.power;
-  const cap = car.limiter ? Math.min(PHYS.pitLimit, car.speedCap) : car.speedCap;
+  if (thr > 0.02 && u > -0.8) drive = thr * Math.min(m * 15, (SIM.baseMass * PHYS.power) / Math.max(u, 3)) * surf.power * gearPower(car, u);
+  let cap = car.limiter ? Math.min(PHYS.pitLimit, car.speedCap) : car.speedCap;
+  if (car.manual) cap = Math.min(cap, GEAR_LIMITS[car.manualGear - 1]);   // rev limiter
   if (u > cap - 1.5) drive *= u > cap ? 0 : 0.25;
   drive *= 1 - car.hb;
   let brakeTotal = 0;
@@ -318,7 +328,7 @@ function stepArcade(car, dt, surf) {
   let engineA = 0, brakeA = 0;
   if (thr > 0.02) {
     if (vf < -0.8) brakeA = thr * gripMax * 0.6;
-    else engineA = thr * Math.min(PHYS.accelMax, PHYS.power / Math.max(vf, 3)) * surf.power;
+    else engineA = thr * Math.min(PHYS.accelMax, PHYS.power / Math.max(vf, 3)) * surf.power * gearPower(car, vf);
   }
   if (brk > 0.02) {
     if (vf > 0.8) brakeA = Math.max(brakeA, brk * (PHYS.brakeBase + PHYS.brakeAero * speed * speed) * surf.grip);
@@ -326,7 +336,8 @@ function stepArcade(car, dt, surf) {
   }
   engineA *= 1 - car.hb;
   brakeA += car.hb * 9;
-  const capA = car.limiter ? Math.min(PHYS.pitLimit, car.speedCap) : car.speedCap;
+  let capA = car.limiter ? Math.min(PHYS.pitLimit, car.speedCap) : car.speedCap;
+  if (car.manual) capA = Math.min(capA, GEAR_LIMITS[car.manualGear - 1]);   // rev limiter
   if (vf > capA - 1.5) {
     engineA *= vf > capA ? 0 : 0.25;
     if (vf > capA + 0.5) brakeA += Math.min(10, (vf - capA) * 4);
@@ -394,12 +405,24 @@ function stepArcade(car, dt, surf) {
 
 }
 
+/**
+ * Manual gearbox: share of the engine's pull available in the chosen gear. 1 in automatic mode.
+ * Below the gear's working band (previous gear's limit x 0.6) the engine lugs and the pull fades;
+ * the rev limiter itself is a speed cap in the longitudinal model.
+ */
+export function gearPower(car, v) {
+  if (!car.manual || car.manualGear <= 1) return 1;
+  const low = GEAR_LIMITS[car.manualGear - 2] * 0.6;
+  return clamp(Math.abs(v) / low, 0.25, 1);
+}
+
 function updateGearbox(car, dt) {
-  // ---- gearbox / rpm (cosmetic + engine sound)
+  // ---- gearbox / rpm (cosmetic + engine sound; in manual mode the gear is the driver's choice)
   const thr = car.throttle;
   const av = Math.abs(car.vf);
   let gear = 1;
-  while (gear < GEAR_LIMITS.length && av > GEAR_LIMITS[gear - 1]) gear++;
+  if (car.manual) gear = car.manualGear;
+  else while (gear < GEAR_LIMITS.length && av > GEAR_LIMITS[gear - 1]) gear++;
   const hi = GEAR_LIMITS[gear - 1];
   const lo = gear === 1 ? 0 : GEAR_LIMITS[gear - 2] * 0.74;
   let target = gear === 1 ? 0.12 + 0.88 * (av / hi) : 0.58 + 0.42 * clamp((av - lo) / (hi - lo), 0, 1);
@@ -407,7 +430,7 @@ function updateGearbox(car, dt) {
   else target *= 0.9 + 0.1 * thr;
   car.rpmNorm += (target - car.rpmNorm) * Math.min(1, 14 * dt);
   if (car.vf < -0.6) car.gear = -1;
-  else if (av < 0.6 && thr < 0.05) car.gear = 0;
+  else if (av < 0.6 && thr < 0.05 && !car.manual) car.gear = 0;
   else car.gear = gear;
 }
 

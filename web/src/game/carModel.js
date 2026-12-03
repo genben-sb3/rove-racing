@@ -221,6 +221,99 @@ export function createCarModel(team, num, { isPlayer = false } = {}) {
   steerGroup.add(swInner);
   visual.add(steerGroup);
 
+  // ---- cockpit view details (player only, shown only from the driver's eyes)
+  const cockpitGroup = new THREE.Group();
+  cockpitGroup.visible = false;
+  let dash = null;
+  if (isPlayer) {
+    const dark = new THREE.MeshStandardMaterial({ color: '#1a1c22', roughness: 0.75, metalness: 0.2 });
+    const rubber = new THREE.MeshStandardMaterial({ color: '#2a2c32', roughness: 0.95 });
+    const glove = new THREE.MeshStandardMaterial({ color: A === '#ffffff' || A === '#f4f4f4' ? P : A, roughness: 0.85 });
+    // the simple wheel of the exterior model makes way for a detailed one
+    swInner.visible = false;
+    // the real wheel sits at chest height, well above the chassis top the eye looks over
+    // face (local +z) turned towards the driver's eyes at (0, 0.93, -0.12)
+    const wheel = new THREE.Group();
+    wheel.position.set(0, 0.84, 0.4);
+    wheel.rotation.set(Math.PI + 0.17, 0, Math.PI);
+    const rim = new THREE.Group();
+    const bar = (w, h, d, x, y, z, mat, rz = 0) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.rotation.z = rz; rim.add(m); return m; };
+    bar(0.26, 0.05, 0.04, 0, 0.1, 0, rubber);                 // top rim
+    bar(0.05, 0.22, 0.045, -0.17, 0.0, 0, rubber, 0.08);       // left grip
+    bar(0.05, 0.22, 0.045, 0.17, 0.0, 0, rubber, -0.08);       // right grip
+    bar(0.18, 0.04, 0.04, 0, -0.115, 0, rubber);               // bottom bar
+    bar(0.3, 0.17, 0.03, 0, 0.0, -0.012, carbonMat);           // carbon body
+    // display: dynamic canvas (gear, speed, rev LEDs, lap)
+    const dc = document.createElement('canvas'); dc.width = 256; dc.height = 112;
+    const dtex = new THREE.CanvasTexture(dc); dtex.colorSpace = THREE.SRGBColorSpace;
+    const display = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.07), new THREE.MeshBasicMaterial({ map: dtex, toneMapped: false }));
+    display.position.set(0, 0.02, 0.016); rim.add(display);
+    dash = { canvas: dc, ctx: dc.getContext('2d'), tex: dtex, last: '' };
+    // buttons and rotaries
+    const btnCols = ['#ff3b30', '#39e07a', '#3d8bff', '#ffd21f', '#ff9a3c', '#f2f4f8'];
+    btnCols.forEach((c, i) => {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.01, 10), new THREE.MeshStandardMaterial({ color: c, roughness: 0.5 }));
+      b.rotation.x = Math.PI / 2; b.position.set((i % 3 - 1) * 0.04 + (i < 3 ? -0.09 : 0.09), i < 3 ? -0.045 : -0.045, 0.02); rim.add(b);
+    });
+    for (const sx of [-1, 1]) {
+      const k = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.012, 14), new THREE.MeshStandardMaterial({ color: '#c3c7cf', roughness: 0.4, metalness: 0.7 }));
+      k.rotation.x = Math.PI / 2; k.position.set(sx * 0.055, -0.085, 0.02); rim.add(k);
+      // paddles behind the rim
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.035, 0.008), carbonMat);
+      pad.position.set(sx * 0.1, -0.03, -0.04); rim.add(pad);
+      // gloved hands on the grips, thumbs over the rim
+      const hand = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.07), glove);
+      hand.position.set(sx * 0.17, 0.0, 0.035); rim.add(hand);
+      const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.03), glove);
+      thumb.position.set(sx * 0.135, 0.045, 0.045); rim.add(thumb);
+    }
+    wheel.add(rim);
+    cockpitGroup.add(wheel);
+    // dash cowling in front of the wheel and the padded cockpit opening around the helmet
+    const cowl = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.1, 0.42), carbonMat);
+    cowl.position.set(0, 0.8, 0.74); cowl.rotation.x = 0.28; cockpitGroup.add(cowl);
+    const cowlTop = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.025, 0.3), bodyMat);
+    cowlTop.position.set(0, 0.855, 0.76); cowlTop.rotation.x = 0.28; cockpitGroup.add(cowlTop);
+    for (const sx of [-1, 1]) {
+      // mirrors large enough to be useful from inside
+      const mir = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.09, 0.05), dark);
+      mir.position.set(sx * 0.6, 0.9, 0.6); mir.rotation.y = sx * 0.35; cockpitGroup.add(mir);
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.07), new THREE.MeshStandardMaterial({ color: '#8fa0b8', roughness: 0.05, metalness: 1.0 }));
+      glass.position.set(sx * 0.6 + sx * 0.0, 0.9, 0.574); glass.rotation.y = sx * 0.35 + Math.PI; mir.add(glass); glass.position.set(0, 0, -0.026); glass.rotation.set(0, Math.PI, 0);
+    }
+    // halo: the central pillar as the driver sees it (the ring itself passes over the camera)
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.3, 0.05), haloMat);
+    pillar.position.set(0, 1.0, 0.56); pillar.rotation.x = 0.5; cockpitGroup.add(pillar);
+    cockpitGroup.userData.wheel = rim;
+    visual.add(cockpitGroup);
+  }
+
+  /** Steering-wheel display (cockpit view): gear, speed, rev LEDs, DRS / limiter flags. */
+  function drawDash(car) {
+    const d = dash; if (!d) return;
+    const gear = car.gear < 0 ? 'R' : car.gear === 0 ? 'N' : String(car.gear);
+    const kmh = Math.round(car.speed * 3.6);
+    const leds = Math.round(Math.max(0, Math.min(1, car.rpmNorm)) * 15);
+    const key = `${gear}|${kmh}|${leds}|${car.drs > 0.5 ? 1 : 0}|${car.limiter ? 1 : 0}`;
+    if (key === d.last) return;
+    d.last = key;
+    const c = d.ctx, w = d.canvas.width, h = d.canvas.height;
+    c.fillStyle = '#07080b'; c.fillRect(0, 0, w, h);
+    for (let i = 0; i < 15; i++) {
+      c.fillStyle = i < leds ? (i < 5 ? '#39e07a' : i < 10 ? '#ff3b30' : '#3d8bff') : '#1c1f26';
+      c.beginPath(); c.arc(14 + i * 16.4, 14, 6, 0, Math.PI * 2); c.fill();
+    }
+    c.fillStyle = '#ffffff'; c.font = '900 64px Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(gear, 52, 68);
+    c.font = '700 34px Arial, sans-serif'; c.textAlign = 'right';
+    c.fillText(String(kmh), 232, 60);
+    c.font = '600 16px Arial, sans-serif'; c.fillStyle = '#9aa3b2'; c.fillText('KM/H', 232, 88);
+    c.textAlign = 'left'; c.font = '700 16px Arial, sans-serif';
+    if (car.drs > 0.5) { c.fillStyle = '#39e07a'; c.fillText('DRS', 92, 88); }
+    if (car.limiter) { c.fillStyle = '#ffd21f'; c.fillText('LIMITER', 92, 88 + (car.drs > 0.5 ? -18 : 0)); }
+    d.tex.needsUpdate = true;
+  }
+
   // wheels
   const wheels = [];
   const stripe = '#ffd21f';
@@ -287,6 +380,8 @@ export function createCarModel(team, num, { isPlayer = false } = {}) {
       cockpit = on;
       helmet.visible = !on;
       haloGroup.visible = !on;
+      cockpitGroup.visible = on && isPlayer;
+      if (isPlayer) swInner.visible = !on;
     },
     /** Sync mesh with the physics car. */
     update(car, dt, time) {
@@ -304,7 +399,7 @@ export function createCarModel(team, num, { isPlayer = false } = {}) {
         if (w.front) w.pivot.rotation.y = steerVis;
       }
       swInner.rotation.z = -car.steer * 1.3;
-      if (cockpit) swInner.rotation.z = -car.steer * 1.3;
+      if (cockpit && isPlayer) { cockpitGroup.userData.wheel.rotation.z = car.steer * 1.3; drawDash(car); }
       // DRS flap opens upwards around its leading edge
       flapPivot.rotation.x = -0.62 * (car.drs || 0);
       // damage: lost parts disappear (they fly off as debris), bent / flat wheels

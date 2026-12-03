@@ -28,6 +28,7 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 	// ---- race settings (Config/DefaultGame.ini or a subclass)
+	UPROPERTY(Config, EditAnywhere, Category = "Rove|Race") FString TrackId = TEXT("park");   // park | coast
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|Race") int32 Laps = 3;
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|Race") FString Difficulty = TEXT("normal");
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|Race") FString TeamId = TEXT("vortex");

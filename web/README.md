@@ -26,14 +26,20 @@ npm run build      # produces dist/index.html
 | S / ↓ | Brake, then reverse |
 | A / ← , D / → | Steer |
 | Space | Handbrake (drift) |
-| C | Cycle camera: Chase → Far chase → Hood → Cockpit |
+| E / Q (or RB / LB) | Shift up / down (manual gearbox, Options) |
+| C | Cycle camera: Chase → Far chase → Hood → Cockpit (detailed wheel with live display, hands, mirrors, halo pillar) |
 | R | Reset onto the track (if stuck) |
 | Esc / P | Pause |
 | M | Mute |
 
 ### Modes, aids & progression
 
-- **Time trial**: you alone on track, endless laps. Your best lap is saved and replayed as a translucent **ghost**. Medal times: Gold 1:12.000, Silver 1:16.000, Bronze 1:22.000.
+- **Tracks**: *Rove Park* (3.7 km, technical) and *Vela Coast* (4.1 km, fast and flowing, long straights). Records, ghosts and medal times are kept per track.
+- **Time trial**: you alone on track, endless laps. Your best lap is saved and replayed as a translucent **ghost**. Medals per track (Rove Park: Gold 1:09.5, Silver 1:13.5, Bronze 1:19.0; Vela Coast: Gold 1:03.0, Silver 1:06.5, Bronze 1:11.5).
+- **Gearbox** (Options): automatic, or manual with E / Q, paddles RB / LB on a gamepad. In manual the engine pulls weakly below the gear's working band and hits the limiter at the top; a downshift that would over-rev is refused.
+- **DRS** opens by itself whenever race control allows it (from lap 2, within 1 s of the car ahead at the detection point, not under yellow / VSC / SC) and closes when you brake.
+- **Music**: a generated action loop, or your own audio files (Options → Own music). Game sounds are kept quiet and sparse.
+- **Controller / wheel** (Options): standard gamepads work out of the box; a steering wheel is set up by pressing *Assign* and moving the control (steering axis, throttle and brake pedals as axes or buttons), plus a steering range (full / ½ / ⅓ of the axis for 900° wheels). Rumble on crashes where supported.
 - **Racing line** (on/off, also in the pause menu): coloured by your speed vs. the target speed ahead: green = go, yellow = at the limit, red = brake now.
 - **Options**: time of day (Midday / Sunset), graphics, sound, steering sensitivity (phones: Low / Normal / High changes both the maximum lock and how direct the swipe / tilt responds around the centre; also in the pause menu).
 - Speed-lines effect above ~230 km/h and in the slipstream.
@@ -51,7 +57,7 @@ Phones and tablets switch to the mobile version automatically (touch detected):
 - Installable: "Add to Home Screen" runs it fullscreen in landscape (also the way to get fullscreen on iPhone).
 
 To play on your phone in the same Wi-Fi: `npm run dev -- --host` and open the printed network URL. Note: iOS only allows tilt steering over **HTTPS** (or from the built `dist/index.html` served via HTTPS).
-Gamepads work too: left stick steer, RT gas, LT brake, A handbrake, Start pause.
+Gamepads work too: left stick steer, RT gas, LT brake, A handbrake, RB / LB shift, Start pause, Y camera, X reset, B next tyres.
 
 ## Features
 
@@ -75,7 +81,8 @@ src/App.tsx             thin host that mounts the game
 src/game/
   main.js               renderer, game loop, state machine, glue
   config.js             teams, drivers, physics/difficulty constants
-  track.js              spline circuit, queries, pit lane, racing line, speed profile
+  tracks.js             circuit profiles (control points, DRS zones, medals, tyre nomination)
+  track.js              spline circuit from a profile, queries, pit lane, racing line, speed profile
   world.js              track meshes, barriers, pit buildings, gantry, scenery, sky
   physics.js            car dynamics + wall/car collisions
   ai.js                 AI drivers
@@ -93,7 +100,7 @@ tools/                  headless dev tools (track plot, AI/physics simulation)
 ## Dev tools
 
 ```bash
-node tools/plot-track.mjs     # renders tools/track.png + track stats
-node tools/sim-test.mjs normal 3   # headless 3-lap AI race (easy|normal|hard)
+node tools/plot-track.mjs coast          # renders tools/track-<id>.png + track stats (park|coast)
+node tools/sim-test.mjs normal 3 coast   # headless 3-lap AI race (easy|normal|hard, track id)
 node tools/digital-test.mjs   # keyboard-style driver, pit lane and respawn checks
 ```

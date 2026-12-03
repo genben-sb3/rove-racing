@@ -218,6 +218,7 @@
 /* ------------------------------------------------------------ mobile version */
 .gx { -webkit-touch-callout: none; }
 .gx:not(.touch-on) .touch-only { display: none !important; }
+.touch-on .no-touch { display: none !important; }
 .touch-help { display: none; }
 .touch-on .touch-help { display: grid; gap: 8px; margin-bottom: 12px; }
 .touch-help .keyrow em { text-align: left; flex: 1; }
@@ -424,3 +425,6 @@
 .tg-why { margin: 6px 0 0; padding-left: 18px; color: var(--muted); line-height: 1.45; }
 .pause-guide { margin: 0 0 12px; }
 .banner.blue { background: rgba(30, 110, 255, .9); font-size: clamp(16px, 3vh, 26px); }
+.pad-status { font-size: 12px; color: #aab3c0; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 10px; min-height: 36px; display: flex; align-items: center; }
+.pad-status.busy { color: #ffd21f; border-color: #ffd21f; }
+.pad-map { font-weight: 400; opacity: .7; margin-left: 6px; text-transform: none; letter-spacing: 0; }
