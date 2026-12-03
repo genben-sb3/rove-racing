@@ -30,6 +30,7 @@ const STORE_TRIAL = 'rove.trial.v1';
 const STORE_STATS = 'rove.stats.v1';
 const TILT_DEG = { low: 34, normal: 26, high: 18 };
 const STEER_SCALE = { low: 0.6, normal: 0.8, high: 1.0 };
+const STEER_EXPO = { low: 2.0, normal: 1.6, high: 1.25 };   // response curve: low = soft centre, high = direct
 
 const IS_MOBILE = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 const CONTROL_MODES = ['tilt', 'swipe', 'buttons'];
@@ -86,8 +87,12 @@ export function createGame(container) {
   });
   input.mode = settings.controls;
   input.autoGas = settings.autoGas;
-  input.tilt.fullDeg = TILT_DEG[settings.tiltSens];
-  input.steerScale = STEER_SCALE[settings.tiltSens];
+  function applySteerSensitivity() {
+    input.tilt.fullDeg = TILT_DEG[settings.tiltSens];
+    input.steerScale = STEER_SCALE[settings.tiltSens];
+    input.steerExpo = STEER_EXPO[settings.tiltSens];
+  }
+  applySteerSensitivity();
   let booted = false;
 
   const cb = {
@@ -107,7 +112,7 @@ export function createGame(container) {
       saveSettings(s);
       if (key === 'controls') { input.mode = s.controls; input.clear(); if (s.controls === 'tilt') enableTilt(true); }
       if (key === 'autoGas') input.autoGas = s.autoGas;
-      if (key === 'tiltSens') { input.tilt.fullDeg = TILT_DEG[s.tiltSens]; input.steerScale = STEER_SCALE[s.tiltSens]; }
+      if (key === 'tiltSens') applySteerSensitivity();
       if (key === 'tod') applyTimeOfDay();
       if (key === 'line') updateLineVisibility();
       if ((key === 'tc' || key === 'abs' || key === 'stab') && race) race.player.assist[key] = s[key];
@@ -497,6 +502,13 @@ export function createGame(container) {
           break;
         case 'penalty':
           if (e.car === player) { ui.toast(`${e.seconds} SECOND PENALTY  •  ${e.reason.toUpperCase()}`, 'bad', 4000); vibrate([60, 40, 60]); audio.beep(300, 0.4, 0.2); }
+          else if (state === 'racing') ui.toast(`${e.car.code}  •  ${e.seconds}s PENALTY  •  ${e.reason.toUpperCase()}`, 'yellow', 2600);
+          break;
+        case 'giveBack':
+          if (e.car === player) { ui.toast(`ILLEGAL PASS ON ${e.other.code}  •  GIVE THE PLACE BACK`, 'bad', 3000); vibrate([60, 40, 60]); audio.beep(300, 0.4, 0.2); }
+          break;
+        case 'placeReturned':
+          if (e.car === player) { ui.toast('PLACE RETURNED  •  NO PENALTY', 'good', 2200); audio.beep(880, 0.2, 0.18); }
           break;
         case 'trackLimits':
           if (e.car === player) ui.toast(e.warning ? `TRACK LIMITS  •  WARNING ${e.count}/${TL_FREE}  •  LAP TIME DELETED` : 'TRACK LIMITS  •  LAP TIME DELETED', 'yellow', 3000);
@@ -636,7 +648,10 @@ export function createGame(container) {
       const diff = Math.abs(wrapAngle(p.heading - Math.atan2(q.tx, q.tz)));
       if (diff > 2.1 && p.speed > 3) wrongWay += dt; else wrongWay = Math.max(0, wrongWay - dt * 2);
       if (wrongWay > 1.0) ui.banner('WRONG WAY', 'warn');
-      else if (neutralBanner()) ui.banner(neutralBanner(), 'yellow');
+      else if (p.giveBack && p.giveBack.length) {
+        const g = p.giveBack[0];
+        ui.banner(`GIVE THE PLACE BACK TO ${g.car.code}  •  ${Math.max(0, Math.ceil(g.deadline - race.time))}s`, 'warn');
+      } else if (neutralBanner()) ui.banner(neutralBanner(), 'yellow');
       else if (p.blue) ui.banner('BLUE FLAG  •  LET THE LEADERS PASS', 'blue');
       else if (p.stuckTimer > 4) ui.banner(ui.touchMode ? 'TAP ⟲ TO RESET ON TRACK' : 'PRESS R TO RESET ON TRACK', 'info');
       else if (pitHint(p)) ui.banner(pitHint(p), 'info');

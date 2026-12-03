@@ -4,6 +4,7 @@
 #include <limits>
 
 #include "rove/pit.h"
+#include "rove/rules.h"
 #include "rove/detmath.h"
 
 namespace rove {
@@ -37,43 +38,65 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
   if (pitting) {
     if (track.pitActive[iLook]) { desired = fastLane(track, iLook); limR = track.pitOuter[iLook] - 1.4; }
     else desired = std::min(q.hw - 2, std::max(desired, q.hw - 3.5));
+  } else if (mode == Mode::Race && q.u > PIT::u1 && q.u < PIT::u3 + 200 && q.d > 0 && vf < line.speed[q.i] * 0.6) {
+    // slow on the pit side of the start straight (just out of the pits, or gathering up after a spin):
+    // stay by the pit wall until up to speed instead of cutting across the fast lane
+    desired = std::max(desired, q.hw - 3);
   }
   const double lineCurv = line.curv[iLook];
-  const bool canPass = (lineCurv < 0.0065 || vf < 20) && !car.noPass;
+  const bool passHere = lineCurv < 0.0065 || vf < 20;
 
   // ---- traffic
-  const double range = 16 + vf * 0.55;
+  const double range = 16 + vf * 0.55;                             // cars this close are traffic to pass or follow
+  const double rangeBrake = std::max(range, 12 + vf * vf / 20);    // far enough to brake for a stopped car ahead
   Car* blocker = nullptr;
   double blockGap = std::numeric_limits<double>::infinity(), trafficLimit = std::numeric_limits<double>::infinity();
   double target = desired;
   bool guardLeft = false, guardRight = false;
+  double laneMin = -std::numeric_limits<double>::infinity(), laneMax = std::numeric_limits<double>::infinity();
+  // braking I can count on while cornering: what the traction circle leaves next to the lateral load
+  const double aLat = vf * vf * std::abs(line.curv[q.i]);
+  const double aBrake = 14 * std::sqrt(std::max(0.15, 1 - (aLat / latLimit(vf)) * (aLat / latLimit(vf))));
   for (Car* o : cars) {
     if (o == &car || o->q.i < 0 || o->recovered) continue;
     double dso = o->q.s - q.s;
     if (dso > L / 2) dso -= L; else if (dso < -L / 2) dso += L;
     const double dLat = o->q.d - q.d;
-    if (dso > -5.5 && dso < 5.5 && std::abs(dLat) < minSep + 0.9) {
+    const double sepNow = std::abs(dLat);
+    if (dso > -5.5 && dso < 5.5 && sepNow < minSep + 0.9) {
       if (dLat > 0) guardRight = true; else guardLeft = true;
     }
-    if (dso > -1 && dso < range) {
+    // never move across into the lane of a car diagonally ahead that I am closing in on,
+    // nor into the lane of a car alongside or coming up fast from behind
+    const double closing = std::max(0.0, dso > 0 ? vf - o->vf : o->vf - vf);
+    const double reach = dso > 0 ? 12 + closing * 1.2 : 8 + closing * 1.5;
+    if (std::abs(dso) < reach && sepNow >= 1.0 && sepNow < minSep + (dso > 0 ? 1.5 : 2.5)) {
+      if (dLat > 0) laneMax = std::min(laneMax, o->q.d - minSep); else laneMin = std::max(laneMin, o->q.d + minSep);
+    }
+    if (dso > -1 && dso < rangeBrake) {
       const double gap = dso - CAR::length;
       const double sepToTarget = std::abs(o->q.d - target);
-      const double sepNow = std::abs(dLat);
-      if ((sepToTarget < minSep || sepNow < minSep) && gap < blockGap) { blocker = o; blockGap = gap; }
-      const double margin = minSep + 0.3 + clampd((vf - std::max(0.0, o->vf) - 12) * 0.12, 0, 5.5);
+      if (dso < range && (sepToTarget < minSep || sepNow < minSep) && gap < blockGap) { blocker = o; blockGap = gap; }
+      // every car ahead in my lane limits my speed to what I can still shed by braking;
+      // a car that is sliding or off the track ahead is a hazard whatever lane it is in
+      const bool trouble = inTrouble(*o);
+      const double margin = trouble ? std::numeric_limits<double>::infinity()
+                                    : minSep + 0.3 + clampd((vf - std::max(0.0, o->vf) - 12) * 0.12, 0, 7.5);
       if (sepNow < margin) {
-        const double aheadV = std::max(0.0, o->vf + std::min(0.0, o->accelLong) * 0.45);  // watch the brake lights
-        const double l2 = aheadV + std::sqrt(2 * 14 * std::max(0.0, gap - 5));
+        const double aheadV = trouble ? o->speed * 0.5 : std::max(0.0, o->vf + std::min(0.0, o->accelLong) * 0.45);  // brake lights
+        const double l2 = aheadV + std::sqrt(2 * aBrake * std::max(0.0, gap - 5));
         if (l2 < trafficLimit) trafficLimit = l2;
       }
     }
   }
 
+  // no passing under yellow / VSC / safety car - except round a car that is stranded or spinning
+  const bool canPass = passHere && (!car.noPass || (blocker && (blocker->speed < 8 || inTrouble(*blocker))));
   if (blocker && canPass && !pitting) {
     const double od = blocker->q.d;
     if (passSide == 0 || passTimer <= 0) {
       const double leftT = od - minSep - 0.2, rightT = od + minSep + 0.2;
-      const bool leftOk = leftT > -lim, rightOk = rightT < lim;
+      const bool leftOk = leftT > -lim && leftT >= laneMin, rightOk = rightT < lim && rightT <= laneMax;
       int side = 0;
       if (leftOk && rightOk) side = std::abs(leftT - desired) <= std::abs(rightT - desired) ? -1 : 1;
       else if (leftOk) side = -1;
@@ -95,10 +118,12 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
   if (pitting) target = desired;
   if (guardRight) target = std::min(target, q.d - 0.6);
   if (guardLeft) target = std::max(target, q.d + 0.6);
+  if (!pitting) target = laneMin <= laneMax ? clampd(target, laneMin, laneMax) : q.d;  // boxed in: hold the lane
   target = clampd(target, -lim, std::max(lim, limR));
 
   const double extraTarget = clampd(target - desired, -2 * lim, 2 * lim);
-  const double rate = 4.2 + 2.5 * aggression;
+  // lane changes get gentler with speed: a quick swerve at 250 km/h would need all the grip
+  const double rate = (4.2 + 2.5 * aggression) * clampd(30 / std::max(vf, 1.0), 0.35, 1);
   extra += clampd(extraTarget - extra, -rate * dt, rate * dt);
 
   // ---- steering (pure pursuit)

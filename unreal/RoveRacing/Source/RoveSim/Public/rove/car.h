@@ -44,6 +44,14 @@ struct PitState {
 
 class AIDriver;
 struct RaceEvent;
+class Car;
+
+/** A place gained under yellow / VSC / SC that has to be handed back before `deadline` (race time). */
+struct GiveBack {
+  Car* car = nullptr;
+  double deadline = 0;
+  const char* reason = "";
+};
 
 class ROVESIM_API Car {
  public:
@@ -99,6 +107,9 @@ class ROVESIM_API Car {
   double penalty = 0;       // time penalties (s)
   int tlCount = 0;
   bool tlOut = false, lapInvalid = false, blue = false;
+  std::vector<GiveBack> giveBack;  // places gained illegally that are still to be handed back
+  double noPenaltyUntil = 0;       // race time until which another collision is not punished again
+  double troubleTimer = 0;         // > 0: was sliding / off the track within the last moment
   double lockF = 0, lockR = 0, slipF = 0, slipR = 0, tcCut = 0, absOn = 0;
 
   // race state (managed by Race)

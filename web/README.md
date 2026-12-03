@@ -35,7 +35,7 @@ npm run build      # produces dist/index.html
 
 - **Time trial**: you alone on track, endless laps. Your best lap is saved and replayed as a translucent **ghost**. Medal times: Gold 1:12.000, Silver 1:16.000, Bronze 1:22.000.
 - **Racing line** (on/off, also in the pause menu): coloured by your speed vs. the target speed ahead: green = go, yellow = at the limit, red = brake now.
-- **Options**: time of day (Midday / Sunset), graphics, sound, tilt sensitivity (phones).
+- **Options**: time of day (Midday / Sunset), graphics, sound, steering sensitivity (phones: Low / Normal / High changes both the maximum lock and how direct the swipe / tilt responds around the centre; also in the pause menu).
 - Speed-lines effect above ~230 km/h and in the slipstream.
 - Career stats on the title screen (races, wins, podiums) and best finish per difficulty on the results screen.
 
@@ -59,7 +59,8 @@ Gamepads work too: left stick steer, RT gas, LT brake, A handbrake, Start pause.
 - Player car + 7 AI cars (8-car grid, you start P6) with distinct team colours and emblems
 - Speed-sensitive grip with downforce, traction circle, handbrake drift, curb/grass/gravel slowdown, slipstream
 - Impulse-based collisions with walls and other cars (sparks, spin, sound)
-- Racing-line AI: speed profile from track curvature, overtaking, avoidance, difficulty levels
+- Racing-line AI: speed profile from track curvature, overtaking, avoidance, difficulty levels; holds its lane next to cars alongside, brakes early for stranded or spinning cars ahead and stays by the pit wall when slow
+- Sporting rules (FIA-style): two dry compounds mandatory, track limits, no overtaking under yellow / VSC / safety car (a place taken illegally can be handed back within 8 s; passing a car that is off the track, spinning or crawling is always fine), causing a collision (5 s, 10 s for a heavy hit, AI cars included), blue flags, penalties in the classification
 - Start lights countdown, configurable laps (1–15), 8 checkpoints per lap with split deltas, lap timing, live positions and gaps, finish + results table (with fast-forwarded final classification)
 - HUD: speed, gear, rev lights, lap, position, timer, last/best lap, minimap, timing tower
 - Title screen (team, laps, difficulty, graphics, sound), pause menu (resume / restart / camera / sound / controls / quit), results screen

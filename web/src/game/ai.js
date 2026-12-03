@@ -3,6 +3,8 @@
 import { CAR, PHYS, SURFACES } from './config.js';
 import { PIT } from './track.js';
 import { fastLane } from './pit.js';
+import { inTrouble } from './rules.js';
+import { latLimit } from './physics.js';
 import { dcos, dsin } from './detmath.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -49,46 +51,66 @@ export class AIDriver {
     if (pitting) {
       if (track.pitActive[iLook]) { desired = fastLane(track, iLook); limR = track.pitOuter[iLook] - 1.4; }
       else desired = Math.min(q.hw - 2, Math.max(desired, q.hw - 3.5));
+    } else if (mode === 'race' && q.u > PIT.u1 && q.u < PIT.u3 + 200 && q.d > 0 && vf < line.speed[q.i] * 0.6) {
+      // slow on the pit side of the start straight (just out of the pits, or gathering up after a spin):
+      // stay by the pit wall until up to speed instead of cutting across the fast lane
+      desired = Math.max(desired, q.hw - 3);
     }
     const lineCurv = line.curv[iLook];
-    const canPass = (lineCurv < 0.0065 || vf < 20) && !car.noPass;
+    const passHere = lineCurv < 0.0065 || vf < 20;
 
     // ---- traffic -------------------------------------------------------
-    const range = 16 + vf * 0.55;
+    const range = 16 + vf * 0.55;                       // cars this close are traffic to pass or follow
+    const rangeBrake = Math.max(range, 12 + vf * vf / 20); // far enough to brake for a stopped car ahead
     let blocker = null, blockGap = Infinity, trafficLimit = Infinity;
     let target = desired;
     let guardLeft = false, guardRight = false;
+    let laneMin = -Infinity, laneMax = Infinity;    // lateral band that keeps me out of a diagonal car's lane
+    // braking I can count on while cornering: what the traction circle leaves next to the lateral load
+    const aLat = vf * vf * Math.abs(line.curv[q.i]);
+    const aBrake = 14 * Math.sqrt(Math.max(0.15, 1 - (aLat / latLimit(vf)) * (aLat / latLimit(vf))));
     for (let k = 0; k < cars.length; k++) {
       const o = cars[k];
       if (o === car || o.q.i === undefined || o.recovered) continue;
       let dso = o.q.s - q.s;
       if (dso > L / 2) dso -= L; else if (dso < -L / 2) dso += L;
       const dLat = o.q.d - q.d;
-      if (dso > -5.5 && dso < 5.5 && Math.abs(dLat) < minSep + 0.9) {
+      const sepNow = Math.abs(dLat);
+      if (dso > -5.5 && dso < 5.5 && sepNow < minSep + 0.9) {
         if (dLat > 0) guardRight = true; else guardLeft = true;
       }
-      if (dso > -1 && dso < range) {
+      // never move across into the lane of a car diagonally ahead that I am closing in on,
+      // nor into the lane of a car alongside or coming up fast from behind
+      const closing = Math.max(0, dso > 0 ? vf - o.vf : o.vf - vf);
+      const reach = dso > 0 ? 12 + closing * 1.2 : 8 + closing * 1.5;
+      if (Math.abs(dso) < reach && sepNow >= 1.0 && sepNow < minSep + (dso > 0 ? 1.5 : 2.5)) {
+        if (dLat > 0) laneMax = Math.min(laneMax, o.q.d - minSep); else laneMin = Math.max(laneMin, o.q.d + minSep);
+      }
+      if (dso > -1 && dso < rangeBrake) {
         const gap = dso - CAR.length;
         const sepToTarget = Math.abs(o.q.d - target);
-        const sepNow = Math.abs(dLat);
-        if ((sepToTarget < minSep || sepNow < minSep) && gap < blockGap) { blocker = o; blockGap = gap; }
+        if (dso < range && (sepToTarget < minSep || sepNow < minSep) && gap < blockGap) { blocker = o; blockGap = gap; }
         // every car ahead in my lane limits my speed to what I can still shed by braking
-        // much slower cars (spun, rejoining) get a wider berth since they may move across
-        const margin = minSep + 0.3 + clamp((vf - Math.max(0, o.vf) - 12) * 0.12, 0, 5.5);
+        // much slower cars (spun, rejoining) get a wider berth since they may move across,
+        // and a car that is sliding or off the track ahead is a hazard whatever lane it is in
+        const trouble = inTrouble(o);
+        const margin = trouble ? Infinity : minSep + 0.3 + clamp((vf - Math.max(0, o.vf) - 12) * 0.12, 0, 7.5);
         if (sepNow < margin) {
           // watch the brake lights: expect the car ahead to keep slowing for a moment
-          const ahead = Math.max(0, o.vf + Math.min(0, o.accelLong) * 0.45);
-          const lim = ahead + Math.sqrt(2 * 14 * Math.max(0, gap - 5));
+          const ahead = trouble ? o.speed * 0.5 : Math.max(0, o.vf + Math.min(0, o.accelLong) * 0.45);
+          const lim = ahead + Math.sqrt(2 * aBrake * Math.max(0, gap - 5));
           if (lim < trafficLimit) trafficLimit = lim;
         }
       }
     }
 
+    // no passing under yellow / VSC / safety car - except round a car that is stranded or spinning
+    const canPass = passHere && (!car.noPass || (blocker && (blocker.speed < 8 || inTrouble(blocker))));
     if (blocker && canPass && !pitting) {
       const od = blocker.q.d;
       if (this.passSide === 0 || this.passTimer <= 0) {
         const leftT = od - minSep - 0.2, rightT = od + minSep + 0.2;
-        const leftOk = leftT > -lim, rightOk = rightT < lim;
+        const leftOk = leftT > -lim && leftT >= laneMin, rightOk = rightT < lim && rightT <= laneMax;
         let side = 0;
         if (leftOk && rightOk) side = Math.abs(leftT - desired) <= Math.abs(rightT - desired) ? -1 : 1;
         else if (leftOk) side = -1;
@@ -111,10 +133,12 @@ export class AIDriver {
     if (pitting) target = desired;
     if (guardRight) target = Math.min(target, q.d - 0.6);
     if (guardLeft) target = Math.max(target, q.d + 0.6);
+    if (!pitting) target = laneMin <= laneMax ? clamp(target, laneMin, laneMax) : q.d;  // boxed in: hold the lane
     target = clamp(target, -lim, Math.max(lim, limR));
 
     const extraTarget = clamp(target - desired, -2 * lim, 2 * lim);
-    const rate = 4.2 + 2.5 * this.aggression;
+    // lane changes get gentler with speed: a quick swerve at 250 km/h would need all the grip
+    const rate = (4.2 + 2.5 * this.aggression) * clamp(30 / Math.max(vf, 1), 0.35, 1);
     this.extra += clamp(extraTarget - this.extra, -rate * dt, rate * dt);
 
     // ---- steering (pure pursuit) --------------------------------------

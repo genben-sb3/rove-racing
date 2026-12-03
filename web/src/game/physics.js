@@ -71,7 +71,7 @@ export class Car {
     this.finished = false; this.finishTime = 0; this.cpPassed = 0;
     this.lapTimes = []; this.bestLap = Infinity; this.lapStart = 0; this.lastLap = 0;
     this.cpSplits = [];
-    this.stuckTimer = 0;
+    this.stuckTimer = 0; this.troubleTimer = 0;
   }
 
   place(x, z, heading, speed = 0) {
@@ -476,7 +476,7 @@ export function collideCars(a, b, events, rand = Math.random) {
   const afx = dsin(a.heading), afz = dcos(a.heading);
   const bfx = dsin(b.heading), bfz = dcos(b.heading);
   const invM = 1 / CAR.mass, invI = 1 / CAR.inertia;
-  let maxStrength = 0, hx = 0, hz = 0;
+  let maxStrength = 0, hx = 0, hz = 0, appA = 0, appB = 0;
   for (let i = 0; i < 3; i++) {
     for (let j = 0; j < 3; j++) {
       const pax = a.x + afx * CAR.circleZ[i], paz = a.z + afz * CAR.circleZ[i];
@@ -513,8 +513,14 @@ export function collideCars(a, b, events, rand = Math.random) {
       b.spin = clamp(b.spin - (rbz * Jx - rbx * Jz) * invI, -3.5, 3.5);
       applyImpact(a, cx, cz, -vn, rand, events);
       applyImpact(b, cx, cz, -vn, rand, events);
-      if (-vn > maxStrength) { maxStrength = -vn; hx = cx; hz = cz; }
+      if (-vn > maxStrength) {
+        maxStrength = -vn; hx = cx; hz = cz;
+        // who drove into whom: each car's speed towards the other along the contact normal (n points b -> a)
+        appA = -(vax * nx + vaz * nz); appB = vbx * nx + vbz * nz;
+      }
     }
   }
-  if (maxStrength > 1.2) events.push({ type: 'car', a, b, strength: maxStrength, x: hx, z: hz });
+  if (maxStrength > 1.2) {
+    events.push({ type: 'car', a, b, strength: maxStrength, x: hx, z: hz, culprit: appA > appB ? a : b, blame: Math.abs(appA - appB) });
+  }
 }

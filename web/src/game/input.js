@@ -119,6 +119,7 @@ export class Input {
     this.autoGas = false;
     this.swipe = 0;            // analog steer from the swipe pad (-1..1)
     this.steerScale = 0.8;     // touch steering sensitivity (max lock fraction)
+    this.steerExpo = 1.6;      // response curve of swipe / tilt: > 1 = softer around the centre
     this.tilt = new TiltSensor();
     this.onKeyDown = (e) => {
       if (e.repeat) { if (this.capture && (KEY_MAP[e.code] || e.code === 'Escape')) e.preventDefault(); return; }
@@ -160,7 +161,7 @@ export class Input {
       if (this.mode === 'tilt' && this.tilt.alive) steer = this.tilt.value;
       else if (this.mode === 'swipe') steer = this.swipe;
       // softer response around the centre for thumbs and tilting (fine corrections at speed)
-      steer = Math.sign(steer) * Math.pow(Math.abs(steer), 1.6) * this.steerScale;
+      steer = Math.sign(steer) * Math.pow(Math.abs(steer), this.steerExpo) * this.steerScale;
     }
     let throttle = d.has('up') || t.gas ? 1 : 0;
     let brake = d.has('down') || t.brake ? 1 : 0;

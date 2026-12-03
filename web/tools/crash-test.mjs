@@ -33,7 +33,10 @@ while (t < laps * 120 && race.cars.some((c) => !c.finished && !c.retired)) {
     if (e.type === 'retire') console.log(`${t.toFixed(1)}s ${c.code} RETIRED (${e.reason})`);
     if (e.type === 'puncture') console.log(`${t.toFixed(1)}s ${c.code} PUNCTURE wheel ${e.wheel} (debris)`);
     if (e.type === 'wall' && e.strength > 8) console.log(`${t.toFixed(1)}s ${c.code} hits wall ${e.strength.toFixed(1)} m/s  dmg ${JSON.stringify({ wl: c.dmg.wingL.toFixed(2), wr: c.dmg.wingR.toFixed(2), r: c.dmg.rear.toFixed(2), f: c.dmg.floor.toFixed(2), s: c.dmg.susp.map((x) => x.toFixed(2)), p: c.dmg.punct.map((x) => +x.toFixed(2)) })}`);
-    if (e.type === 'car' && e.strength > 6) console.log(`${t.toFixed(1)}s contact ${e.a.code}-${e.b.code} ${e.strength.toFixed(1)} m/s`);
+    if (e.type === 'car' && e.strength > 6) console.log(`${t.toFixed(1)}s contact ${e.a.code}-${e.b.code} ${e.strength.toFixed(1)} m/s (${e.culprit.code} ${e.blame.toFixed(1)})`);
+    if (e.type === 'penalty') console.log(`${t.toFixed(1)}s ${c.code} PENALTY ${e.seconds}s ${e.reason}`);
+    if (e.type === 'giveBack') console.log(`${t.toFixed(1)}s ${c.code} GIVE BACK ${e.other.code}`);
+    if (e.type === 'placeReturned') console.log(`${t.toFixed(1)}s ${c.code} RETURNED ${e.other.code}`);
     if (e.type === 'pitIn') console.log(`${t.toFixed(1)}s ${c.code} PIT IN  dmg ${c.damage.toFixed(2)} punct ${c.dmg.punct.some((x) => x > 0)}`);
     if (e.type === 'pitOut') console.log(`${t.toFixed(1)}s ${c.code} PIT OUT ${e.compound} ${e.time.toFixed(1)}s ${e.repaired ? '+repair' : ''}`);
   }

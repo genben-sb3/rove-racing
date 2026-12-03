@@ -9,10 +9,12 @@ namespace rove {
 class Car;
 
 struct RaceEvent {
-  enum class Type { Wall, CarHit, Checkpoint, Lap, Finish, Respawn, PitIn, PitOut, Part, Retire, Puncture, Penalty, TrackLimits } type;
+  enum class Type { Wall, CarHit, Checkpoint, Lap, Finish, Respawn, PitIn, PitOut, Part, Retire, Puncture, Penalty, TrackLimits, GiveBack, PlaceReturned } type;
   explicit RaceEvent(Type t) : type(t) {}
-  Car* car = nullptr;     // main car (Wall/Checkpoint/Lap/Finish/Respawn/Pit*) or car A (CarHit)
-  Car* other = nullptr;   // car B (CarHit)
+  Car* car = nullptr;     // main car (Wall/Checkpoint/Lap/Finish/Respawn/Pit*/GiveBack/PlaceReturned) or car A (CarHit)
+  Car* other = nullptr;   // car B (CarHit); the car passed illegally (GiveBack/PlaceReturned)
+  Car* culprit = nullptr; // CarHit: the car that drove into the other one
+  double blame = 0;       // CarHit: how much faster the culprit closed in than the other car (m/s)
   double strength = 0, x = 0, z = 0;
   int index = 0, total = 0, lap = 0, position = 0;
   double time = 0, split = 0, delta = 0;
@@ -25,7 +27,7 @@ struct RaceEvent {
   bool invalid = false;       // Lap: deleted for track limits
   bool warning = false;       // TrackLimits: still a warning
   int count = 0;              // TrackLimits: offence number
-  double seconds = 0;         // Penalty
+  double seconds = 0;         // Penalty; GiveBack: time left to hand the place back
 };
 
 }  // namespace rove

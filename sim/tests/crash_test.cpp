@@ -64,7 +64,12 @@ int main(int argc, char** argv) {
                    num(d.punct[0]).c_str(), num(d.punct[1]).c_str(), num(d.punct[2]).c_str(), num(d.punct[3]).c_str());
           }
           break;
-        case RaceEvent::Type::CarHit: if (e.strength > 6) printf("%.1fs contact %s-%s %.1f m/s\n", t, e.car->code.c_str(), e.other->code.c_str(), e.strength); break;
+        case RaceEvent::Type::CarHit:
+          if (e.strength > 6) printf("%.1fs contact %s-%s %.1f m/s (%s %.1f)\n", t, e.car->code.c_str(), e.other->code.c_str(), e.strength, e.culprit->code.c_str(), e.blame);
+          break;
+        case RaceEvent::Type::Penalty: printf("%.1fs %s PENALTY %ss %s\n", t, c->code.c_str(), num(e.seconds).c_str(), e.reason.c_str()); break;
+        case RaceEvent::Type::GiveBack: printf("%.1fs %s GIVE BACK %s\n", t, c->code.c_str(), e.other->code.c_str()); break;
+        case RaceEvent::Type::PlaceReturned: printf("%.1fs %s RETURNED %s\n", t, c->code.c_str(), e.other->code.c_str()); break;
         case RaceEvent::Type::PitIn: {
           const bool p = c->dmg.punct[0] > 0 || c->dmg.punct[1] > 0 || c->dmg.punct[2] > 0 || c->dmg.punct[3] > 0;
           printf("%.1fs %s PIT IN  dmg %.2f punct %s\n", t, c->code.c_str(), c->damage, p ? "true" : "false");

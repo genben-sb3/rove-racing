@@ -153,7 +153,7 @@ void Race::step(double dt, const Controls& playerCtl) {
   updatePositions();
   handleIncidents(*this, events, evStart);
   updateRaceControl(*this, dt, playerCtl.drs);
-  updateRules(*this);
+  updateRules(*this, dt, evStart);
 }
 
 void Race::updateProgress(Car& car, double dt) {

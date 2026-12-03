@@ -246,6 +246,19 @@ void ARoveGameMode::HandleEvents()
 		case rove::RaceEvent::Type::Puncture:
 			if (E.car == Player) ShowToast(TEXT("PUNCTURE!  BOX THIS LAP"), FLinearColor(1.f, 0.25f, 0.2f), 3.f);
 			break;
+		case rove::RaceEvent::Type::Penalty:
+			if (E.car == Player)
+				ShowToast(FString::Printf(TEXT("%.0f SECOND PENALTY  -  %s"), E.seconds, *FString(UTF8_TO_TCHAR(E.reason.c_str())).ToUpper()), FLinearColor(1.f, 0.25f, 0.2f), 4.f);
+			else
+				ShowToast(FString::Printf(TEXT("%s  -  %.0fs PENALTY  -  %s"), UTF8_TO_TCHAR(E.car->code.c_str()), E.seconds, *FString(UTF8_TO_TCHAR(E.reason.c_str())).ToUpper()), FLinearColor(1.f, 0.85f, 0.2f), 2.6f);
+			break;
+		case rove::RaceEvent::Type::GiveBack:
+			if (E.car == Player && E.other)
+				ShowToast(FString::Printf(TEXT("ILLEGAL PASS ON %s  -  GIVE THE PLACE BACK"), UTF8_TO_TCHAR(E.other->code.c_str())), FLinearColor(1.f, 0.25f, 0.2f), 4.f);
+			break;
+		case rove::RaceEvent::Type::PlaceReturned:
+			if (E.car == Player) ShowToast(TEXT("PLACE RETURNED  -  NO PENALTY"), FLinearColor(0.3f, 1.f, 0.6f), 2.5f);
+			break;
 		case rove::RaceEvent::Type::Retire:
 			if (E.car == Player && (Phase == ERovePhase::Racing || Phase == ERovePhase::Countdown))
 			{

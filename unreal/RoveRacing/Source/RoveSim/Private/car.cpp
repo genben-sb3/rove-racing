@@ -395,7 +395,7 @@ void collideCars(Car& a, Car& b, std::vector<RaceEvent>& events, Rng& rand) {
   const double afx = dsin(a.heading), afz = dcos(a.heading);
   const double bfx = dsin(b.heading), bfz = dcos(b.heading);
   const double invM = 1 / CAR::mass, invI = 1 / CAR::inertia;
-  double maxStrength = 0, hx = 0, hz = 0;
+  double maxStrength = 0, hx = 0, hz = 0, appA = 0, appB = 0;
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
       const double pax = a.x + afx * CAR::circleZ[i], paz = a.z + afz * CAR::circleZ[i];
@@ -432,12 +432,17 @@ void collideCars(Car& a, Car& b, std::vector<RaceEvent>& events, Rng& rand) {
       b.spin = clampd(b.spin - (rbz * Jx - rbx * Jz) * invI, -3.5, 3.5);
       applyImpact(a, cx, cz, -vn, rand, events);
       applyImpact(b, cx, cz, -vn, rand, events);
-      if (-vn > maxStrength) { maxStrength = -vn; hx = cx; hz = cz; }
+      if (-vn > maxStrength) {
+        maxStrength = -vn; hx = cx; hz = cz;
+        // who drove into whom: each car's speed towards the other along the contact normal (n points b -> a)
+        appA = -(vax * nx + vaz * nz); appB = vbx * nx + vbz * nz;
+      }
     }
   }
   if (maxStrength > 1.2) {
     RaceEvent e{RaceEvent::Type::CarHit};
     e.car = &a; e.other = &b; e.strength = maxStrength; e.x = hx; e.z = hz;
+    e.culprit = appA > appB ? &a : &b; e.blame = std::abs(appA - appB);
     events.push_back(e);
   }
 }

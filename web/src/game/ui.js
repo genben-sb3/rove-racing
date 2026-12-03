@@ -280,6 +280,7 @@ const TEMPLATE = `
       <button class="btn" data-act="camera">Camera: <span class="cam-name">Chase</span></button>
       <button class="btn" data-act="sound">Sound: <span class="snd-name">On</span></button>
       <button class="btn touch-only" data-act="controls">Steering: <span class="ctl-name">Swipe</span></button>
+      <button class="btn touch-only" data-act="sens">Steering sensitivity: <span class="sens-name">Normal</span></button>
       <button class="btn touch-only" data-act="autogas">Auto gas: <span class="ag-name">On</span></button>
       <button class="btn" data-act="line">Racing line: <span class="line-name">On</span></button>
       <button class="btn" data-act="howto" aria-expanded="false">Controls</button>
@@ -331,7 +332,7 @@ export class UI {
       lights: q('.lights'), lamps: qa('.lamps i'), lightsMsg: q('.lights-msg'),
       touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'),
       lapsVal: q('.laps-val'), recVal: q('.rec-val'), camName: q('.cam-name'), sndName: q('.snd-name'),
-      ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'),
+      ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'), sensName: q('.sens-name'),
       tyrebox: q('.tyrebox'), tyCmp: q('.tyrebox .cmp'), axF: q('.ax-f'), axR: q('.ax-r'), ttF: q('.tt-f'), ttR: q('.tt-r'),
       ppCmp: q('.pp-cmp'), pitplan: q('.pitplan'), aidTc: q('.aid-tc'), aidAbs: q('.aid-abs'), aidDrs: q('.aid-drs'), drsBtn: q('.drs-btn'),
       dmgParts: Object.fromEntries(qa('.dmgcar [data-p]').map((r) => [r.dataset.p, r])),
@@ -427,6 +428,11 @@ export class UI {
         this.syncSettings(); cb.settingsChanged(this.settings, 'controls'); cb.click(); break;
       }
       case 'autogas': this.settings.autoGas = !this.settings.autoGas; this.syncSettings(); cb.settingsChanged(this.settings, 'autoGas'); cb.click(); break;
+      case 'sens': {
+        const order = ['low', 'normal', 'high'];
+        this.settings.tiltSens = order[(order.indexOf(this.settings.tiltSens) + 1) % order.length];
+        this.syncSettings(); cb.settingsChanged(this.settings, 'tiltSens'); cb.click(); break;
+      }
       case 'quit': cb.quit(); break;
       case 'camera': cb.camera(); (b.blur && b.closest('.hud') && b.blur()); break;
       case 'sound': cb.sound(); if (b.closest('.hud')) b.blur(); break;
@@ -581,6 +587,7 @@ export class UI {
     this.el.sndName.textContent = s.sound ? 'On' : 'Off';
     this.el.ctlName.textContent = CONTROL_LABEL[s.controls] || 'Swipe';
     this.el.agName.textContent = s.autoGas ? 'On' : 'Off';
+    this.el.sensName.textContent = { low: 'Low', normal: 'Normal', high: 'High' }[s.tiltSens] || 'Normal';
     this.el.lineName.textContent = s.line ? 'On' : 'Off';
     this.root.classList.toggle('mode-trial', s.mode === 'trial');
     this.root.querySelectorAll('[data-tog]').forEach((b) => b.setAttribute('aria-pressed', String(!!s[b.dataset.tog])));

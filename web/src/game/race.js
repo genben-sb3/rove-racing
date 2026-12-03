@@ -152,7 +152,7 @@ export class Race {
     this.updatePositions();
     handleIncidents(this, this.events.slice(evStart));
     updateRaceControl(this, dt, !!(playerCtl && playerCtl.drs));
-    updateRules(this);
+    updateRules(this, dt, evStart);
   }
 
   updateProgress(car, dt) {
