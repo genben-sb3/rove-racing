@@ -764,7 +764,7 @@ export class UI {
     // speed sensation overlay above ~230 km/h (and in the slipstream)
     const fx = Math.min(0.55, Math.max(0, (d.speedKmh - 230) / 110) + (d.tow ? 0.12 : 0));
     const fxR = Math.round(fx * 50) / 50;
-    if (fxR !== this.lastFx) { this.lastFx = fxR; e.speedfx.style.opacity = String(fxR); }
+    if (fxR !== this.lastFx) { this.lastFx = fxR; e.speedfx.style.opacity = String(fxR); e.speedfx.classList.toggle('on', fxR > 0); }
     this.setText(e.timer, formatTime(d.time));
     this.setText(e.last, d.last ? formatTime(d.last) : '--:--.---');
     this.setText(e.best, isFinite(d.best) ? formatTime(d.best) : '--:--.---');

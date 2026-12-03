@@ -8,6 +8,7 @@ export const TRACKS = [
     id: 'park',
     name: 'Rove Park',
     blurb: '3.7 km · technical · 8 corners',
+    theme: 'park',       // scenery set (world.js): parkland, forest, mountains
     controlPoints: [
       [0, 0], [150, 0], [310, 0], [470, 0],
       [575, 30], [640, 100], [650, 190],
@@ -30,7 +31,8 @@ export const TRACKS = [
   {
     id: 'coast',
     name: 'Vela Coast',
-    blurb: '4.6 km · fast and flowing · long straights',
+    blurb: '4.1 km · fast and flowing · long straights',
+    theme: 'coast',      // scenery set: sea beyond the back straight, dunes, palms, white buildings
     controlPoints: [
       [0, 0], [200, 0], [420, 0],
       [600, 30], [740, 130], [800, 290],          // T1: long fast right-hander

@@ -34,11 +34,11 @@ const SPONSORS = [
   ['NORDMARK', '#2a2d36'], ['PARALLAX', '#7b3dff'], ['SOLENNE', '#ff7a1a'], ['ZENITH-9', '#18a8b8'],
 ];
 
-function makeTextures() {
+function makeTextures(theme) {
   return {
     asphalt: canvasTex(256, 256, (ctx, w, h) => {
-      noiseFill(ctx, w, h, 'rgb(62,64,70)', 36, 5000, 2);
-      noiseFill(ctx, w, h, 'rgb(62,64,70)', 0, 0);
+      noiseFill(ctx, w, h, theme.asphalt, 36, 5000, 2);
+      noiseFill(ctx, w, h, theme.asphalt, 0, 0);
       const r = mulberry32(5);
       for (let i = 0; i < 6000; i++) {
         const v = 40 + Math.floor(r() * 55);
@@ -47,26 +47,27 @@ function makeTextures() {
       }
     }),
     grass: canvasTex(256, 256, (ctx, w, h) => {
-      noiseFill(ctx, w, h, 'rgb(74,122,52)', 38, 7000, 2);
+      noiseFill(ctx, w, h, theme.grass, 38, 7000, 2);
     }),
     mow: canvasTex(64, 256, (ctx, w, h) => {
       const r = mulberry32(9);
       for (let y = 0; y < h; y += 1) {
-        ctx.fillStyle = y < h / 2 ? 'rgb(86,142,58)' : 'rgb(70,120,48)';
+        ctx.fillStyle = y < h / 2 ? theme.mow[0] : theme.mow[1];
         ctx.fillRect(0, y, w, 1);
       }
       for (let i = 0; i < 900; i++) {
         const y = r() * h; const v = (r() - 0.5) * 24;
-        ctx.fillStyle = `rgba(${90 + v},${140 + v},${60 + v},0.5)`;
+        const mc = theme.mow[0].match(/\d+/g).map(Number);
+        ctx.fillStyle = `rgba(${mc[0] + 4 + v},${mc[1] - 2 + v},${mc[2] + 2 + v},0.5)`;
         ctx.fillRect(r() * w, y, 2, 2);
       }
     }),
     gravel: canvasTex(128, 128, (ctx, w, h) => {
-      noiseFill(ctx, w, h, 'rgb(190,164,112)', 60, 3500, 2);
+      noiseFill(ctx, w, h, theme.gravel, 60, 3500, 2);
     }),
     curb: canvasTex(32, 64, (ctx, w, h) => {
-      ctx.fillStyle = '#e53935'; ctx.fillRect(0, 0, w, h / 2);
-      ctx.fillStyle = '#f5f5f5'; ctx.fillRect(0, h / 2, w, h / 2);
+      ctx.fillStyle = theme.curb[0]; ctx.fillRect(0, 0, w, h / 2);
+      ctx.fillStyle = theme.curb[1]; ctx.fillRect(0, h / 2, w, h / 2);
     }),
     rubber: canvasTex(64, 8, (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, w, 0);
@@ -121,6 +122,11 @@ function makeTextures() {
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
       }
     }, { repeat: false }),
+    sea: canvasTex(256, 256, (ctx, w, h) => {
+      noiseFill(ctx, w, h, 'rgb(38,122,176)', 26, 6000, 2);
+      const r = mulberry32(21);
+      for (let i = 0; i < 700; i++) { ctx.fillStyle = `rgba(255,255,255,${0.08 + r() * 0.22})`; ctx.fillRect(r() * w, r() * h, 3 + r() * 9, 1); }
+    }),
     glass: canvasTex(512, 64, (ctx, w, h) => {
       ctx.fillStyle = '#9fb6cc'; ctx.fillRect(0, 0, w, h);
       for (let i = 0; i < 16; i++) { ctx.fillStyle = i % 3 ? '#27394d' : '#3f6285'; ctx.fillRect(i * 32 + 2, 6, 28, h - 12); }
@@ -128,9 +134,9 @@ function makeTextures() {
   };
 }
 
-function garageTexture(team, idx) {
+function garageTexture(team, idx, wall = '#d3d7de') {
   return canvasTex(1024, 192, (ctx, w, h) => {
-    ctx.fillStyle = '#d3d7de'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = wall; ctx.fillRect(0, 0, w, h);
     ctx.fillStyle = team.color; ctx.fillRect(0, 0, w, 54);
     ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, 54, w, 5);
     ctx.fillStyle = team.accent; ctx.fillRect(0, 48, w, 6);
@@ -250,15 +256,42 @@ const TIME_OF_DAY = {
   },
 };
 
+const TIME_OF_DAY_COAST = {
+  day: {
+    sunDir: [-0.4, 0.7, 0.5], sun: '#fff7e3', sunI: 2.8, hemiSky: '#bfe0ff', hemiGround: '#a0956c', hemiI: 1.2,
+    horizon: '#e4edf3', top: '#1a5bd0', mid: '#67aef0', fog: [650, 4400], cloud: '#ffffff', exposure: 1.02,
+  },
+  sunset: {
+    sunDir: [-0.85, 0.14, 0.3], sun: '#ff9a4e', sunI: 3.0, hemiSky: '#ffcaa0', hemiGround: '#5a4a3a', hemiI: 0.85,
+    horizon: '#ffb37f', top: '#262c6c', mid: '#e5838e', fog: [520, 3800], cloud: '#ffbd98', exposure: 1.1,
+  },
+};
+/** Scenery sets: colours of the ground and track furniture, plus which props a circuit gets. */
+const THEMES = {
+  park: {
+    grass: 'rgb(74,122,52)', grassTint: '#d6e6c4', mow: ['rgb(86,142,58)', 'rgb(70,120,48)'], asphalt: 'rgb(62,64,70)',
+    curb: ['#e53935', '#f5f5f5'], gravel: 'rgb(190,164,112)', mountains: 'all', sea: false, trees: 'conifer', barrier: 'tyres',
+    wall: '#d3d7de', building: '#c3c8d0', roof: '#e7eaf0', tower: '#d9dde4', clouds: 16, tod: TIME_OF_DAY,
+    hills: ['#6f8aa0', '#a9bccb', '#8aa0b8', '#c4d0dc'],
+  },
+  coast: {
+    grass: 'rgb(146,148,92)', grassTint: '#ece3bc', mow: ['rgb(150,160,90)', 'rgb(132,142,80)'], asphalt: 'rgb(80,80,84)',
+    curb: ['#1f6bff', '#f5f5f5'], gravel: 'rgb(216,198,150)', mountains: 'land', sea: true, trees: 'palm', barrier: 'tecpro',
+    wall: '#f1ece2', building: '#efe9dc', roof: '#c95b3a', tower: '#f4efe6', clouds: 9, tod: TIME_OF_DAY_COAST,
+    hills: ['#9aa39a', '#d9dcd2', '#b3b9b0', '#e6e8e2'],
+  },
+};
+
 export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } = {}) {
-  const T = makeTextures();
+  const theme = THEMES[track.profile && track.profile.theme] || THEMES.park;
+  const T = makeTextures(theme);
   const root = new THREE.Group();
   scene.add(root);
   const disposables = [];
   const rand = mulberry32(2024);
   const { N, length, hw, barL, barR } = track;
 
-  const horizon = new THREE.Color('#e9dcc6');
+  const horizon = new THREE.Color(theme.tod.day.horizon);
   scene.background = horizon.clone();
   scene.fog = new THREE.Fog(horizon, 450, 3300);
 
@@ -300,7 +333,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   // clouds
   const clouds = [];
   const cloudMat = new THREE.SpriteMaterial({ map: T.cloud, transparent: true, opacity: 0.85, depthWrite: false, fog: false });
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < theme.clouds; i++) {
     const s = new THREE.Sprite(cloudMat);
     const a = rand() * Math.PI * 2, r = 700 + rand() * 1800;
     s.position.set(Math.cos(a) * r, 260 + rand() * 260, Math.sin(a) * r);
@@ -315,19 +348,21 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   const centre = { x: (minX + maxX) / 2, z: (minZ + maxZ) / 2 };
   T.grass.repeat.set(500, 500);
   // tessellated: giant triangles lose depth precision near the camera and can z-fight with the track
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000, 80, 80), new THREE.MeshStandardMaterial({ map: T.grass, roughness: 1, color: '#d6e6c4' }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000, 80, 80), new THREE.MeshStandardMaterial({ map: T.grass, roughness: 1, color: theme.grassTint }));
   ground.rotation.x = -Math.PI / 2; ground.position.y = -0.12; ground.receiveShadow = true;
   root.add(ground);
 
   for (let layer = 0; layer < 2; layer++) {
     const SEG = 160, ringR = [1700, 1950, 2250, 2700].map((r) => r + layer * 450);
     const pos = [], col = [], idx = [];
-    const c0 = new THREE.Color(layer ? '#8aa0b8' : '#6f8aa0'), c1 = new THREE.Color(layer ? '#c4d0dc' : '#a9bccb');
+    const c0 = new THREE.Color(theme.hills[layer ? 2 : 0]), c1 = new THREE.Color(theme.hills[layer ? 3 : 1]);
     for (let r = 0; r < ringR.length; r++) {
       for (let s = 0; s <= SEG; s++) {
         const a = (s / SEG) * Math.PI * 2;
         const n1 = Math.sin(a * 5 + layer * 2) * 0.5 + Math.sin(a * 11 + 1.3 * layer) * 0.3 + Math.sin(a * 23) * 0.15 + 0.7;
-        const hgt = [-5, 90, 210, 40][r] * (0.5 + 0.7 * n1) * (layer ? 1.4 : 1);
+        let hgt = [-5, 90, 210, 40][r] * (0.5 + 0.7 * n1) * (layer ? 1.4 : 1);
+        // coast: the hills stay inland (-z), towards the sea (+z) the horizon is open
+        if (theme.mountains === 'land') hgt *= Math.max(0, Math.min(1, (-Math.sin(a) + 0.25) / 0.5));
         pos.push(centre.x + Math.cos(a) * ringR[r], hgt, centre.z + Math.sin(a) * ringR[r]);
         const t = Math.max(0, Math.min(1, hgt / 300));
         const c = c0.clone().lerp(c1, t);
@@ -344,6 +379,52 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     g.setIndex(idx); g.computeVertexNormals();
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: true }));
     root.add(m);
+  }
+
+  // ---------------- sea, beach, harbour (coast)
+  const seaZ = maxZ + 170;
+  let seaMat = null;
+  if (theme.sea) {
+    T.sea.repeat.set(140, 70);
+    seaMat = new THREE.MeshStandardMaterial({ map: T.sea, color: '#5fb0e0', roughness: 0.22, metalness: 0.15 });
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(14000, 7000), seaMat);
+    sea.receiveShadow = false; sea.frustumCulled = false;
+    sea.rotation.x = -Math.PI / 2; sea.position.set(centre.x, 0.22, seaZ + 3500); root.add(sea);
+    const beach = new THREE.Mesh(new THREE.PlaneGeometry(14000, 150), new THREE.MeshStandardMaterial({ color: '#e9dcae', roughness: 1, map: T.gravel }));
+    T.gravel.repeat.set(400, 6);
+    beach.rotation.x = -Math.PI / 2; beach.position.set(centre.x, 0.12, seaZ - 60); root.add(beach);
+    const foam = new THREE.Mesh(new THREE.PlaneGeometry(14000, 6), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7 }));
+    foam.rotation.x = -Math.PI / 2; foam.position.set(centre.x, 0.3, seaZ + 1); root.add(foam);
+    // pier with a line of lamps
+    const pierMat = new THREE.MeshStandardMaterial({ color: '#8a7a62', roughness: 0.9 });
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(8, 0.8, 260), pierMat);
+    pier.position.set(centre.x + 260, 2.2, seaZ + 110); pier.castShadow = true; root.add(pier);
+    const postGeo = new THREE.CylinderGeometry(0.35, 0.4, 3, 6);
+    const posts = new THREE.InstancedMesh(postGeo, pierMat, 28);
+    const pm = new THREE.Matrix4();
+    for (let k = 0; k < 28; k++) { pm.makeTranslation(centre.x + 260 + (k % 2 ? 3.4 : -3.4), 0.9, seaZ - 10 + Math.floor(k / 2) * 18); posts.setMatrixAt(k, pm); }
+    root.add(posts);
+    // lighthouse on a rock at the end of the bay
+    const rockX = minX - 180, rockZ = seaZ + 40;
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(26, 1), new THREE.MeshStandardMaterial({ color: '#6d6a62', roughness: 1, flatShading: true }));
+    rock.position.set(rockX, -6, rockZ); rock.scale.set(1.6, 0.6, 1.2); root.add(rock);
+    const lhMat = new THREE.MeshStandardMaterial({ color: '#f6f3ea', roughness: 0.7 });
+    const lh = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 4.4, 30, 14), lhMat); lh.position.set(rockX, 22, rockZ); lh.castShadow = true; root.add(lh);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 3.9, 5, 14), new THREE.MeshStandardMaterial({ color: '#d8352c', roughness: 0.7 })); band.position.set(rockX, 20, rockZ); root.add(band);
+    const lamp = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 3.2, 12), new THREE.MeshStandardMaterial({ color: '#2a2d36', roughness: 0.3, metalness: 0.6 })); lamp.position.set(rockX, 38.5, rockZ); root.add(lamp);
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 8), new THREE.MeshBasicMaterial({ color: '#fff3b0' })); glow.position.set(rockX, 38.5, rockZ); root.add(glow);
+    // sailing boats out in the bay
+    const hull = new THREE.BoxGeometry(2.6, 1.2, 7); hull.translate(0, 0.5, 0);
+    const mast = new THREE.CylinderGeometry(0.08, 0.1, 11, 5); mast.translate(0, 6, 0.5);
+    const sail = new THREE.BoxGeometry(0.06, 7, 3.2); sail.translate(0, 7, -1.2);
+    const boats = new THREE.InstancedMesh(mergeGeometries([hull, mast, sail]), new THREE.MeshStandardMaterial({ color: '#f4f4f4', roughness: 0.6 }), 10);
+    const bm4 = new THREE.Matrix4(), bq = new THREE.Quaternion();
+    for (let k = 0; k < 10; k++) {
+      bq.setFromEuler(new THREE.Euler(0, rand() * 6.28, (rand() - 0.5) * 0.1));
+      bm4.compose(new THREE.Vector3(minX - 300 + rand() * (maxX - minX + 600), 0, seaZ + 120 + rand() * 650), bq, new THREE.Vector3(1, 1, 1));
+      boats.setMatrixAt(k, bm4);
+    }
+    root.add(boats);
   }
 
   // ---------------- track surfaces
@@ -479,7 +560,19 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
       tyreSpots.push([track.cx[i] + track.nx[i] * lat, track.cz[i] + track.nz[i] * lat, i]);
     }
   });
-  if (tyreSpots.length) {
+  if (tyreSpots.length && theme.barrier === 'tecpro') {
+    // TecPro-style blocks: one box per spot, blue and white
+    const blockGeo = new THREE.BoxGeometry(1.1, 1.05, 1.1); blockGeo.translate(0, 0.52, 0);
+    const inst = new THREE.InstancedMesh(blockGeo, new THREE.MeshStandardMaterial({ roughness: 0.7 }), tyreSpots.length);
+    const m4 = new THREE.Matrix4(), c = new THREE.Color();
+    tyreSpots.forEach(([x, z, i], k) => {
+      m4.makeRotationY(track.psi[i]); m4.setPosition(x, 0, z);
+      inst.setMatrixAt(k, m4);
+      inst.setColorAt(k, c.set(Math.floor(k / 3) % 2 ? '#1f6bff' : '#f4f4f4'));
+    });
+    inst.castShadow = false; inst.receiveShadow = true;
+    root.add(inst);
+  } else if (tyreSpots.length) {
     const tyreGeo = new THREE.CylinderGeometry(0.52, 0.52, 0.36, 14);
     const tyreMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
     const inst = new THREE.InstancedMesh(tyreGeo, tyreMat, tyreSpots.length * 3);
@@ -519,9 +612,9 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     const u = -144 + bayLen * (k + 0.5);
     const g = new THREE.BoxGeometry(11, 5.6, bayLen - 0.2);
     const p = track.pointAt(u, garageLat);
-    const front = new THREE.MeshStandardMaterial({ map: garageTexture(team, k), roughness: 0.7 });
-    const side = new THREE.MeshStandardMaterial({ color: '#c3c8d0', roughness: 0.85 });
-    const m = new THREE.Mesh(g, [front, side, new THREE.MeshStandardMaterial({ color: '#dfe3ea' }), side, side, side]);
+    const front = new THREE.MeshStandardMaterial({ map: garageTexture(team, k, theme.wall), roughness: 0.7 });
+    const side = new THREE.MeshStandardMaterial({ color: theme.building, roughness: 0.85 });
+    const m = new THREE.Mesh(g, [front, side, new THREE.MeshStandardMaterial({ color: theme.roof }), side, side, side]);
     m.position.set(p.x, 2.8, p.z); m.rotation.y = p.heading;
     m.castShadow = true; m.receiveShadow = true;
     root.add(m);
@@ -536,7 +629,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   });
   // race control tower behind the garages
   const towerLat = garageLat + 17;
-  const towerMats = [new THREE.MeshStandardMaterial({ map: T.glass, roughness: 0.2, metalness: 0.4 }), ...Array(5).fill(0).map(() => new THREE.MeshStandardMaterial({ color: '#d9dde4', roughness: 0.8 }))];
+  const towerMats = [new THREE.MeshStandardMaterial({ map: T.glass, roughness: 0.2, metalness: 0.4 }), ...Array(5).fill(0).map(() => new THREE.MeshStandardMaterial({ color: theme.tower, roughness: 0.8 }))];
   const tower = new THREE.Mesh(new THREE.BoxGeometry(14, 17, 60), towerMats);
   const tp = track.pointAt(0, towerLat);
   tower.position.set(tp.x, 8.5, tp.z); tower.rotation.y = tp.heading; tower.castShadow = true; tower.receiveShadow = true;
@@ -657,7 +750,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   if (crowdGeos.length) {
     const crowdMesh = new THREE.Mesh(mergeGeometries(crowdGeos), new THREE.MeshStandardMaterial({ map: T.crowd, roughness: 0.9 }));
     crowdMesh.receiveShadow = true; crowdMesh.castShadow = true; root.add(crowdMesh);
-    const roofMesh = new THREE.Mesh(mergeGeometries(roofGeos), new THREE.MeshStandardMaterial({ color: '#e7eaf0', roughness: 0.6 }));
+    const roofMesh = new THREE.Mesh(mergeGeometries(roofGeos), new THREE.MeshStandardMaterial({ color: theme.roof, roughness: 0.6 }));
     roofMesh.castShadow = true; root.add(roofMesh);
     const steelMesh = new THREE.Mesh(mergeGeometries(steelGeos), new THREE.MeshStandardMaterial({ color: '#6b717c', roughness: 0.5, metalness: 0.5 }));
     root.add(steelMesh);
@@ -712,10 +805,12 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   const treeSpots = [];
   const sx = [], sz = [], sPit = [];
   for (let i = 0; i < N; i += 2) { sx.push(track.cx[i]); sz.push(track.cz[i]); const u = track.sToU(track.S[i]); sPit.push(Math.abs(u) < 330 ? 1 : 0); }
-  for (let attempt = 0; attempt < 7000 && treeSpots.length < 900; attempt++) {
+  const wantTrees = theme.trees === 'palm' ? 520 : 900;
+  for (let attempt = 0; attempt < 7000 && treeSpots.length < wantTrees; attempt++) {
     const x = minX - 420 + rand() * (maxX - minX + 840);
     const z = minZ - 420 + rand() * (maxZ - minZ + 840);
     let ok = true;
+    if (theme.sea && z > seaZ - 150) ok = false;   // nothing grows on the beach or in the water
     for (let k = 0; k < sx.length; k++) {
       const dx = x - sx[k], dz = z - sz[k];
       const need = sPit[k] ? 85 : 40;
@@ -730,7 +825,33 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     }
     if (ok) treeSpots.push([x, z, 0.8 + rand() * 1.1, rand()]);
   }
-  if (treeSpots.length) {
+  if (treeSpots.length && theme.trees === 'palm') {
+    // palms (every third spot is a rock or a shrub instead)
+    const trunkGeo = new THREE.CylinderGeometry(0.2, 0.34, 8, 6); trunkGeo.translate(0, 4, 0);
+    const fronds = [];
+    for (let f = 0; f < 7; f++) {
+      const b = new THREE.BoxGeometry(0.7, 0.07, 3.6);
+      b.translate(0, 0, 1.6); b.rotateX(0.55); b.rotateY((f / 7) * Math.PI * 2); b.translate(0, 8.2, 0);
+      fronds.push(b);
+    }
+    const nuts = new THREE.SphereGeometry(0.3, 6, 5); nuts.translate(0, 7.9, 0.3); fronds.push(nuts);
+    const frondGeo = mergeGeometries(fronds);
+    const palms = treeSpots.filter((_, k) => k % 3 !== 0), rocks = treeSpots.filter((_, k) => k % 6 === 0), shrubs = treeSpots.filter((_, k) => k % 6 === 3);
+    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: '#8a6e4a', roughness: 1 }), palms.length);
+    const leaves = new THREE.InstancedMesh(frondGeo, new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true, side: THREE.DoubleSide }), palms.length);
+    const m4 = new THREE.Matrix4(), col = new THREE.Color(), q = new THREE.Quaternion();
+    palms.forEach(([x, z, sc2, r], k) => {
+      q.setFromEuler(new THREE.Euler((r - 0.5) * 0.2, r * 6.28, (r - 0.5) * 0.2));   // palms lean a little
+      m4.compose(new THREE.Vector3(x, 0, z), q, new THREE.Vector3(sc2, sc2 * (0.85 + r * 0.5), sc2));
+      trunks.setMatrixAt(k, m4); leaves.setMatrixAt(k, m4);
+      leaves.setColorAt(k, col.setHSL(0.24 + r * 0.06, 0.5, 0.26 + r * 0.1));
+    });
+    const rockMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.4, 0), new THREE.MeshStandardMaterial({ color: '#8f8a80', roughness: 1, flatShading: true }), rocks.length);
+    rocks.forEach(([x, z, sc2, r], k) => { q.setFromEuler(new THREE.Euler(r * 3, r * 6.28, 0)); m4.compose(new THREE.Vector3(x, 0.3, z), q, new THREE.Vector3(sc2 * 1.4, sc2 * 0.8, sc2)); rockMesh.setMatrixAt(k, m4); });
+    const shrubMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1.1, 7, 5), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), shrubs.length);
+    shrubs.forEach(([x, z, sc2, r], k) => { m4.makeScale(sc2 * 1.5, sc2 * 0.8, sc2 * 1.3); m4.setPosition(x, 0.3, z); shrubMesh.setMatrixAt(k, m4); shrubMesh.setColorAt(k, col.setHSL(0.2 + r * 0.05, 0.35, 0.3)); });
+    root.add(trunks, leaves, rockMesh, shrubMesh);
+  } else if (treeSpots.length) {
     const trunkGeo = new THREE.CylinderGeometry(0.35, 0.5, 4, 6); trunkGeo.translate(0, 2, 0);
     const c1 = new THREE.ConeGeometry(3.4, 7, 7); c1.translate(0, 7, 0);
     const c2 = new THREE.ConeGeometry(2.6, 6, 7); c2.translate(0, 11, 0);
@@ -752,7 +873,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     root, sun, sunDir, startLights, stands,
     /** 'day' | 'sunset': re-tints sun, sky, fog and clouds. */
     setTimeOfDay(name) {
-      const P = TIME_OF_DAY[name] || TIME_OF_DAY.day;
+      const P = theme.tod[name] || theme.tod.day;
       sunDir.set(...P.sunDir).normalize();
       sun.color.set(P.sun); sun.intensity = P.sunI;
       hemi.color.set(P.hemiSky); hemi.groundColor.set(P.hemiGround); hemi.intensity = P.hemiI;
@@ -773,6 +894,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     update(dt, camera, focus) {
       sky.position.copy(camera.position);
       clouds.forEach((c, i) => { c.position.x += dt * (4 + (i % 4)); if (c.position.x > 2800) c.position.x = -2800; });
+      if (seaMat) { seaMat.map.offset.x += dt * 0.004; seaMat.map.offset.y += dt * 0.0025; }
       if (focus) {
         // snap shadow frustum to texel size to avoid shimmering
         const texel = 96 / 2048;

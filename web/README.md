@@ -34,7 +34,7 @@ npm run build      # produces dist/index.html
 
 ### Modes, aids & progression
 
-- **Tracks**: *Rove Park* (3.7 km, technical) and *Vela Coast* (4.1 km, fast and flowing, long straights). Records, ghosts and medal times are kept per track.
+- **Tracks**: *Rove Park* (3.7 km, technical, parkland with forest and mountains) and *Vela Coast* (4.1 km, fast and flowing, long straights; its own scenery: sea and beach beyond the back straight, pier, lighthouse, boats, palms, rocks, blue-white curbs, TecPro barriers, white paddock buildings). Each circuit profile picks a scenery theme in `tracks.js`. Records, ghosts and medal times are kept per track.
 - **Time trial**: you alone on track, endless laps. Your best lap is saved and replayed as a translucent **ghost**. Medals per track (Rove Park: Gold 1:09.5, Silver 1:13.5, Bronze 1:19.0; Vela Coast: Gold 1:03.0, Silver 1:06.5, Bronze 1:11.5).
 - **Gearbox** (Options): automatic, or manual with E / Q, paddles RB / LB on a gamepad. In manual the engine pulls weakly below the gear's working band and hits the limiter at the top; a downshift that would over-rev is refused.
 - **DRS** opens by itself whenever race control allows it (from lap 2, within 1 s of the car ahead at the detection point, not under yellow / VSC / SC) and closes when you brake.

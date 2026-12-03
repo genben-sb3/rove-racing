@@ -313,11 +313,16 @@
 .trialbox .tb-ghost { color: #9fd8ff; }
 .trialbox .medal { font-size: inherit; }
 .speedfx { inset: 0; pointer-events: none; opacity: 0; transition: opacity .25s;
+  /* own compositor layer: the gradients rasterise once, only opacity / transform change per frame */
+  will-change: opacity, transform; transform: translateZ(0); contain: strict;
   background:
     radial-gradient(ellipse at 50% 55%, rgba(0,0,0,0) 38%, rgba(0,0,0,.55) 100%),
     repeating-conic-gradient(from 0deg at 50% 52%, rgba(255,255,255,0) 0deg 5deg, rgba(255,255,255,.22) 5.4deg, rgba(255,255,255,0) 6deg 11deg);
   -webkit-mask-image: radial-gradient(ellipse at 50% 52%, transparent 30%, #000 75%); mask-image: radial-gradient(ellipse at 50% 52%, transparent 30%, #000 75%);
-  animation: speedjit .12s steps(2) infinite; }
+  animation: speedjit .12s steps(2) infinite; animation-play-state: paused; }
+.speedfx.on { animation-play-state: running; }
+/* phones: a plain vignette, no conic speed lines, no mask, no jitter animation (they cost a lot of fill rate) */
+.touch-on .speedfx { background: radial-gradient(ellipse at 50% 55%, rgba(0,0,0,0) 40%, rgba(0,0,0,.5) 100%); -webkit-mask-image: none; mask-image: none; animation: none; }
 @keyframes speedjit { 50% { transform: rotate(1.6deg) scale(1.02); } }
 @media (orientation: landscape) and (max-height: 520px) {
   .touch-on .record { align-items: flex-start; }
