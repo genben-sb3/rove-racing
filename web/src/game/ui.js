@@ -82,6 +82,7 @@ const TEMPLATE = `
   <div class="toast" role="status" aria-live="polite"></div>
   <div class="cp"></div>
   <div class="speedfx" aria-hidden="true"></div>
+  <div class="visor" aria-hidden="true"></div>
   <div class="pitstop" hidden>
     <div class="ps-title">PIT STOP</div>
     <div class="ps-time">0.0</div>

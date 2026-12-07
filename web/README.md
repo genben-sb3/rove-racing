@@ -27,7 +27,7 @@ npm run build      # produces dist/index.html
 | A / ← , D / → | Steer |
 | Space | Handbrake (drift) |
 | E / Q (or RB / LB) | Shift up / down (manual gearbox, Options) |
-| C | Cycle camera: Chase → Far chase → Hood → Cockpit (detailed wheel with live display, hands, mirrors, halo pillar) |
+| C | Cycle camera: Chase → Far chase → Hood → Cockpit |
 | R | Reset onto the track (if stuck) |
 | Esc / P | Pause |
 | M | Mute |
@@ -38,6 +38,7 @@ npm run build      # produces dist/index.html
 - **Time trial**: you alone on track, endless laps. Your best lap is saved and replayed as a translucent **ghost**. Medals per track (Rove Park: Gold 1:09.5, Silver 1:13.5, Bronze 1:19.0; Vela Coast: Gold 1:03.0, Silver 1:06.5, Bronze 1:11.5).
 - **Gearbox** (Options): automatic, or manual with E / Q, paddles RB / LB on a gamepad. In manual the engine pulls weakly below the gear's working band and hits the limiter at the top; a downshift that would over-rev is refused.
 - **DRS** opens by itself whenever race control allows it (from lap 2, within 1 s of the car ahead at the detection point, not under yellow / VSC / SC) and closes when you brake.
+- **Cockpit view** (`cockpit.js`): real-world steering wheel with carbon body, suede grips, LCD (position, lap, gear, speed, last / best lap, DRS, tyre temperatures, pit limiter and penalty banners), rev strip with flag LEDs, twelve labelled backlit buttons, five rotary dials with scales, shift and clutch paddles, quick-release boss; gloved hands with fingers, forearms in the suit; padded head surround, six-point harness, dash cowl with wind deflector, halo pillar and ring, pitot tube; live mirrors rendered from behind the car (desktop, or High quality on phones); helmet visor frame overlay.
 - **Music**: a generated action loop, or your own audio files (Options → Own music). Game sounds are kept quiet and sparse.
 - **Controller / wheel** (Options): standard gamepads work out of the box; a steering wheel is set up by pressing *Assign* and moving the control (steering axis, throttle and brake pedals as axes or buttons), plus a steering range (full / ½ / ⅓ of the axis for 900° wheels). Rumble on crashes where supported.
 - **Racing line** (on/off, also in the pause menu): coloured by your speed vs. the target speed ahead: green = go, yellow = at the limit, red = brake now.

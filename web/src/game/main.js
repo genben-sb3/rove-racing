@@ -464,9 +464,33 @@ export function createGame(container) {
     ui.el.camName.textContent = name;
     updateCockpitVisibility();
   }
+  // live mirrors for the cockpit view: a small render target seen from behind the driver's head
+  const mirrorRT = new THREE.WebGLRenderTarget(384, 128, { depthBuffer: true });
+  mirrorRT.texture.colorSpace = THREE.SRGBColorSpace;
+  const mirrorCam = new THREE.PerspectiveCamera(78, 3, 0.5, 900);
+  let mirrorsLive = false, mirrorFrame = 0;
   function updateCockpitVisibility() {
     const p = race && models.get(race.player.id);
-    if (p) p.setCockpit(rig.isCockpit && state !== 'title' && state !== 'results');
+    const on = rig.isCockpit && state !== 'title' && state !== 'results';
+    if (p) p.setCockpit(on);
+    ui.root.classList.toggle('cockpit', on);
+    // phones only get live mirrors on the High preset (an extra scene render per other frame)
+    const want = on && (!IS_MOBILE || settings.quality === 'high');
+    if (want !== mirrorsLive) { mirrorsLive = want; if (p) p.setMirrorTexture(want ? mirrorRT.texture : null); }
+  }
+  function renderMirrors() {
+    if (!mirrorsLive || !race || (mirrorFrame++ & 1)) return;
+    const p = race.player;
+    const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+    // above the airbox, looking back over the rear wing: what the two mirrors share
+    mirrorCam.position.set(p.x - fx * 0.3, 1.22, p.z - fz * 0.3);
+    mirrorCam.lookAt(p.x - fx * 40, 0.95, p.z - fz * 40);
+    mirrorCam.fov = 92; mirrorCam.updateProjectionMatrix();
+    const fogWas = scene.fog; scene.fog = null;
+    renderer.setRenderTarget(mirrorRT);
+    renderer.render(scene, mirrorCam);
+    renderer.setRenderTarget(null);
+    scene.fog = fogWas;
   }
 
   function toggleSound() {
@@ -740,6 +764,7 @@ export function createGame(container) {
     last = now;
     timeAcc += dt;
     update(dt);
+    renderMirrors();
     renderer.render(scene, camera);
     monitor(dt);
   }
@@ -868,6 +893,7 @@ export function createGame(container) {
     get camera() { return camera; },
     get settings() { return settings; },
     get track() { return track; }, get world() { return world; }, ui, input, rig, scene, renderer,
+    mirrorRT, mirrorCam,
     startRace, togglePause, quitToTitle, finalizeRace,
     dispose() {
       disposed = true;
@@ -885,6 +911,7 @@ export function createGame(container) {
       fx.dispose();
       world.dispose();
       ui.dispose();
+      mirrorRT.dispose();
       renderer.dispose();
       renderer.forceContextLoss && renderer.forceContextLoss();
     },
