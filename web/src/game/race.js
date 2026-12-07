@@ -3,7 +3,7 @@ import { TEAMS, DRIVERS, PLAYER, DIFFICULTY, GRID_SIZE, PLAYER_GRID_SLOT, CHECKP
 import { Car, stepCar, collideWalls, collideCars } from './physics.js';
 import { AIDriver } from './ai.js';
 import { mulberry32 } from './util.js';
-import { freshTyres, wearMultiplier, FUEL_PER_LAP, COMPOUNDS } from './tyres.js';
+import { freshTyres, wearMultiplier, FUEL_PER_LAP, COMPOUNDS, setTrackProfile } from './tyres.js';
 import { initPit, updatePit, aiStrategy } from './pit.js';
 import { initRaceControl, handleIncidents, updateRaceControl, trafficCars } from './raceControl.js';
 import { initRules, updateRules, onFinish, POINTS } from './rules.js';
@@ -15,6 +15,7 @@ export class Race {
   constructor(track, settings) {
     this.track = track;
     this.settings = settings;
+    if (track.profile) setTrackProfile(track.profile);   // tyre nomination + abrasion of this circuit (as in C++)
     this.trial = settings.mode === 'trial';   // time trial: player alone, endless laps
     this.laps = this.trial ? Infinity : settings.laps;
     this.state = 'grid';        // grid | racing

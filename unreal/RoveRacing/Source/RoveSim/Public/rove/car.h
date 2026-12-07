@@ -70,6 +70,7 @@ class ROVESIM_API Car {
 
   // kinematic state
   double x = 0, z = 0, heading = 0;
+  double y = 0;   // road height under the car (hills; derived, for rendering / cameras)
   double vx = 0, vz = 0;
   double yawRate = 0, spin = 0;
   double steer = 0, throttle = 0, brake = 0, hb = 0;

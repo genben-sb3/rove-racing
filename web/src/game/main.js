@@ -217,7 +217,8 @@ export function createGame(container) {
     disposeGhostCar();
     if (!ghost) return;
     const team = TEAMS.find((t) => t.id === ghost.teamId) || race.player.team;
-    ghostCar = new GhostCar(scene, ghost, team);
+    const tq = {};
+    ghostCar = new GhostCar(scene, ghost, team, (x, z) => track.query(x, z, -1, tq).h || 0);
   }
 
   // ------------------------------------------------------------------ quality / resize
@@ -307,6 +308,7 @@ export function createGame(container) {
 
   // ------------------------------------------------------------------ crashes: debris, safety car
   const debrisVis = new Map();   // debris id -> { g, y, vy, base, tumble }
+  const debrisQ = {};
   let scModel = null, scLights = null;
   function clearRaceControlVisuals() {
     debrisVis.forEach((v) => scene.remove(v.g));
@@ -328,14 +330,14 @@ export function createGame(container) {
         v = { g, base: wheel ? 0.34 : 0.08, y: wheel ? 0.4 : 0.35, vy: wheel ? 6 : 3.5, tumble: 0, wheel };
         scene.add(g);
         debrisVis.set(d.id, v);
-        fx.sparks(d.x, d.z, 16);
+        fx.sparks(d.x, d.z, 16, 0, 0, track.query(d.x, d.z, -1, debrisQ).h || 0);
       }
       // vertical bounce + tumbling (visual only; the sim tracks x/z)
       v.vy -= 18 * dt; v.y += v.vy * dt;
       if (v.y < v.base) { v.y = v.base; v.vy = Math.abs(v.vy) > 1.2 ? -v.vy * 0.35 : 0; }
       const airborne = v.y > v.base + 0.01;
       v.tumble += (airborne ? 9 : Math.hypot(d.vx, d.vz) * 1.5) * dt;
-      v.g.position.set(d.x, v.y, d.z);
+      v.g.position.set(d.x, v.y + (track.query(d.x, d.z, -1, debrisQ).h || 0), d.z);
       v.g.rotation.set(v.wheel ? 0 : Math.sin(v.tumble) * 0.6, d.rot, v.wheel ? Math.PI / 2 : v.tumble * 0.4);
     }
     debrisVis.forEach((v, id) => { if (!alive.has(id)) { scene.remove(v.g); debrisVis.delete(id); } });
@@ -536,7 +538,7 @@ export function createGame(container) {
           const dx = e.x - camera.position.x, dz = e.z - camera.position.z;
           const near = 1 / (1 + (Math.hypot(dx, dz) / 40) ** 2);
           audio.impact(e.strength, involved ? 1 : near * 0.8);
-          fx.sparks(e.x, e.z, e.strength);
+          fx.sparks(e.x, e.z, e.strength, 0, 0, (e.car || e.a).y || 0);
           if (involved) { rig.addShake(Math.min(0.9, e.strength / 20)); if (e.strength > 2) vibrate(Math.min(90, 15 + e.strength * 4)); }
           break;
         }
@@ -578,7 +580,7 @@ export function createGame(container) {
           if (e.car === player) ui.toast('Back on track', '', 1200);
           break;
         case 'part':
-          fx.sparks(e.x, e.z, 18);
+          fx.sparks(e.x, e.z, 18, 0, 0, e.car.y || 0);
           if (e.car === player) { rig.addShake(0.8); vibrate([40, 30, 80]); }
           break;
         case 'penalty':
@@ -755,7 +757,7 @@ export function createGame(container) {
   // ------------------------------------------------------------------ main loop
   let raf = 0, last = performance.now();
   let fpsAcc = 0, fpsFrames = 0, lowFpsTime = 0;
-  const focus = { x: gridCenter.x, z: gridCenter.z };
+  const focus = { x: gridCenter.x, y: gridCenter.y || 0, z: gridCenter.z };
 
   function frame(now) {
     if (disposed) return;
@@ -774,7 +776,7 @@ export function createGame(container) {
     switch (state) {
       case 'title': {
         rig.updateOrbit(dt, gridCenter, 40);
-        focus.x = gridCenter.x; focus.z = gridCenter.z;
+        focus.x = gridCenter.x; focus.y = gridCenter.y || 0; focus.z = gridCenter.z;
         break;
       }
       case 'countdown': {
@@ -829,8 +831,8 @@ export function createGame(container) {
         break;
       case 'results': {
         const c = race.order[0];
-        rig.updateOrbit(dt, { x: p.x, z: p.z }, 16);
-        focus.x = p.x; focus.z = p.z; void c;
+        rig.updateOrbit(dt, { x: p.x, y: p.y, z: p.z }, 16);
+        focus.x = p.x; focus.y = p.y || 0; focus.z = p.z; void c;
         break;
       }
       default: break;
@@ -858,7 +860,7 @@ export function createGame(container) {
     const lean = settings.controls === 'tilt' && ui.touchMode && input.tilt.alive ? Math.max(-0.6, Math.min(0.6, input.tilt.angle)) : 0;
     horizon += (lean - horizon) * Math.min(1, 12 * dt);
     if (Math.abs(horizon) > 0.001) camera.rotateZ(-horizon);
-    focus.x = p.x; focus.z = p.z;
+    focus.x = p.x; focus.y = p.y || 0; focus.z = p.z;
   }
 
   // adaptive quality (Auto mode only)

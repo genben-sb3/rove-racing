@@ -52,8 +52,9 @@ export class CameraRig {
     this.time += dt;
     this.orbitAngle += dt * 0.1;
     const a = this.orbitAngle;
-    this.desired.set(center.x + Math.cos(a) * radius, 9 + Math.sin(this.time * 0.25) * 2.5, center.z + Math.sin(a) * radius);
-    this.desiredLook.set(center.x, 1.2, center.z);
+    const cy = center.y || 0;
+    this.desired.set(center.x + Math.cos(a) * radius, cy + 9 + Math.sin(this.time * 0.25) * 2.5, center.z + Math.sin(a) * radius);
+    this.desiredLook.set(center.x, cy + 1.2, center.z);
     const k = 1 - Math.exp(-4 * dt);
     this.pos.lerp(this.desired, this.pos.lengthSq() === 0 ? 1 : k);
     this.look.lerp(this.desiredLook, k);
@@ -92,20 +93,24 @@ export class CameraRig {
     if (mode === 0 || mode === 1) {
       const dist = mode === 0 ? 7.3 + sp * 1.4 : 12.5 + sp * 2;
       const height = mode === 0 ? 2.45 + sp * 0.35 : 4.8 + sp * 0.6;
-      this.desired.set(car.x - sx * dist, height, car.z - cz * dist);
+      const cy = car.y || 0;
+      this.desired.set(car.x - sx * dist, height + cy, car.z - cz * dist);
       lookDist = mode === 0 ? 7 : 9; lookH = mode === 0 ? 0.85 : 0.6;
       fov = (mode === 0 ? 62 : 58) + sp * 16;
-      this.desiredLook.set(car.x + sx * lookDist, lookH, car.z + cz * lookDist);
+      this.desiredLook.set(car.x + sx * lookDist, lookH + cy, car.z + cz * lookDist);
       this.setNear(0.3);
     } else {
       // locked to the car: hood or driver's eyes
       const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-      const off = mode === 2 ? [1.12, 0.35] : [0.93, -0.12];
+      const off = mode === 2 ? [1.12, 0.35] : [0.99, -0.1];   // driver's eyes: high enough to see the road over the wheel
       // slight yaw lead so the view looks into corners
       const lead = clamp(-(car.yawRate + car.spin) * 0.08, -0.12, 0.12);
       const ch = this.heading + lead;
-      this.desired.set(car.x + fx * off[1], off[0], car.z + fz * off[1]);
-      this.desiredLook.set(this.desired.x + Math.sin(ch) * 30, off[0] - (mode === 2 ? 0.9 : 0.5), this.desired.z + Math.cos(ch) * 30);
+      const cy = car.y || 0;
+      // the view pitches with the road so crests and dips read like they do from the seat
+      const slope = car.q ? car.q.slope || 0 : 0;
+      this.desired.set(car.x + fx * off[1], off[0] + cy, car.z + fz * off[1]);
+      this.desiredLook.set(this.desired.x + Math.sin(ch) * 30, off[0] + cy - (mode === 2 ? 0.9 : 1.1) + slope * 30, this.desired.z + Math.cos(ch) * 30);
       fov = (mode === 2 ? 74 : 82) + sp * 10;
       this.setNear(mode === 3 ? 0.08 : 0.15);
     }

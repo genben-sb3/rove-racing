@@ -23,10 +23,12 @@ struct TrackQuery {
   double hw = 0, barL = 0, barR = 0;
   bool pit = false, wall = false;
   double pitE = 0, pitOuter = 0;
+  double h = 0, slope = 0, vk = 0;   // road height, gradient dh/ds, vertical curvature d2h/ds2 (hills)
 };
 
 struct TrackPoint {
   double x, z, heading, tx, tz;
+  double y = 0;   // road height
 };
 
 struct RacingLine {
@@ -48,6 +50,7 @@ class ROVESIM_API Track {
   int N = 0;
   double length = 0;
   std::vector<double> S, segLen, cx, cz, tx, tz, nx, nz, psi, curv, hw;
+  std::vector<double> h, slope, vk;   // height profile per sample (all zero on a flat circuit)
   std::vector<uint8_t> curbL, curbR;
   std::vector<double> gravelL, gravelR, barL, barR;
   std::vector<uint8_t> pitActive, pitWall;
@@ -60,7 +63,8 @@ class ROVESIM_API Track {
   Surface surface(const TrackQuery& q) const;
   bool inPitLane(const TrackQuery& q) const;
   TrackPoint pointAt(double s, double d = 0) const;
-  struct GridSlot { double s, d, x, z, heading; };
+  double heightAt(double s) const;
+  struct GridSlot { double s, d, x, z, heading; double y = 0; };
   GridSlot gridSlot(int k) const;
 
   static constexpr double CURB_W = 1.6;

@@ -5,7 +5,9 @@ import { Race } from '../src/game/race.js';
 
 const laps = +(process.argv[2] || 5), crashAt = +(process.argv[3] || 30), crashSteer = +(process.argv[4] || 1), seed = +(process.argv[5] || 11);
 const manual = process.argv[6] === 'manual';   // player drives a manual gearbox (fixed shift policy)
-const track = buildTrack();
+const trackId = process.argv[7] || 'park';
+const { trackById } = await import('../src/game/tracks.js');
+const track = buildTrack(trackById(trackId));
 const race = new Race(track, { laps, difficulty: 'normal', teamId: 'vortex', seed, wear: 'race', gearbox: manual ? 'manual' : 'auto' });
 race.start();
 const dt = 1 / 120;

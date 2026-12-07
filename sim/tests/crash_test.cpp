@@ -23,10 +23,11 @@ int main(int argc, char** argv) {
   const double crashAt = argc > 2 ? atof(argv[2]) : 30, crashSteer = argc > 3 ? atof(argv[3]) : 1;
   const uint32_t seed = argc > 4 ? (uint32_t)atoi(argv[4]) : 11;
   const bool manual = argc > 5 && std::string(argv[5]) == "manual";   // player drives a manual gearbox (fixed shift policy)
+  const std::string trackId = argc > 6 ? argv[6] : "park";
   RaceSettings s;
   s.laps = laps; s.difficulty = "normal"; s.teamId = "vortex"; s.seed = seed; s.wear = "race";
   s.gearbox = manual ? "manual" : "auto";
-  Track track;
+  Track track(trackId);
   Race race(track, s);
   race.start();
   const double dt = 1.0 / 120;

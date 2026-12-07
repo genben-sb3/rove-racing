@@ -25,7 +25,12 @@ export function boxFor(track, car) {
 }
 
 /** Lateral position of the pit lane's fast lane at sample i. */
-export const fastLane = (track, i) => track.pitE[i] + 3.2;
+/**
+ * Lateral position to drive in the pit lane at sample i. In the entry funnel the pit road still overlaps
+ * the track, so the lane never pulls a car back towards the centre: it stays near the right edge until
+ * the road has moved out beside the asphalt.
+ */
+export const fastLane = (track, i) => Math.min(track.pitOuter[i] - 2.0, Math.max(track.pitE[i] + 3.2, track.hw[i] - 3.5));
 
 function wrapDs(ds, L) { if (ds > L / 2) ds -= L; else if (ds < -L / 2) ds += L; return ds; }
 

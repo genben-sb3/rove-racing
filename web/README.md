@@ -34,8 +34,9 @@ npm run build      # produces dist/index.html
 
 ### Modes, aids & progression
 
-- **Tracks**: *Rove Park* (3.7 km, technical, parkland with forest and mountains) and *Vela Coast* (4.1 km, fast and flowing, long straights; its own scenery: sea and beach beyond the back straight, pier, lighthouse, boats, palms, rocks, blue-white curbs, TecPro barriers, white paddock buildings). Each circuit profile picks a scenery theme in `tracks.js`. Records, ghosts and medal times are kept per track.
-- **Time trial**: you alone on track, endless laps. Your best lap is saved and replayed as a translucent **ghost**. Medals per track (Rove Park: Gold 1:09.5, Silver 1:13.5, Bronze 1:19.0; Vela Coast: Gold 1:03.0, Silver 1:06.5, Bronze 1:11.5).
+- **Tracks**: *Rove Park* (3.7 km, technical, parkland with forest and mountains), *Vela Coast* (4.1 km, fast and flowing, long straights; sea and beach beyond the back straight, pier, lighthouse, boats, palms, rocks, blue-white curbs, TecPro barriers, white paddock buildings) and *Monte Rove* (3.9 km, hardcore: 58 m of elevation change with a downhill braking zone into a tight first corner, climbing esses, a blind crest, a chicane at the bottom of the hill, a narrow double-apex and a mountain sector; track 18 % narrower outside the pit straight, half the run-off, hardest tyre nomination, abrasive asphalt; alpine scenery with snow-capped mountains). Each circuit profile in `tracks.js` carries the layout, DRS zones, medals, tyre nomination, scenery theme, height profile (keypoints, smooth S-curves), width and run-off scale. Records, ghosts and medal times are kept per track.
+- **Hills** live in the simulation (JS and C++ alike): gravity pulls along the gradient, crests take load off the tyres and compressions add it (grip follows), the AI's speed profile and brake-distance estimate know both, cameras, scenery and effects follow the road height.
+- **Time trial**: you alone on track, endless laps. Your best lap is saved and replayed as a translucent **ghost**. Medals per track (Rove Park: Gold 1:09.5, Silver 1:13.5, Bronze 1:19.0; Vela Coast: Gold 1:03.0, Silver 1:06.5, Bronze 1:11.5; Monte Rove: Gold 1:12.5, Silver 1:16.5, Bronze 1:22.5).
 - **Gearbox** (Options): automatic, or manual with E / Q, paddles RB / LB on a gamepad. In manual the engine pulls weakly below the gear's working band and hits the limiter at the top; a downshift that would over-rev is refused.
 - **DRS** opens by itself whenever race control allows it (from lap 2, within 1 s of the car ahead at the detection point, not under yellow / VSC / SC) and closes when you brake.
 - **Cockpit view** (`cockpit.js`): real-world steering wheel with carbon body, suede grips, LCD (position, lap, gear, speed, last / best lap, DRS, tyre temperatures, pit limiter and penalty banners), rev strip with flag LEDs, twelve labelled backlit buttons, five rotary dials with scales, shift and clutch paddles, quick-release boss; gloved hands with fingers, forearms in the suit; padded head surround, six-point harness, dash cowl with wind deflector, halo pillar and ring, pitot tube; live mirrors rendered from behind the car (desktop, or High quality on phones); helmet visor frame overlay.
@@ -101,7 +102,8 @@ tools/                  headless dev tools (track plot, AI/physics simulation)
 ## Dev tools
 
 ```bash
-node tools/plot-track.mjs coast          # renders tools/track-<id>.png + track stats (park|coast)
+node tools/plot-track.mjs coast          # renders tools/track-<id>.png + track stats (park|coast|monte)
+node tools/track-dump.mjs monte          # samples of height / width / racing line (compare with sim/build/track_dump)
 node tools/sim-test.mjs normal 3 coast   # headless 3-lap AI race (easy|normal|hard, track id)
 node tools/digital-test.mjs   # keyboard-style driver, pit lane and respawn checks
 ```

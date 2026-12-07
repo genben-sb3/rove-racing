@@ -39,12 +39,14 @@ export class Particles {
     scene.add(this.points);
     this.scene = scene;
     for (let i = 0; i < max; i++) this.pos[i * 3 + 1] = -100;
+    this.floor = new Float32Array(max);   // ground height under each particle (hills)
   }
 
-  emit(x, y, z, vx, vy, vz, color, size, life, grow = 1, alpha = 0.5, grav = 0) {
+  emit(x, y, z, vx, vy, vz, color, size, life, grow = 1, alpha = 0.5, grav = 0, floor = 0) {
     const i = this.cursor;
     this.cursor = (this.cursor + 1) % this.max;
-    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
+    this.floor[i] = floor;
+    this.pos[i * 3] = x; this.pos[i * 3 + 1] = y + floor; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     const c = color;
     this.col[i * 3] = c.r; this.col[i * 3 + 1] = c.g; this.col[i * 3 + 2] = c.b;
@@ -62,7 +64,7 @@ export class Particles {
       vel[i * 3 + 1] -= grav[i] * dt;
       const drag = Math.max(0, 1 - 1.6 * dt);
       vel[i * 3] *= drag; vel[i * 3 + 2] *= drag;
-      pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] = Math.max(0.03, pos[i * 3 + 1] + vel[i * 3 + 1] * dt); pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
+      pos[i * 3] += vel[i * 3] * dt; pos[i * 3 + 1] = Math.max(this.floor[i] + 0.03, pos[i * 3 + 1] + vel[i * 3 + 1] * dt); pos[i * 3 + 2] += vel[i * 3 + 2] * dt;
       size[i] = baseSize[i] * (1 + grow[i] * t);
       alpha[i] = baseAlpha[i] * (1 - t) * (t < 0.1 ? t * 10 : 1);
     }
@@ -94,7 +96,7 @@ export class SkidMarks {
     this.last = new Map();
   }
 
-  add(key, x, z) {
+  add(key, x, z, y = 0) {
     const prev = this.last.get(key);
     if (!prev) { this.last.set(key, { x, z }); return; }
     const dx = x - prev.x, dz = z - prev.z;
@@ -103,7 +105,7 @@ export class SkidMarks {
     if (d > 6) { prev.x = x; prev.z = z; return; }
     this.e.set(0, Math.atan2(dx, dz), 0);
     this.q.setFromEuler(this.e);
-    this.v.set((x + prev.x) / 2, 0.045, (z + prev.z) / 2);
+    this.v.set((x + prev.x) / 2, y + 0.045, (z + prev.z) / 2);
     this.s.set(0.34, 1, d + 0.08);
     this.m4.compose(this.v, this.q, this.s);
     this.mesh.setMatrixAt(this.cursor, this.m4);
@@ -146,15 +148,16 @@ export class CarEffects {
       const onTarmac = car.surface === 'asphalt' || car.surface === 'pit' || car.surface === 'curb';
       // skid marks + tyre smoke
       if (car.slide > 0.45 && onTarmac && car.speed > 8) {
-        this.skids.add(car.id + 'L', rearX + rx * 0.8, rearZ + rz * 0.8);
-        this.skids.add(car.id + 'R', rearX - rx * 0.8, rearZ - rz * 0.8);
+        const cy = car.y || 0;
+        this.skids.add(car.id + 'L', rearX + rx * 0.8, rearZ + rz * 0.8, cy);
+        this.skids.add(car.id + 'R', rearX - rx * 0.8, rearZ - rz * 0.8, cy);
         if (near) {
           const a = (this.acc.get(car.id) || 0) + dt * (car.isPlayer ? 45 : 18) * car.slide;
           let n = Math.floor(a);
           this.acc.set(car.id, a - n);
           while (n-- > 0) {
             const side = Math.random() < 0.5 ? 1 : -1;
-            this.particles.emit(rearX + rx * 0.8 * side, 0.25, rearZ + rz * 0.8 * side, car.vx * 0.2 + (Math.random() - 0.5), 0.6 + Math.random() * 0.6, car.vz * 0.2 + (Math.random() - 0.5), SMOKE, 1.6, 0.9 + Math.random() * 0.5, 2.6, 0.38);
+            this.particles.emit(rearX + rx * 0.8 * side, 0.25, rearZ + rz * 0.8 * side, car.vx * 0.2 + (Math.random() - 0.5), 0.6 + Math.random() * 0.6, car.vz * 0.2 + (Math.random() - 0.5), SMOKE, 1.6, 0.9 + Math.random() * 0.5, 2.6, 0.38, 0, car.y || 0);
           }
         }
       } else { this.skids.release(car.id + 'L'); this.skids.release(car.id + 'R'); }
@@ -166,19 +169,19 @@ export class CarEffects {
         const col = car.surface === 'grass' ? DUST_GRASS : DUST_GRAVEL;
         while (n-- > 0) {
           const side = Math.random() < 0.5 ? 1 : -1;
-          this.particles.emit(rearX + rx * 0.8 * side, 0.15, rearZ + rz * 0.8 * side, car.vx * 0.15 + (Math.random() - 0.5) * 3, 1.5 + Math.random() * 2.5, car.vz * 0.15 + (Math.random() - 0.5) * 3, col, 1.1, 0.7 + Math.random() * 0.5, 1.8, 0.5, 4);
+          this.particles.emit(rearX + rx * 0.8 * side, 0.15, rearZ + rz * 0.8 * side, car.vx * 0.15 + (Math.random() - 0.5) * 3, 1.5 + Math.random() * 2.5, car.vz * 0.15 + (Math.random() - 0.5) * 3, col, 1.1, 0.7 + Math.random() * 0.5, 1.8, 0.5, 4, car.y || 0);
         }
       }
     }
   }
 
-  sparks(x, z, strength, dirX = 0, dirZ = 0) {
+  sparks(x, z, strength, dirX = 0, dirZ = 0, y0 = 0) {
     const n = Math.min(26, 6 + Math.floor(strength * 1.2));
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, s = 2 + Math.random() * 8;
-      this.particles.emit(x, 0.3 + Math.random() * 0.4, z, Math.cos(a) * s + dirX * 0.3, 1.5 + Math.random() * 4, Math.sin(a) * s + dirZ * 0.3, Math.random() < 0.5 ? SPARK : SPARK2, 0.28, 0.35 + Math.random() * 0.35, -0.3, 1, 14);
+      this.particles.emit(x, 0.3 + Math.random() * 0.4, z, Math.cos(a) * s + dirX * 0.3, 1.5 + Math.random() * 4, Math.sin(a) * s + dirZ * 0.3, Math.random() < 0.5 ? SPARK : SPARK2, 0.28, 0.35 + Math.random() * 0.35, -0.3, 1, 14, y0);
     }
-    for (let i = 0; i < 3; i++) this.particles.emit(x, 0.5, z, (Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2, SMOKE, 1.4, 1.1, 2.4, 0.3);
+    for (let i = 0; i < 3; i++) this.particles.emit(x, 0.5, z, (Math.random() - 0.5) * 2, 1 + Math.random(), (Math.random() - 0.5) * 2, SMOKE, 1.4, 1.1, 2.4, 0.3, 0, y0);
   }
 
   reset() { this.particles.clear(); this.skids.clear(); this.acc.clear(); }

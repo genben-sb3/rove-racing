@@ -19,7 +19,7 @@ export function createRacingLine(scene, track) {
     for (let s = 0; s < 2; s++) {
       const o = L.off[i] + (s ? HALF_W : -HALF_W);
       const v = (k * 2 + s) * 3;
-      pos[v] = track.cx[i] + nx[i] * o; pos[v + 1] = 0.06; pos[v + 2] = track.cz[i] + nz[i] * o;
+      pos[v] = track.cx[i] + nx[i] * o; pos[v + 1] = 0.06 + track.h[i]; pos[v + 2] = track.cz[i] + nz[i] * o;
       col.set(BASE, v);
     }
   }

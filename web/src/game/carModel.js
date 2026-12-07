@@ -446,9 +446,10 @@ export function createCarModel(team, num, { isPlayer = false } = {}) {
     },
     /** Sync mesh with the physics car. */
     update(car, dt, time) {
-      root.position.set(car.x, 0, car.z);
+      root.position.set(car.x, car.y || 0, car.z);
       root.rotation.y = car.heading;
-      const pitch = Math.max(-0.05, Math.min(0.05, -car.accelLong * 0.0013));
+      const slope = car.q ? car.q.slope || 0 : 0;
+      const pitch = Math.max(-0.05, Math.min(0.05, -car.accelLong * 0.0013)) - Math.atan(slope);
       const roll = Math.max(-0.045, Math.min(0.045, -car.accelLat * 0.0011));
       visual.rotation.x += (pitch - visual.rotation.x) * Math.min(1, 10 * dt);
       visual.rotation.z += (roll - visual.rotation.z) * Math.min(1, 10 * dt);

@@ -39,9 +39,10 @@ const wrap = (a) => { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI
 
 /** Translucent replay car. */
 export class GhostCar {
-  constructor(scene, ghost, team) {
+  constructor(scene, ghost, team, heightAt = () => 0) {
     this.scene = scene;
     this.ghost = ghost;
+    this.heightAt = heightAt;
     this.model = createCarModel(team, 0, { isPlayer: false });
     this.clones = [];
     this.model.root.traverse((o) => {
@@ -70,7 +71,7 @@ export class GhostCar {
     const c = this.fake;
     const nx = d[a] + (d[b] - d[a]) * k, nz = d[a + 1] + (d[b + 1] - d[a + 1]) * k;
     c.speed = c.vf = Math.hypot(d[b] - d[a], d[b + 1] - d[a + 1]) / g.dt;
-    c.x = nx; c.z = nz;
+    c.x = nx; c.z = nz; c.y = this.heightAt(nx, nz);
     c.heading = d[a + 2] + wrap(d[b + 2] - d[a + 2]) * k;
     c.steer = d[a + 3] + (d[b + 3] - d[a + 3]) * k;
     this.model.update(c, dt, time);

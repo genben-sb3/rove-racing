@@ -20,6 +20,7 @@ export const PIT = {
 };
 
 const TAU = Math.PI * 2;
+const G_ACC = 9.81;   // gravity for slopes and crests (same constant as the car model)
 export function wrapAngle(a) {
   a = (a + Math.PI) % TAU;
   if (a < 0) a += TAU;
@@ -119,11 +120,31 @@ export function buildTrack(profile = TRACKS[0]) {
   // ---- width profile ----
   const hw = new Float64Array(N);
   const sToU = (s) => (s > length / 2 ? s - length : s);
+  const widthScale = profile.widthScale || 1, runoffScale = profile.runoffScale || 1;
   for (let i = 0; i < N; i++) {
     const u = sToU(S[i]);
-    // wide main straight, slightly narrower elsewhere
+    // wide main straight, slightly narrower elsewhere; the pit straight keeps its width on every circuit
     const main = 1 - smoothstep((Math.abs(u) - 420) / 120);
-    hw[i] = 7.4 + 1.9 * main;
+    hw[i] = (7.4 + 1.9 * main) * (main + (1 - main) * widthScale);
+  }
+
+  // ---- height profile: smooth S-curves between the keypoints (slope and vertical curvature analytic)
+  const h = new Float64Array(N), slope = new Float64Array(N), vk = new Float64Array(N);
+  const keys = (profile.elevation || []).slice().sort((a, b) => a[0] - b[0]);
+  if (keys.length >= 2) {
+    for (let i = 0; i < N; i++) {
+      const f = S[i] / length;
+      let k = keys.length - 1;
+      for (let m = 0; m < keys.length; m++) if (keys[m][0] <= f) k = m;
+      const a = keys[k], b = keys[(k + 1) % keys.length];
+      const fa = a[0], fb = b[0] + (k === keys.length - 1 ? 1 : 0);
+      const span = (fb - fa) * length;
+      const t = (f - fa) / (fb - fa);
+      const dh = b[1] - a[1];
+      h[i] = a[1] + dh * t * t * (3 - 2 * t);
+      slope[i] = (dh * 6 * t * (1 - t)) / span;
+      vk[i] = (dh * 6 * (1 - 2 * t)) / (span * span);
+    }
   }
 
   // ---- curbs, gravel, runoff (per side) ----
@@ -154,8 +175,8 @@ export function buildTrack(profile = TRACKS[0]) {
     const g = 8.5 * strength;
     if (outerRight) { gravelR[i] = g; } else { gravelL[i] = g; }
     const extra = 5 * strength;
-    runL[i] = 9.5 + (outerRight ? 0 : extra);
-    runR[i] = 9.5 + (outerRight ? extra : 0);
+    runL[i] = (9.5 + (outerRight ? 0 : extra)) * runoffScale;
+    runR[i] = (9.5 + (outerRight ? extra : 0)) * runoffScale;
   }
   const gravelLs = blur(gravelL, 6, 2), gravelRs = blur(gravelR, 6, 2);
   const runLs = blur(runL, 6, 2), runRs = blur(runR, 6, 2);
@@ -190,7 +211,7 @@ export function buildTrack(profile = TRACKS[0]) {
 
   const track = {
     profile, id: profile.id, name: profile.name, drsZones: profile.drsZones,
-    N, length, S, segLen, cx, cz, tx, tz, nx, nz, psi, curv, hw,
+    N, length, S, segLen, cx, cz, tx, tz, nx, nz, psi, curv, hw, h, slope, vk,
     curbL, curbR, gravelL: gravelLs, gravelR: gravelRs, barL, barR,
     pitActive, pitE, pitOuter, pitWall,
     sToU,
@@ -251,7 +272,21 @@ export function buildTrack(profile = TRACKS[0]) {
     out.pitOuter = pitOuter[j] + (pitOuter[j1] - pitOuter[j]) * t;
     out.wall = pitWall[j] && pitWall[j1] ? 1 : 0;
     out.u = sToU(out.s);
+    out.h = h[j] + (h[j1] - h[j]) * t;
+    out.slope = slope[j] + (slope[j1] - slope[j]) * t;
+    out.vk = vk[j] + (vk[j1] - vk[j]) * t;
     return out;
+  };
+
+  /** Ground height of the circuit surface at (s). */
+  track.heightAt = function heightAt(s) {
+    s = ((s % length) + length) % length;
+    let j = Math.min(N - 1, Math.floor(s / (length / N)));
+    while (S[j] > s) j = (j - 1 + N) % N;
+    while (j < N - 1 && S[j + 1] <= s) j++;
+    const j1 = (j + 1) % N;
+    const t = clamp((s - S[j]) / segLen[j], 0, 1);
+    return h[j] + (h[j1] - h[j]) * t;
   };
 
   /** Surface type for a query result. */
@@ -287,6 +322,7 @@ export function buildTrack(profile = TRACKS[0]) {
     const px = cx[j] + (cx[j1] - cx[j]) * t, pz = cz[j] + (cz[j1] - cz[j]) * t;
     out.x = px - ttz * d;
     out.z = pz + ttx * d;
+    out.y = h[j] + (h[j1] - h[j]) * t;
     out.heading = datan2(ttx, ttz);
     out.tx = ttx; out.tz = ttz;
     return out;
@@ -298,7 +334,7 @@ export function buildTrack(profile = TRACKS[0]) {
     const s = -(9 + row * 10.5) - (k & 1 ? 5 : 0);
     const d = k & 1 ? 3.5 : -3.5;
     const p = track.pointAt(s, d);
-    return { s, d, x: p.x, z: p.z, heading: p.heading };
+    return { s, d, x: p.x, y: p.y, z: p.z, heading: p.heading };
   };
 
   computeRacingLine(track);
@@ -368,13 +404,22 @@ function computeRacingLine(track) {
     const denom = k - PHYS.gripAero * SAFE;
     prof[i] = denom <= 1e-7 ? vTop : Math.min(vTop, Math.sqrt((PHYS.gripBase * SAFE) / denom));
   }
+  // hills: load factor over crests (< 1) and in compressions (> 1) at the current profile speed
+  const { slope: slp, vk: vkk } = track;
+  const loadAt = (i, v) => clamp(1 + (v * v * vkk[i]) / G_ACC, 0.55, 1.45);
   // braking pass (backwards) and acceleration pass (forwards), twice for the loop
   for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < N; i++) {
+      const k = lkS[i], lk2 = loadAt(i, prof[i]);
+      const denom = k - PHYS.gripAero * SAFE * lk2;
+      const vlim = denom <= 1e-7 ? vTop : Math.min(vTop, Math.sqrt((PHYS.gripBase * SAFE * lk2) / denom));
+      if (vlim < prof[i]) prof[i] = vlim;
+    }
     for (let n = 0; n < N * 1; n++) {
       const i = (N - 1 - n) % N;
       const j = (i + 1) % N;
       const vj = prof[j];
-      const aB = 0.80 * (PHYS.brakeBase + PHYS.brakeAero * vj * vj) * (1 - Math.min(0.5, lkS[i] * vj * vj / (PHYS.gripBase + PHYS.gripAero * vj * vj)));
+      const aB = Math.max(2, 0.80 * (PHYS.brakeBase + PHYS.brakeAero * vj * vj) * (1 - Math.min(0.5, lkS[i] * vj * vj / (PHYS.gripBase + PHYS.gripAero * vj * vj))) + G_ACC * slp[i]);
       const vmax = Math.sqrt(vj * vj + 2 * aB * lseg[i]);
       if (vmax < prof[i]) prof[i] = vmax;
     }
@@ -382,7 +427,7 @@ function computeRacingLine(track) {
       const i = n % N;
       const j = (i + 1) % N;
       const vi = prof[i];
-      const aA = Math.max(1.5, Math.min(PHYS.accelMax, PHYS.power / Math.max(vi, 5)) * 0.9 - PHYS.drag * vi * vi);
+      const aA = Math.max(1.5, Math.min(PHYS.accelMax, PHYS.power / Math.max(vi, 5)) * 0.9 - PHYS.drag * vi * vi - G_ACC * slp[i]);
       const vmax = Math.sqrt(vi * vi + 2 * aA * lseg[i]);
       if (vmax < prof[j]) prof[j] = vmax;
     }
@@ -396,17 +441,23 @@ function computeRacingLine(track) {
     fast[i] = denom <= 1e-7 ? vTop : Math.min(vTop, Math.sqrt((PHYS.gripBase * 0.99) / denom));
   }
   for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < N; i++) {
+      const lk2 = loadAt(i, fast[i]);
+      const denom = lkS[i] - PHYS.gripAero * 0.99 * lk2;
+      const vlim = denom <= 1e-7 ? vTop : Math.min(vTop, Math.sqrt((PHYS.gripBase * 0.99 * lk2) / denom));
+      if (vlim < fast[i]) fast[i] = vlim;
+    }
     for (let n = 0; n < N; n++) {
       const i = (N - 1 - n) % N, j = (i + 1) % N, vj = fast[j];
       const grip = PHYS.gripBase + PHYS.gripAero * vj * vj;
       const lat = Math.min(0.8, (lkS[i] * vj * vj) / grip);
-      const aB = 0.95 * grip * Math.sqrt(1 - lat * lat);
+      const aB = Math.max(2, 0.95 * grip * Math.sqrt(1 - lat * lat) + G_ACC * slp[i]);
       const vmax = Math.sqrt(vj * vj + 2 * aB * lseg[i]);
       if (vmax < fast[i]) fast[i] = vmax;
     }
     for (let n = 0; n < N; n++) {
       const i = n % N, j = (i + 1) % N, vi = fast[i];
-      const aA = Math.max(1.5, Math.min(PHYS.accelMax, PHYS.power / Math.max(vi, 5)) * 0.95 - PHYS.drag * vi * vi);
+      const aA = Math.max(1.5, Math.min(PHYS.accelMax, PHYS.power / Math.max(vi, 5)) * 0.95 - PHYS.drag * vi * vi - G_ACC * slp[i]);
       const vmax = Math.sqrt(vi * vi + 2 * aA * lseg[i]);
       if (vmax < fast[j]) fast[j] = vmax;
     }

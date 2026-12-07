@@ -1,7 +1,9 @@
 // Circuit profiles. Everything a circuit needs beyond the generic track builder: the spline control
 // points (metres; index 0 is mid main-straight heading +x, +z is to the right, the pit lane sits on
 // the right of the main straight between u = -300 and +300), DRS zones (u metres from the line),
-// time-trial medals, tyre nomination and surface abrasion. Mirrored in RoveSim/Private/track.cpp.
+// time-trial medals, tyre nomination and surface abrasion, plus the height profile (keypoints
+// [fraction of the lap, metres], smooth S-curves in between; empty = flat), the width scale and the
+// run-off scale. Mirrored in RoveSim/Private/track.cpp.
 
 export const TRACKS = [
   {
@@ -27,6 +29,7 @@ export const TRACKS = [
     medals: [69.5, 73.5, 79.0],            // gold, silver, bronze (s)
     allocation: { soft: 'C4', medium: 'C3', hard: 'C2' },
     abrasion: 1.0,
+    elevation: [], widthScale: 1, runoffScale: 1,
   },
   {
     id: 'coast',
@@ -50,6 +53,35 @@ export const TRACKS = [
     medals: [63.0, 66.5, 71.5],
     allocation: { soft: 'C5', medium: 'C4', hard: 'C3' },
     abrasion: 0.9,
+    elevation: [], widthScale: 1, runoffScale: 1,
+  },
+  {
+    id: 'monte',
+    name: 'Monte Rove',
+    blurb: '4.3 km · hardcore · hills, blind crest, narrow, little run-off',
+    theme: 'alpine',     // scenery set: snow-capped mountains, dark pines, grey rock
+    controlPoints: [
+      [0, 0], [200, 0], [400, 0],
+      [530, 40], [575, 140], [530, 240],         // T1: downhill braking into a tight right
+      [440, 290], [385, 380], [410, 480],        // T2-T3: climbing esses
+      [490, 550], [565, 630], [560, 730],        // T4: long climbing right sweep
+      [480, 800], [360, 810], [262, 756],        // T5: blind crest, fast left over the top
+      [205, 655], [120, 585], [0, 565],          // T6: downhill left
+      [-120, 605], [-205, 695], [-325, 705],     // T7-T8: chicane at the bottom of the hill
+      [-425, 645], [-472, 540], [-432, 440],     // T9: double-apex right, narrow
+      [-505, 360], [-605, 300], [-645, 195],     // T10-T11: mountain sector, left-left
+      [-600, 95], [-520, 35], [-400, 0], [-200, 0],
+    ],
+    drsZones: [
+      { det: -520, a: -300, b: 480 },            // main straight only
+    ],
+    medals: [72.5, 76.5, 82.5],
+    allocation: { soft: 'C3', medium: 'C2', hard: 'C1' },
+    abrasion: 1.15,
+    // [lap fraction, metres]: down into T1, 50 m climb through the esses and the sweep, blind crest,
+    // downhill to the chicane, back up through the mountain sector
+    elevation: [[0, 0], [0.07, -4], [0.14, -11], [0.25, 10], [0.33, 32], [0.40, 42], [0.46, 26], [0.54, 2], [0.62, -16], [0.71, -8], [0.80, 9], [0.90, 7], [0.96, 1]],
+    widthScale: 0.82, runoffScale: 0.5,
   },
 ];
 

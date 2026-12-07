@@ -87,8 +87,11 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   const AeroFactors af = aeroFactors(dm);
   const double downF = down * SIM.aeroF * af.front, downR = down * (1 - SIM.aeroF) * af.rear * (1 - 0.35 * car.drs);
   const double dz = (m * car.axF * SIM.h) / SIM.L;
-  const double FzF = std::max(0.15 * m * G, (m * G * SIM.b) / SIM.L + downF - dz);
-  const double FzR = std::max(0.15 * m * G, (m * G * SIM.a) / SIM.L + downR + dz);
+  // hills: a crest lightens the car, a compression presses it down; a slope pulls along the road
+  const double slope = car.q.slope;
+  const double loadK = clampd(1 + (u * u * car.q.vk) / G, 0.55, 1.45);
+  const double FzF = std::max(0.15 * m * G, ((m * G * SIM.b) / SIM.L) * loadK + downF - dz);
+  const double FzR = std::max(0.15 * m * G, ((m * G * SIM.a) / SIM.L) * loadK + downR + dz);
   car.tyreClock += dt;
   const double wbF = wobble(car.tyres.wearF), wbR = wobble(car.tyres.wearR), tck = car.tyreClock;
   const double gF = axleGrip(car.tyres, true) * surf.grip * (1 - 0.14 * wbF * (0.5 + 0.5 * tri(tck * 1.8)));
@@ -145,7 +148,7 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   }
   const double roll = m * PHYS::rolling;
 
-  const double ax = Ff / m, ay = Fr / m;
+  const double ax = Ff / m - G * slope, ay = Fr / m;
   const double nvx = car.vx + (fx * ax + rx * ay) * dt;
   const double nvz = car.vz + (fz * ax + rz * ay) * dt;
 
@@ -200,7 +203,9 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
 
   const double maxPunct = std::max({car.dmg.punct[0], car.dmg.punct[1], car.dmg.punct[2], car.dmg.punct[3]});
   const double gf = car.gripFactor() * (1 - 0.12 * car.damage) * (1 - 0.3 * maxPunct);
-  const double gripMax = (PHYS::gripBase + PHYS::gripAero * speed * speed) * surf.grip * gf;
+  const double slopeA = car.q.slope;
+  const double loadKA = clampd(1 + (vf * vf * car.q.vk) / G, 0.55, 1.45);
+  const double gripMax = (PHYS::gripBase * loadKA + PHYS::gripAero * speed * speed) * surf.grip * gf;
 
   double engineA = 0, brakeA = 0;
   if (thr > 0.02) {
@@ -225,7 +230,7 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   const double latFactor = std::sqrt(1 - f * f);
   car.latFactor = latFactor;
 
-  double nvf = vf + engineA * dt;
+  double nvf = vf + (engineA - G * slopeA) * dt;
   const double dec = (brakeA + PHYS::rolling) * dt;
   if (std::abs(nvf) <= dec) nvf = 0; else nvf -= sgn(nvf) * dec;
 
@@ -343,6 +348,7 @@ void stepCar(Car& car, double dt, const Track& track, const Controls& ctl, std::
   track.query(car.x, car.z, car.hint, car.q);
   car.hint = car.q.i;
   car.surface = track.surface(car.q);
+  car.y = car.q.h;
   const SurfaceInfo surf = surfaceInfo(car.surface);
   car.limiter = (car.isPlayer || car.limitPit) ? track.inPitLane(car.q) : false;
   car.drs += ((car.drsOpen ? 1 : 0) - car.drs) * std::min(1.0, 9 * dt);

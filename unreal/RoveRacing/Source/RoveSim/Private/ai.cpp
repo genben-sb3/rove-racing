@@ -56,7 +56,8 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
   double laneMin = -std::numeric_limits<double>::infinity(), laneMax = std::numeric_limits<double>::infinity();
   // braking I can count on while cornering: what the traction circle leaves next to the lateral load
   const double aLat = vf * vf * std::abs(line.curv[q.i]);
-  const double aBrake = 14 * std::sqrt(std::max(0.15, 1 - (aLat / latLimit(vf)) * (aLat / latLimit(vf))));
+  // (downhill there is less of it, uphill gravity helps)
+  const double aBrake = std::max(3.0, 14 * std::sqrt(std::max(0.15, 1 - (aLat / latLimit(vf)) * (aLat / latLimit(vf)))) + 9.81 * q.slope);
   for (Car* o : cars) {
     if (o == &car || o->q.i < 0 || o->recovered) continue;
     double dso = o->q.s - q.s;

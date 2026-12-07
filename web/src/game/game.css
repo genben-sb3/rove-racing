@@ -437,7 +437,7 @@
 /* ------------------------------------------------------------ cockpit view: helmet visor frame */
 .visor { position: absolute; inset: 0; pointer-events: none; display: none; z-index: 3;
   background:
-    radial-gradient(ellipse 78% 68% at 50% 52%, rgba(0,0,0,0) 60%, rgba(0,0,0,.35) 84%, rgba(4,5,8,.92) 100%),
+    radial-gradient(ellipse 84% 76% at 50% 50%, rgba(0,0,0,0) 66%, rgba(0,0,0,.28) 88%, rgba(4,5,8,.9) 100%),
     linear-gradient(rgba(255,255,255,.035), rgba(255,255,255,0) 18%);
   will-change: opacity; transform: translateZ(0); }
 .cockpit .visor { display: block; }

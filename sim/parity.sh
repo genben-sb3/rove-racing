@@ -16,7 +16,7 @@ for lj, lc in zip(J, C):
         raise SystemExit(f'FAIL: car state diverges at step {lj.split()[0]}')
 print(f'OK: full state of all cars bit-identical for {len(J) - 1} steps')
 PY
-for args in "5 30 1" "5 20 0.6" "5 45 -1" "5 62 -0.5" "5 99999 0 23" "5 99999 0 23 manual"; do
+for args in "5 30 1" "5 20 0.6" "5 45 -1" "5 62 -0.5" "5 99999 0 23" "5 99999 0 23 manual" "5 40 0.8 7 auto monte" "5 99999 0 23 manual monte"; do
   ./sim/build/crash_test $args | sed 's/DRS open seconds.*//' > /tmp/rove_c.txt
   node web/tools/crash-test.mjs $args | sed 's/DRS open seconds.*//' > /tmp/rove_j.txt
   if diff -q /tmp/rove_j.txt /tmp/rove_c.txt >/dev/null; then echo "OK: crash scenario $args"; else echo "FAIL: crash scenario $args"; exit 1; fi

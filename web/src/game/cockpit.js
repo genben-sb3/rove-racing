@@ -77,8 +77,8 @@ export function createCockpit(team, { carbonMat, haloMat, paintMat }) {
 
   // ------------------------------------------------------------------ steering wheel
   const wheel = new THREE.Group();
-  wheel.position.set(0, 0.84, 0.4);
-  wheel.rotation.set(Math.PI + 0.17, 0, Math.PI);   // face (local +z) turned towards the eyes
+  wheel.position.set(0, 0.79, 0.38);
+  wheel.rotation.set(Math.PI + 0.3, 0, Math.PI);   // face (local +z) turned up towards the eyes
   const rim = new THREE.Group();
   wheel.add(rim);
   const add = (geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); rim.add(m); return m; };
@@ -167,10 +167,10 @@ export function createCockpit(team, { carbonMat, haloMat, paintMat }) {
   }
   group.add(put(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.12), foam), 0, 0.9, -0.36));
   // dash cowl with a small wind deflector; the chassis top the eye looks over
-  const cowl = new THREE.Mesh(rounded(0.6, 0.12, 0.42, 0.04), carbonMat); cowl.rotation.set(0.28 + Math.PI / 2, 0, 0); cowl.position.set(0, 0.8, 0.74); group.add(cowl);
+  const cowl = new THREE.Mesh(rounded(0.56, 0.1, 0.4, 0.04), carbonMat); cowl.rotation.set(0.28 + Math.PI / 2, 0, 0); cowl.position.set(0, 0.78, 0.76); group.add(cowl);
   const deflector = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.07), own(new THREE.MeshPhysicalMaterial({ color: '#cfe0f0', transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.1, side: THREE.DoubleSide })));
-  deflector.position.set(0, 0.905, 0.62); deflector.rotation.x = -0.5; group.add(deflector);
-  group.add(put(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.02, 0.3), paintMat), 0, 0.86, 0.78, 0.28));
+  deflector.position.set(0, 0.885, 0.64); deflector.rotation.x = -0.5; group.add(deflector);
+  group.add(put(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.02, 0.26), paintMat), 0, 0.845, 0.8, 0.28));
   // six-point harness: shoulder straps over the shoulders down to the lap, with adjusters
   for (const sx of [-1, 1]) {
     const strap = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.005, 0.5), belt);
@@ -180,20 +180,20 @@ export function createCockpit(team, { carbonMat, haloMat, paintMat }) {
   // mirrors on stalks, glass gets the live texture when the game provides one
   const mirrorGlass = [];
   for (const sx of [-1, 1]) {
-    const housing = new THREE.Mesh(rounded(0.21, 0.1, 0.06, 0.02), dark); housing.position.set(sx * 0.6, 0.9, 0.6); housing.rotation.y = sx * 0.3; group.add(housing);
-    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.012, 0.22, 8), carbonMat); stalk.position.set(sx * 0.5, 0.8, 0.58); stalk.rotation.z = sx * 0.9; group.add(stalk);
-    const gg = new THREE.PlaneGeometry(0.18, 0.08);
+    const housing = new THREE.Mesh(rounded(0.17, 0.085, 0.05, 0.02), dark); housing.position.set(sx * 0.63, 0.86, 0.64); housing.rotation.y = sx * 0.3; group.add(housing);
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.012, 0.24, 8), carbonMat); stalk.position.set(sx * 0.52, 0.78, 0.62); stalk.rotation.z = sx * 0.95; group.add(stalk);
+    const gg = new THREE.PlaneGeometry(0.15, 0.068);
     const uv = gg.attributes.uv;   // left mirror = left half of the rear view, right mirror = right half
     for (let k = 0; k < uv.count; k++) uv.setX(k, (sx < 0 ? 0 : 0.5) + uv.getX(k) * 0.5);
     const glass = new THREE.Mesh(gg, own(new THREE.MeshStandardMaterial({ color: '#8fa0b8', roughness: 0.05, metalness: 1.0 })));
-    glass.position.set(0, 0, -0.032); glass.rotation.y = Math.PI; housing.add(glass);
+    glass.position.set(0, 0, -0.027); glass.rotation.y = Math.PI; housing.add(glass);
     mirrorGlass.push(glass);
   }
   // halo as seen from inside: centre pillar and the ring passing just above the eye line
-  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 0.34, 10), haloMat); pillar.position.set(0, 1.0, 0.56); pillar.rotation.x = 0.5; group.add(pillar);
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 0.4, 10), haloMat); pillar.position.set(0, 1.0, 0.58); pillar.rotation.x = 0.5; group.add(pillar);
   const ringCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.36, 0.94, -0.5), new THREE.Vector3(-0.42, 1.06, -0.1), new THREE.Vector3(-0.28, 1.1, 0.3),
-    new THREE.Vector3(0, 1.12, 0.44), new THREE.Vector3(0.28, 1.1, 0.3), new THREE.Vector3(0.42, 1.06, -0.1), new THREE.Vector3(0.36, 0.94, -0.5),
+    new THREE.Vector3(-0.36, 0.98, -0.5), new THREE.Vector3(-0.42, 1.1, -0.1), new THREE.Vector3(-0.28, 1.15, 0.3),
+    new THREE.Vector3(0, 1.17, 0.44), new THREE.Vector3(0.28, 1.15, 0.3), new THREE.Vector3(0.42, 1.1, -0.1), new THREE.Vector3(0.36, 0.98, -0.5),
   ]);
   group.add(new THREE.Mesh(new THREE.TubeGeometry(ringCurve, 40, 0.034, 8, false), haloMat));
   // pitot tube on the nose, far ahead
@@ -262,7 +262,7 @@ export function createCockpit(team, { carbonMat, haloMat, paintMat }) {
     group,
     /** Per-frame: wheel angle, displays. */
     update(car) {
-      rim.rotation.z = car.steer * 1.3;
+      rim.rotation.z = -car.steer * 1.3;   // steer right = wheel turns clockwise as the driver sees it
       drawDash(car); drawLeds(car);
     },
     /** Live mirror image (render target texture, viewed from behind the driver); null restores the plain glass. */

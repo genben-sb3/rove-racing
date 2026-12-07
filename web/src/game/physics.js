@@ -47,6 +47,7 @@ export class Car {
     this.speed = 0; this.vf = 0; this.vl = 0;
     this.gear = 0; this.rpmNorm = 0.05;
     this.manual = false; this.manualGear = 1; this.shiftHeld = false;   // manual gearbox (player option)
+    this.y = 0;                                 // road height under the car (hills)
     this.surface = 'asphalt';
     this.slide = 0; this.yawCap = 1; this.latFactor = 1;
     this.tow = 0; this.limiter = false;
@@ -94,6 +95,7 @@ export function stepCar(car, dt, track, ctl, events) {
   const q = track.query(car.x, car.z, car.hint, car.q);
   car.q = q; car.hint = q.i;
   car.surface = track.surface(q);
+  car.y = q.h || 0;
   const surf = SURFACES[car.surface];
   car.limiter = car.isPlayer || car.limitPit ? track.inPitLane(q) : false;
   car.drs += ((car.drsOpen ? 1 : 0) - car.drs) * Math.min(1, 9 * dt);
@@ -194,8 +196,11 @@ function stepSim(car, dt, surf) {
   const af = aeroFactors(dm);
   const downF = down * SIM.aeroF * af.front, downR = down * (1 - SIM.aeroF) * af.rear * (1 - 0.35 * car.drs);
   const dz = (m * car.axF * SIM.h) / SIM.L;
-  const FzF = Math.max(0.15 * m * G, (m * G * SIM.b) / SIM.L + downF - dz);
-  const FzR = Math.max(0.15 * m * G, (m * G * SIM.a) / SIM.L + downR + dz);
+  // hills: a crest lightens the car, a compression presses it down; a slope pulls along the road
+  const slope = car.q.slope || 0;
+  const loadK = clamp(1 + (u * u * (car.q.vk || 0)) / G, 0.55, 1.45);
+  const FzF = Math.max(0.15 * m * G, ((m * G * SIM.b) / SIM.L) * loadK + downF - dz);
+  const FzR = Math.max(0.15 * m * G, ((m * G * SIM.a) / SIM.L) * loadK + downR + dz);
   // worn-out tyres: grip flickers and the car twitches
   car.tyreClock = (car.tyreClock || 0) + dt;
   const wbF = wobble(car.tyres.wearF), wbR = wobble(car.tyres.wearR), tck = car.tyreClock;
@@ -258,7 +263,7 @@ function stepSim(car, dt, surf) {
   // rolling resistance (applied with the brakes below so it cannot reverse the car)
   const roll = m * PHYS.rolling;
 
-  const ax = Ff / m, ay = Fr / m;
+  const ax = Ff / m - G * slope, ay = Fr / m;
   let nvx = car.vx + (fx * ax + rx * ay) * dt;
   let nvz = car.vz + (fz * ax + rz * ay) * dt;
 
@@ -322,7 +327,9 @@ function stepArcade(car, dt, surf) {
   // ---- grip
   const dmA = car.dmg;
   const gf = car.gripFactor * (1 - 0.12 * car.damage) * (1 - 0.3 * Math.max(...dmA.punct));
-  const gripMax = (PHYS.gripBase + PHYS.gripAero * speed * speed) * surf.grip * gf;
+  const slopeA = car.q.slope || 0;
+  const loadKA = clamp(1 + (vf * vf * (car.q.vk || 0)) / G, 0.55, 1.45);
+  const gripMax = (PHYS.gripBase * loadKA + PHYS.gripAero * speed * speed) * surf.grip * gf;
 
   // ---- longitudinal
   let engineA = 0, brakeA = 0;
@@ -349,7 +356,7 @@ function stepArcade(car, dt, surf) {
   const latFactor = Math.sqrt(1 - f * f);
   car.latFactor = latFactor;
 
-  let nvf = vf + engineA * dt;
+  let nvf = vf + (engineA - G * slopeA) * dt;
   const dec = (brakeA + PHYS.rolling) * dt;
   if (Math.abs(nvf) <= dec) nvf = 0; else nvf -= Math.sign(nvf) * dec;
 
