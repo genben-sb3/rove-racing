@@ -1,5 +1,6 @@
 // Rove Racing — game controller: renderer, loop, state machine, glue.
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildTrack, wrapAngle } from './track.js';
 import { buildWorld } from './world.js';
 import { Race } from './race.js';
@@ -169,6 +170,13 @@ export function createGame(container) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
+  // studio-style environment reflections for paint, carbon and metal (built once)
+  try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+  } catch (e) { /* no environment map: materials fall back to the lights */ }
   const camera = new THREE.PerspectiveCamera(60, 1, 0.3, 6500);
   const rig = new CameraRig(camera);
 

@@ -62,7 +62,7 @@ Gamepads work too: left stick steer, RT gas, LT brake, A handbrake, RB / LB shif
 ## Features
 
 - 3.7 km closed circuit: long main straight, fast sweepers, slow corners, curbs, gravel traps, tyre walls, ad-covered barriers, trackside scenery, pit lane with garages, pit wall and an 80 km/h limiter
-- Player car + 7 AI cars (8-car grid, you start P6) with distinct team colours and emblems
+- Player car + 7 AI cars (8-car grid, you start P6). Procedural open-wheel model: lofted monocoque with nose, sidepods with undercut, airbox and shark fin, halo, wishbones and pushrods, two-element front wing and rear wing with DRS flap and endplates, detailed wheels (tyre profile, rim spokes, brake disc), driver helmet; per-team livery texture (accent stripe, sponsors, emblem) under clear-coat paint with environment reflections. Geometry is shared between all cars, only materials differ
 - Speed-sensitive grip with downforce, traction circle, handbrake drift, curb/grass/gravel slowdown, slipstream
 - Impulse-based collisions with walls and other cars (sparks, spin, sound)
 - Racing-line AI: speed profile from track curvature, overtaking, avoidance, difficulty levels; holds its lane next to cars alongside, brakes early for stranded or spinning cars ahead and stays by the pit wall when slow
