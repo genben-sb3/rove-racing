@@ -185,6 +185,29 @@ export function buildTrack(profile = TRACKS[0]) {
     if (gravelRs[i] < 1.2) gravelRs[i] = 0;
   }
 
+  // ---- hazards (see tracks.js): grip patches, crosswind, boulders, wall sections, base wetness
+  const uToS = (u) => (u < 0 ? u + length : u);
+  const hz = { grip: [], wind: [], rocks: [], walls: [], wet: [], visual: [] };
+  for (const z of profile.hazards || []) {
+    const s0 = uToS(z.u), s1 = s0 + (z.len || 0);
+    if (z.type === 'oil' || z.type === 'dirt' || z.type === 'bumps' || z.type === 'ice') {
+      const factor = { oil: 0.38, dirt: 0.72, bumps: 0.9, ice: 0.3 }[z.type];
+      const lat = z.lat || 0, w = z.width || 40;
+      hz.grip.push({ type: z.type, s0, s1, lat0: lat - w / 2, lat1: lat + w / 2, factor });
+    } else if (z.type === 'wind') hz.wind.push({ s0, s1, force: z.force || 2.5 });
+    else if (z.type === 'rock') hz.rocks.push({ s: s0, lat: z.lat || 0, r: z.r || 1.2 });
+    else if (z.type === 'walls') hz.walls.push({ s0, s1 });
+    else if (z.type === 'wet') hz.wet.push({ s0, s1, level: z.level == null ? 0.6 : z.level });
+    else hz.visual.push({ ...z, s0, s1 });   // tunnel, fog: presentation only
+  }
+  const wallZone = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    const si = S[i];
+    for (const w of hz.walls) if (si >= w.s0 && si <= w.s1) { wallZone[i] = 1; runLs[i] = 0.5; runRs[i] = 0.5; gravelLs[i] = 0; gravelRs[i] = 0; }
+  }
+  const baseWet = new Float64Array(N);
+  for (let i = 0; i < N; i++) for (const w of hz.wet) if (S[i] >= w.s0 && S[i] <= w.s1) baseWet[i] = Math.max(baseWet[i], w.level);
+
   // ---- pit lane ----
   const pitActive = new Uint8Array(N);
   const pitE = new Float32Array(N);      // absolute lateral of inner edge (right side)
@@ -212,7 +235,7 @@ export function buildTrack(profile = TRACKS[0]) {
   const track = {
     profile, id: profile.id, name: profile.name, drsZones: profile.drsZones,
     N, length, S, segLen, cx, cz, tx, tz, nx, nz, psi, curv, hw, h, slope, vk,
-    curbL, curbR, gravelL: gravelLs, gravelR: gravelRs, barL, barR,
+    curbL, curbR, gravelL: gravelLs, gravelR: gravelRs, barL, barR, wallZone, baseWet, hazards: hz,
     pitActive, pitE, pitOuter, pitWall,
     sToU,
     checkpoints: Array.from({ length: CHECKPOINT_COUNT }, (_, k) => (k * length) / CHECKPOINT_COUNT),
@@ -278,6 +301,19 @@ export function buildTrack(profile = TRACKS[0]) {
     return out;
   };
 
+  /** Grip multiplier of the surface hazards under a query (1 = clean asphalt). */
+  track.hazardGrip = function hazardGrip(q) {
+    let f = 1;
+    for (const z of hz.grip) if (q.s >= z.s0 && q.s <= z.s1 && q.d >= z.lat0 && q.d <= z.lat1 && z.factor < f) f = z.factor;
+    return f;
+  };
+  /** Crosswind (m/s^2 towards the right of the track, negative = left) at s. */
+  track.windAt = function windAt(s) {
+    let w = 0;
+    for (const z of hz.wind) if (s >= z.s0 && s <= z.s1) w += z.force;
+    return w;
+  };
+
   /** Ground height of the circuit surface at (s). */
   track.heightAt = function heightAt(s) {
     s = ((s % length) + length) % length;
@@ -337,6 +373,8 @@ export function buildTrack(profile = TRACKS[0]) {
     return { s, d, x: p.x, y: p.y, z: p.z, heading: p.heading };
   };
 
+  // boulders: world positions once the geometry exists
+  for (const r of hz.rocks) { const p = track.pointAt(r.s, r.lat); r.x = p.x; r.z = p.z; r.y = p.y; }
   computeRacingLine(track);
   return track;
 }
@@ -348,7 +386,27 @@ function computeRacingLine(track) {
   const { N, cx, cz, nx, nz, hw, segLen } = track;
   const off = new Float64Array(N);
   const maxOff = new Float64Array(N);
-  for (let i = 0; i < N; i++) maxOff[i] = Math.max(0.5, hw[i] - 2.6);
+  const minOff = new Float64Array(N);
+  for (let i = 0; i < N; i++) { maxOff[i] = Math.max(0.5, hw[i] - 2.6); minOff[i] = -maxOff[i]; }
+  // slippery patches (oil, ice): the line goes round them where the road leaves room
+  const gripZones = track.hazards ? track.hazards.grip : [];
+  for (const z of gripZones) {
+    if (z.factor >= 0.6) continue;
+    for (let i = 0; i < N; i++) {
+      if (track.S[i] < z.s0 - 12 || track.S[i] > z.s1 + 12) continue;
+      const roomL = z.lat0 - 1.0 - minOff[i], roomR = maxOff[i] - (z.lat1 + 1.0);
+      if (roomL < 1.5 && roomR < 1.5) continue;
+      if (roomL >= roomR) maxOff[i] = Math.min(maxOff[i], z.lat0 - 1.0); else minOff[i] = Math.max(minOff[i], z.lat1 + 1.0);
+    }
+  }
+  // boulders: the line stays on the far side of them
+  for (const r of (track.hazards ? track.hazards.rocks : [])) {
+    for (let i = 0; i < N; i++) {
+      let ds = track.S[i] - r.s; if (ds > track.length / 2) ds -= track.length; if (ds < -track.length / 2) ds += track.length;
+      if (Math.abs(ds) > 30) continue;
+      if (r.lat > 0) maxOff[i] = Math.min(maxOff[i], r.lat - r.r - 1.6); else minOff[i] = Math.max(minOff[i], r.lat + r.r + 1.6);
+    }
+  }
 
   const lx = new Float64Array(N), lz = new Float64Array(N);
   const place = () => {
@@ -362,7 +420,7 @@ function computeRacingLine(track) {
         const a = (i - k + N) % N, b = (i + k) % N;
         const mx = (lx[a] + lx[b]) * 0.5, mz = (lz[a] + lz[b]) * 0.5;
         const o = (mx - cx[i]) * nx[i] + (mz - cz[i]) * nz[i];
-        off[i] = clamp(off[i] + (o - off[i]) * 0.5, -maxOff[i], maxOff[i]);
+        off[i] = clamp(off[i] + (o - off[i]) * 0.5, minOff[i], maxOff[i]);
         lx[i] = cx[i] + nx[i] * off[i];
         lz[i] = cz[i] + nz[i] * off[i];
       }
@@ -371,7 +429,7 @@ function computeRacingLine(track) {
   // final light smoothing of offsets
   const smoothOff = blur(off, 3, 2);
   for (let i = 0; i < N; i++) {
-    off[i] = clamp(smoothOff[i], -maxOff[i], maxOff[i]);
+    off[i] = clamp(smoothOff[i], minOff[i], maxOff[i]);
     lx[i] = cx[i] + nx[i] * off[i];
     lz[i] = cz[i] + nz[i] * off[i];
   }
@@ -407,10 +465,13 @@ function computeRacingLine(track) {
   // hills: load factor over crests (< 1) and in compressions (> 1) at the current profile speed
   const { slope: slp, vk: vkk } = track;
   const loadAt = (i, v) => clamp(1 + (v * v * vkk[i]) / G_ACC, 0.55, 1.45);
+  // surface hazards under the line (oil, dirt, bumps) take grip away
+  const hzF = new Float64Array(N).fill(1);
+  for (let i = 0; i < N; i++) for (const z of gripZones) if (track.S[i] >= z.s0 && track.S[i] <= z.s1 && off[i] >= z.lat0 && off[i] <= z.lat1 && z.factor < hzF[i]) hzF[i] = z.factor;
   // braking pass (backwards) and acceleration pass (forwards), twice for the loop
   for (let pass = 0; pass < 3; pass++) {
     for (let i = 0; i < N; i++) {
-      const k = lkS[i], lk2 = loadAt(i, prof[i]);
+      const k = lkS[i], lk2 = loadAt(i, prof[i]) * hzF[i];
       const denom = k - PHYS.gripAero * SAFE * lk2;
       const vlim = denom <= 1e-7 ? vTop : Math.min(vTop, Math.sqrt((PHYS.gripBase * SAFE * lk2) / denom));
       if (vlim < prof[i]) prof[i] = vlim;
@@ -419,7 +480,7 @@ function computeRacingLine(track) {
       const i = (N - 1 - n) % N;
       const j = (i + 1) % N;
       const vj = prof[j];
-      const aB = Math.max(2, 0.80 * (PHYS.brakeBase + PHYS.brakeAero * vj * vj) * (1 - Math.min(0.5, lkS[i] * vj * vj / (PHYS.gripBase + PHYS.gripAero * vj * vj))) + G_ACC * slp[i]);
+      const aB = Math.max(2, 0.80 * hzF[i] * (PHYS.brakeBase + PHYS.brakeAero * vj * vj) * (1 - Math.min(0.5, lkS[i] * vj * vj / (PHYS.gripBase + PHYS.gripAero * vj * vj))) + G_ACC * slp[i]);
       const vmax = Math.sqrt(vj * vj + 2 * aB * lseg[i]);
       if (vmax < prof[i]) prof[i] = vmax;
     }
@@ -442,7 +503,7 @@ function computeRacingLine(track) {
   }
   for (let pass = 0; pass < 3; pass++) {
     for (let i = 0; i < N; i++) {
-      const lk2 = loadAt(i, fast[i]);
+      const lk2 = loadAt(i, fast[i]) * hzF[i];
       const denom = lkS[i] - PHYS.gripAero * 0.99 * lk2;
       const vlim = denom <= 1e-7 ? vTop : Math.min(vTop, Math.sqrt((PHYS.gripBase * 0.99 * lk2) / denom));
       if (vlim < fast[i]) fast[i] = vlim;
@@ -451,7 +512,7 @@ function computeRacingLine(track) {
       const i = (N - 1 - n) % N, j = (i + 1) % N, vj = fast[j];
       const grip = PHYS.gripBase + PHYS.gripAero * vj * vj;
       const lat = Math.min(0.8, (lkS[i] * vj * vj) / grip);
-      const aB = Math.max(2, 0.95 * grip * Math.sqrt(1 - lat * lat) + G_ACC * slp[i]);
+      const aB = Math.max(2, 0.95 * hzF[i] * grip * Math.sqrt(1 - lat * lat) + G_ACC * slp[i]);
       const vmax = Math.sqrt(vj * vj + 2 * aB * lseg[i]);
       if (vmax < fast[i]) fast[i] = vmax;
     }

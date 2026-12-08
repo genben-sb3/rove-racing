@@ -149,8 +149,8 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   const double roll = m * PHYS::rolling;
 
   const double ax = Ff / m - G * slope, ay = Fr / m;
-  const double nvx = car.vx + (fx * ax + rx * ay) * dt;
-  const double nvz = car.vz + (fz * ax + rz * ay) * dt;
+  const double nvx = car.vx + (fx * ax + rx * ay) * dt + car.q.nx * car.wind * dt;
+  const double nvz = car.vz + (fz * ax + rz * ay) * dt + car.q.nz * car.wind * dt;
 
   double nr = r - (Mr / CAR::inertia) * dt;
   const double kb = clampd((std::abs(u) - 1.5) / 4.5, 0, 1);
@@ -258,7 +258,7 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   const double scrub = std::max(0.0, std::abs(vl2) - 2) * 0.6 * dt;
   vf2 = vf2 > 0 ? std::max(0.0, vf2 - scrub) : std::min(0.0, vf2 + scrub);
 
-  double vx = nfx * vf2 + nrx * vl2, vz = nfz * vf2 + nrz * vl2;
+  double vx = nfx * vf2 + nrx * vl2 + car.q.nx * car.wind * dt, vz = nfz * vf2 + nrz * vl2 + car.q.nz * car.wind * dt;
   const double dragK = std::max(0.0, 1 - (PHYS::drag * (1 - 0.45 * car.tow) * (1 - 0.2 * car.drs) * speed + surf.drag) * dt);
   vx *= dragK; vz *= dragK;
 
@@ -349,7 +349,11 @@ void stepCar(Car& car, double dt, const Track& track, const Controls& ctl, std::
   car.hint = car.q.i;
   car.surface = track.surface(car.q);
   car.y = car.q.h;
-  const SurfaceInfo surf = surfaceInfo(car.surface);
+  // surface hazards (oil, dirt, bumps) scale the grip; crosswind zones push sideways
+  const double hzGrip = track.hazardGrip(car.q);
+  SurfaceInfo surf = surfaceInfo(car.surface);
+  if (hzGrip != 1) surf.grip *= hzGrip;
+  car.wind = track.windAt(car.q.s);
   car.limiter = (car.isPlayer || car.limitPit) ? track.inPitLane(car.q) : false;
   car.drs += ((car.drsOpen ? 1 : 0) - car.drs) * std::min(1.0, 9 * dt);
   updateDamage(car, dt, events);
@@ -408,6 +412,26 @@ void collideWalls(Car& car, const Track& track, std::vector<RaceEvent>& events, 
       }
     }
     if (pen > 0) wallImpulse(car, px, pz, q.nx * ns, q.nz * ns, pen, events, rand);
+  }
+}
+
+void collideRocks(Car& car, const Track& track, std::vector<RaceEvent>& events, Rng& rand) {
+  const auto& rocks = track.hazards.rocks;
+  if (rocks.empty()) return;
+  const double fx = dsin(car.heading), fz = dcos(car.heading);
+  const double r = CAR::circleR;
+  for (const Rock& rock : rocks) {
+    const double ddx = car.x - rock.x, ddz = car.z - rock.z;
+    if (ddx * ddx + ddz * ddz > (rock.r + 4) * (rock.r + 4)) continue;
+    for (int k = 0; k < 3; k++) {
+      const double px = car.x + fx * CAR::circleZ[k], pz = car.z + fz * CAR::circleZ[k];
+      const double dx = px - rock.x, dz = pz - rock.z;
+      const double dist = dhypot(dx, dz);
+      const double pen = rock.r + r - dist;
+      if (pen <= 0) continue;
+      const double nx = dist > 1e-6 ? dx / dist : 1, nz = dist > 1e-6 ? dz / dist : 0;
+      wallImpulse(car, px, pz, nx, nz, pen, events, rand);
+    }
   }
 }
 

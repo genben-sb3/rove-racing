@@ -48,6 +48,7 @@ export class Car {
     this.gear = 0; this.rpmNorm = 0.05;
     this.manual = false; this.manualGear = 1; this.shiftHeld = false;   // manual gearbox (player option)
     this.y = 0;                                 // road height under the car (hills)
+    this.wind = 0;                              // crosswind acting on the car (m/s^2, track-right)
     this.surface = 'asphalt';
     this.slide = 0; this.yawCap = 1; this.latFactor = 1;
     this.tow = 0; this.limiter = false;
@@ -96,7 +97,11 @@ export function stepCar(car, dt, track, ctl, events) {
   car.q = q; car.hint = q.i;
   car.surface = track.surface(q);
   car.y = q.h || 0;
-  const surf = SURFACES[car.surface];
+  // surface hazards (oil, dirt, bumps) scale the grip; crosswind zones push sideways
+  const hzGrip = track.hazardGrip ? track.hazardGrip(q) : 1;
+  const surf0 = SURFACES[car.surface];
+  const surf = hzGrip === 1 ? surf0 : { grip: surf0.grip * hzGrip, drag: surf0.drag, power: surf0.power };
+  car.wind = track.windAt ? track.windAt(q.s) : 0;
   car.limiter = car.isPlayer || car.limitPit ? track.inPitLane(q) : false;
   car.drs += ((car.drsOpen ? 1 : 0) - car.drs) * Math.min(1, 9 * dt);
   updateDamage(car, dt, events);
@@ -264,8 +269,8 @@ function stepSim(car, dt, surf) {
   const roll = m * PHYS.rolling;
 
   const ax = Ff / m - G * slope, ay = Fr / m;
-  let nvx = car.vx + (fx * ax + rx * ay) * dt;
-  let nvz = car.vz + (fz * ax + rz * ay) * dt;
+  let nvx = car.vx + (fx * ax + rx * ay) * dt + car.q.nx * car.wind * dt;
+  let nvz = car.vz + (fz * ax + rz * ay) * dt + car.q.nz * car.wind * dt;
 
   // ---- yaw
   let nr = r - (Mr / CAR.inertia) * dt;
@@ -389,8 +394,8 @@ function stepArcade(car, dt, surf) {
   const scrub = Math.max(0, Math.abs(vl2) - 2) * 0.6 * dt;
   vf2 = vf2 > 0 ? Math.max(0, vf2 - scrub) : Math.min(0, vf2 + scrub);
 
-  let vx = nfx * vf2 + nrx * vl2;
-  let vz = nfz * vf2 + nrz * vl2;
+  let vx = nfx * vf2 + nrx * vl2 + car.q.nx * car.wind * dt;
+  let vz = nfz * vf2 + nrz * vl2 + car.q.nz * car.wind * dt;
   const dragK = Math.max(0, 1 - (PHYS.drag * (1 - 0.45 * car.tow) * (1 - 0.2 * car.drs) * speed + surf.drag) * dt);
   vx *= dragK; vz *= dragK;
 
@@ -497,6 +502,27 @@ function wallImpulse(car, px, pz, nx, nz, pen, events, rand) {
   const strength = -vn;
   applyImpact(car, cpx, cpz, strength, rand, events);
   if (strength > 1.5) events.push({ type: 'wall', car, strength, x: cpx, z: cpz });
+}
+
+/** Boulders and other fixed round obstacles on the circuit (track.hazards.rocks). */
+export function collideRocks(car, track, events, rand = Math.random) {
+  const rocks = track.hazards ? track.hazards.rocks : null;
+  if (!rocks || !rocks.length) return;
+  const fx = dsin(car.heading), fz = dcos(car.heading);
+  const r = CAR.circleR;
+  for (const rock of rocks) {
+    const ddx = car.x - rock.x, ddz = car.z - rock.z;
+    if (ddx * ddx + ddz * ddz > (rock.r + 4) * (rock.r + 4)) continue;
+    for (let k = 0; k < CAR.circleZ.length; k++) {
+      const px = car.x + fx * CAR.circleZ[k], pz = car.z + fz * CAR.circleZ[k];
+      const dx = px - rock.x, dz = pz - rock.z;
+      const dist = dhypot(dx, dz);
+      const pen = rock.r + r - dist;
+      if (pen <= 0) continue;
+      const nx = dist > 1e-6 ? dx / dist : 1, nz = dist > 1e-6 ? dz / dist : 0;
+      wallImpulse(car, px, pz, nx, nz, pen, events, rand);
+    }
+  }
 }
 
 export function collideCars(a, b, events, rand = Math.random) {

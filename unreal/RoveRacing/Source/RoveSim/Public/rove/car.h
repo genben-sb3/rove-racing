@@ -71,6 +71,7 @@ class ROVESIM_API Car {
   // kinematic state
   double x = 0, z = 0, heading = 0;
   double y = 0;   // road height under the car (hills; derived, for rendering / cameras)
+  double wind = 0;   // crosswind acting on the car (m/s^2, track-right)
   double vx = 0, vz = 0;
   double yawRate = 0, spin = 0;
   double steer = 0, throttle = 0, brake = 0, hb = 0;
@@ -139,6 +140,7 @@ class ROVESIM_API Car {
 ROVESIM_API void stepCar(Car& car, double dt, const Track& track, const Controls& ctl, std::vector<RaceEvent>* events = nullptr);
 ROVESIM_API void collideWalls(Car& car, const Track& track, std::vector<RaceEvent>& events, Rng& rand);
 ROVESIM_API void collideCars(Car& a, Car& b, std::vector<RaceEvent>& events, Rng& rand);
+ROVESIM_API void collideRocks(Car& car, const Track& track, std::vector<RaceEvent>& events, Rng& rand);
 
 /** Lateral acceleration limit (m/s^2) of a fresh car at speed v. */
 ROVESIM_API double latLimit(double v);

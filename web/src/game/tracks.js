@@ -30,6 +30,7 @@ export const TRACKS = [
     allocation: { soft: 'C4', medium: 'C3', hard: 'C2' },
     abrasion: 1.0,
     elevation: [], widthScale: 1, runoffScale: 1,
+    hazards: [],
   },
   {
     id: 'coast',
@@ -54,6 +55,10 @@ export const TRACKS = [
     allocation: { soft: 'C5', medium: 'C4', hard: 'C3' },
     abrasion: 0.9,
     elevation: [], widthScale: 1, runoffScale: 1,
+    hazards: [
+      { type: 'wind', u: -1900, len: 450, force: 2.2 },        // sea breeze across the back straight
+      { type: 'dirt', u: -1620, len: 30, lat: 4.5, width: 5 }, // sand blown onto the chicane entry
+    ],
   },
   {
     id: 'monte',
@@ -82,6 +87,25 @@ export const TRACKS = [
     // downhill to the chicane, back up through the mountain sector
     elevation: [[0, 0], [0.07, -4], [0.14, -11], [0.25, 10], [0.33, 32], [0.40, 42], [0.46, 26], [0.54, 2], [0.62, -16], [0.71, -8], [0.80, 9], [0.90, 7], [0.96, 1]],
     widthScale: 0.82, runoffScale: 0.5,
+    // hazards (u = metres from the start line, + ahead / - behind; lat + = right):
+    // bumps on the downhill braking into T1, dirt dragged onto the exit of the esses, rock face right on the
+    // edge of the climbing sweep, crosswind over the blind crest, a wet shaded stretch on the way down, fog in
+    // the valley, oil in the chicane, boulders in the narrow double-apex and the mountain sector, a tunnel
+    hazards: [
+      { type: 'bumps', u: 440, len: 90 },
+      { type: 'dirt', u: 880, len: 35, lat: 3.2, width: 6 },
+      { type: 'walls', u: 1040, len: 280 },
+      { type: 'wind', u: 1480, len: 230, force: 3.2 },
+      { type: 'wet', u: -1960, len: 90, level: 0.65 },
+      { type: 'fog', u: -1790, len: 420 },
+      { type: 'oil', u: -1520, len: 26, lat: -1.4, width: 5 },
+      { type: 'walls', u: -1340, len: 260 },
+      { type: 'rock', u: -1190, lat: -4.6, r: 1.4 },
+      { type: 'tunnel', u: -880, len: 130 },
+      { type: 'bumps', u: -730, len: 70 },
+      { type: 'rock', u: -690, lat: 6.0, r: 1.2 },
+      { type: 'dirt', u: -440, len: 40, lat: -3.0, width: 6 },
+    ],
   },
 ];
 

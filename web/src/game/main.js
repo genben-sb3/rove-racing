@@ -204,6 +204,7 @@ export function createGame(container) {
   }
   function applyTimeOfDay() {
     world.setTimeOfDay(settings.tod);
+    world.fogBase = null;
     renderer.toneMappingExposure = world.exposure;
   }
   function updateLineVisibility() {
@@ -854,8 +855,19 @@ export function createGame(container) {
   }
 
   let horizon = 0;
+  let fogK = 0;   // 0 = clear, 1 = inside a fog zone / tunnel
   function followCamera(dt, p) {
     rig.update(dt, p, timeAcc);
+    // fog zones and tunnels: thicken the fog while the player is inside; bumps shake the camera
+    let inFog = 0, tunnel = false;
+    for (const z of world.fogZones || []) if (p.q.s >= z.s0 && p.q.s <= z.s1) { inFog = 1; tunnel = tunnel || !!z.tunnel; }
+    fogK += (inFog - fogK) * Math.min(1, 1.5 * dt);
+    if (scene.fog) {
+      const base = world.fogBase || (world.fogBase = { near: scene.fog.near, far: scene.fog.far });
+      if (fogK > 0.001) { scene.fog.near = base.near + (tunnel ? 18 - base.near : 40 - base.near) * fogK; scene.fog.far = base.far + ((tunnel ? 160 : 260) - base.far) * fogK; }
+      else { scene.fog.near = base.near; scene.fog.far = base.far; }
+    }
+    if (track.hazardGrip && p.speed > 10 && track.hazardGrip(p.q) === 0.9) rig.addShake(0.12 * Math.min(1, p.speed / 40));
     // tilt steering: the picture leans with the phone so the horizon stays level in the real world
     const lean = settings.controls === 'tilt' && ui.touchMode && input.tilt.alive ? Math.max(-0.6, Math.min(0.6, input.tilt.angle)) : 0;
     horizon += (lean - horizon) * Math.min(1, 12 * dt);

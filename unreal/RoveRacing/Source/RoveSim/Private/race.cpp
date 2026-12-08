@@ -145,7 +145,7 @@ void Race::step(double dt, const Controls& playerCtl) {
   if (sc) stepCar(*sc, dt, track, sc->ai->control(dt, traf, AIDriver::Mode::Race));
   std::vector<Car*> solid;
   for (Car* c : traf) if (!c->recovered) solid.push_back(c);
-  for (Car* c : solid) if (!c->inPitCrew) collideWalls(*c, track, events, rand);
+  for (Car* c : solid) if (!c->inPitCrew) { collideWalls(*c, track, events, rand); collideRocks(*c, track, events, rand); }
   for (size_t i = 0; i < solid.size(); i++)
     for (size_t j = i + 1; j < solid.size(); j++) collideCars(*solid[i], *solid[j], events, rand);
   for (Car* c : solid) if (!c->inPitCrew) collideWalls(*c, track, events, rand);

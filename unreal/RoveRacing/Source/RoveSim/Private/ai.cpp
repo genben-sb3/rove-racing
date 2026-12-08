@@ -91,6 +91,19 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
     }
   }
 
+  // boulders on the track: stay clear of their side of the road while closing in on them
+  for (const Rock& rk : track.hazards.rocks) {
+    double dr = rk.s - q.s;
+    if (dr > L / 2) dr -= L; else if (dr < -L / 2) dr += L;
+    if (dr < -6 || dr > 14 + vf * 0.7) continue;
+    if (rk.lat > 0) laneMax = std::min(laneMax, rk.lat - rk.r - 1.3); else laneMin = std::max(laneMin, rk.lat + rk.r + 1.3);
+    // still in its path (boxed in by traffic): brake for it like for a stopped car
+    if (dr > 0 && std::abs(rk.lat - q.d) < rk.r + CAR::width * 0.5 + 0.3) {
+      const double l2 = std::sqrt(2 * aBrake * std::max(0.0, dr - 6));
+      if (l2 < trafficLimit) trafficLimit = l2;
+    }
+  }
+
   // no passing under yellow / VSC / safety car - except round a car that is stranded or spinning
   const bool canPass = passHere && (!car.noPass || (blocker && (blocker->speed < 8 || inTrouble(*blocker))));
   if (blocker && canPass && !pitting) {

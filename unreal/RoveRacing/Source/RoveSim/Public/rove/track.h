@@ -38,6 +38,17 @@ struct RacingLine {
 
 struct DrsZone { double det, a, b; };  // detection point, activation start / end (u, metres)
 
+/** Hazard definition (tracks.js): type oil | dirt | bumps | ice | wind | rock | walls | wet | tunnel | fog. */
+struct HazardDef { const char* type; double u = 0, len = 0, lat = 0, width = 40, force = 2.5, r = 1.2, level = 0.6; };
+struct GripZone { double s0, s1, lat0, lat1, factor; };
+struct WindZone { double s0, s1, force; };
+struct Rock { double s, lat, r, x = 0, z = 0, y = 0; };
+struct Hazards {
+  std::vector<GripZone> grip;
+  std::vector<WindZone> wind;
+  std::vector<Rock> rocks;
+};
+
 class ROVESIM_API Track {
  public:
   explicit Track(const std::string& id = "park");  // builds the circuit (deterministic); unknown id -> first
@@ -51,6 +62,9 @@ class ROVESIM_API Track {
   double length = 0;
   std::vector<double> S, segLen, cx, cz, tx, tz, nx, nz, psi, curv, hw;
   std::vector<double> h, slope, vk;   // height profile per sample (all zero on a flat circuit)
+  std::vector<uint8_t> wallZone;      // concrete wall right at the edge (no run-off)
+  std::vector<double> baseWet;        // permanent wetness of a stretch (shaded, seeping)
+  Hazards hazards;
   std::vector<uint8_t> curbL, curbR;
   std::vector<double> gravelL, gravelR, barL, barR;
   std::vector<uint8_t> pitActive, pitWall;
@@ -64,6 +78,10 @@ class ROVESIM_API Track {
   bool inPitLane(const TrackQuery& q) const;
   TrackPoint pointAt(double s, double d = 0) const;
   double heightAt(double s) const;
+  /** Grip multiplier of the surface hazards under a query (1 = clean asphalt). */
+  double hazardGrip(const TrackQuery& q) const;
+  /** Crosswind (m/s^2 towards the right of the track) at s. */
+  double windAt(double s) const;
   struct GridSlot { double s, d, x, z, heading; double y = 0; };
   GridSlot gridSlot(int k) const;
 

@@ -2,6 +2,7 @@
 #include "rove/detmath.h"
 
 #include <algorithm>
+#include <string>
 #include <array>
 #include <cmath>
 #include <limits>
@@ -18,6 +19,7 @@ struct CircuitDef {
   std::vector<DrsZone> drs;
   std::vector<std::array<double, 2>> elevation;   // [lap fraction, metres], sorted; empty = flat
   double widthScale = 1, runoffScale = 1;
+  std::vector<HazardDef> hazards;
 };
 const double CP_PARK[][2] = {
     {0, 0},       {150, 0},    {310, 0},    {470, 0},    {575, 30},   {640, 100},  {650, 190},
@@ -50,9 +52,13 @@ const double CP_MONTE[][2] = {
 };
 const CircuitDef CIRCUITS[] = {
     {{"park", "Rove Park", "C4", "C3", "C2", 1.0}, CP_PARK, (int)(sizeof(CP_PARK) / sizeof(CP_PARK[0])), {{-1750, -1600, -1360}, {-430, -130, 620}}, {}, 1, 1},
-    {{"coast", "Vela Coast", "C5", "C4", "C3", 0.9}, CP_COAST, (int)(sizeof(CP_COAST) / sizeof(CP_COAST[0])), {{-2000, -1960, -1720}, {-430, -200, 540}}, {}, 1, 1},
+    {{"coast", "Vela Coast", "C5", "C4", "C3", 0.9}, CP_COAST, (int)(sizeof(CP_COAST) / sizeof(CP_COAST[0])), {{-2000, -1960, -1720}, {-430, -200, 540}}, {}, 1, 1,
+     {{"wind", -1900, 450, 0, 40, 2.2}, {"dirt", -1620, 30, 4.5, 5}}},
     {{"monte", "Monte Rove", "C3", "C2", "C1", 1.15}, CP_MONTE, (int)(sizeof(CP_MONTE) / sizeof(CP_MONTE[0])), {{-520, -300, 480}},
-     {{0, 0}, {0.07, -4}, {0.14, -11}, {0.25, 10}, {0.33, 32}, {0.40, 42}, {0.46, 26}, {0.54, 2}, {0.62, -16}, {0.71, -8}, {0.80, 9}, {0.90, 7}, {0.96, 1}}, 0.82, 0.5},
+     {{0, 0}, {0.07, -4}, {0.14, -11}, {0.25, 10}, {0.33, 32}, {0.40, 42}, {0.46, 26}, {0.54, 2}, {0.62, -16}, {0.71, -8}, {0.80, 9}, {0.90, 7}, {0.96, 1}}, 0.82, 0.5,
+     {{"bumps", 440, 90}, {"dirt", 880, 35, 3.2, 6}, {"walls", 1040, 280}, {"wind", 1480, 230, 0, 40, 3.2}, {"wet", -1960, 90, 0, 40, 2.5, 1.2, 0.65},
+      {"fog", -1790, 420}, {"oil", -1520, 26, -1.4, 5}, {"walls", -1340, 260}, {"rock", -1190, 0, -4.6, 40, 2.5, 1.4}, {"tunnel", -880, 130},
+      {"bumps", -730, 70}, {"rock", -690, 0, 6.0, 40, 2.5, 1.2}, {"dirt", -440, 40, -3.0, 6}}},
 };
 const CircuitDef& circuit(const std::string& id) {
   for (const CircuitDef& c : CIRCUITS) if (id == c.profile.id) return c;
@@ -272,6 +278,29 @@ Track::Track(const std::string& wanted) {
     if (gravelR[i] < 1.2) gravelR[i] = 0;
   }
 
+  // hazards (see tracks.js): grip patches, crosswind, boulders, wall sections, base wetness
+  auto uToS = [&](double u) { return u < 0 ? u + length : u; };
+  wallZone.assign(N, 0); baseWet.assign(N, 0);
+  struct WallZ { double s0, s1; }; struct WetZ { double s0, s1, level; };
+  std::vector<WallZ> wallZs; std::vector<WetZ> wetZs;
+  hazards = Hazards();
+  for (const HazardDef& z : def.hazards) {
+    const std::string ty = z.type;
+    const double s0 = uToS(z.u), s1 = s0 + z.len;
+    if (ty == "oil" || ty == "dirt" || ty == "bumps" || ty == "ice") {
+      const double factor = ty == "oil" ? 0.38 : ty == "dirt" ? 0.72 : ty == "bumps" ? 0.9 : 0.3;
+      hazards.grip.push_back({s0, s1, z.lat - z.width / 2, z.lat + z.width / 2, factor});
+    } else if (ty == "wind") hazards.wind.push_back({s0, s1, z.force});
+    else if (ty == "rock") hazards.rocks.push_back({s0, z.lat, z.r});
+    else if (ty == "walls") wallZs.push_back({s0, s1});
+    else if (ty == "wet") wetZs.push_back({s0, s1, z.level});
+  }
+  for (int i = 0; i < N; i++) {
+    const double si = S[i];
+    for (const WallZ& w : wallZs) if (si >= w.s0 && si <= w.s1) { wallZone[i] = 1; runL[i] = 0.5; runR[i] = 0.5; gravelL[i] = 0; gravelR[i] = 0; }
+    for (const WetZ& w : wetZs) if (si >= w.s0 && si <= w.s1) baseWet[i] = std::max(baseWet[i], w.level);
+  }
+
   pitActive.assign(N, 0); pitWall.assign(N, 0); pitE.assign(N, 0); pitOuter.assign(N, 0);
   barL.assign(N, 0); barR.assign(N, 0);
   for (int i = 0; i < N; i++) {
@@ -289,7 +318,19 @@ Track::Track(const std::string& wanted) {
     if (u >= PIT::u1 && u <= PIT::u2) pitWall[i] = 1;
     barR[i] = (float)std::max(barR[i], pitOuter[i] + 1.4);
   }
+  for (Rock& r : hazards.rocks) { TrackPoint p = pointAt(r.s, r.lat); r.x = p.x; r.z = p.z; r.y = p.y; }
   computeRacingLine();
+}
+
+double Track::hazardGrip(const TrackQuery& q) const {
+  double f = 1;
+  for (const GripZone& z : hazards.grip) if (q.s >= z.s0 && q.s <= z.s1 && q.d >= z.lat0 && q.d <= z.lat1 && z.factor < f) f = z.factor;
+  return f;
+}
+double Track::windAt(double s) const {
+  double w = 0;
+  for (const WindZone& z : hazards.wind) if (s >= z.s0 && s <= z.s1) w += z.force;
+  return w;
 }
 
 void Track::query(double x, double z, int hint, TrackQuery& out) const {
@@ -400,8 +441,26 @@ Track::GridSlot Track::gridSlot(int k) const {
 }
 
 void Track::computeRacingLine() {
-  std::vector<double> off(N, 0), maxOff(N), lx(N), lz(N);
-  for (int i = 0; i < N; i++) maxOff[i] = std::max(0.5, hw[i] - 2.6);
+  std::vector<double> off(N, 0), maxOff(N), minOff(N), lx(N), lz(N);
+  for (int i = 0; i < N; i++) { maxOff[i] = std::max(0.5, hw[i] - 2.6); minOff[i] = -maxOff[i]; }
+  // slippery patches (oil, ice): the line goes round them where the road leaves room
+  for (const GripZone& z : hazards.grip) {
+    if (z.factor >= 0.6) continue;
+    for (int i = 0; i < N; i++) {
+      if (S[i] < z.s0 - 12 || S[i] > z.s1 + 12) continue;
+      const double roomL = z.lat0 - 1.0 - minOff[i], roomR = maxOff[i] - (z.lat1 + 1.0);
+      if (roomL < 1.5 && roomR < 1.5) continue;
+      if (roomL >= roomR) maxOff[i] = std::min(maxOff[i], z.lat0 - 1.0); else minOff[i] = std::max(minOff[i], z.lat1 + 1.0);
+    }
+  }
+  // boulders: the line stays on the far side of them
+  for (const Rock& r : hazards.rocks) {
+    for (int i = 0; i < N; i++) {
+      double ds = S[i] - r.s; if (ds > length / 2) ds -= length; if (ds < -length / 2) ds += length;
+      if (std::abs(ds) > 30) continue;
+      if (r.lat > 0) maxOff[i] = std::min(maxOff[i], r.lat - r.r - 1.6); else minOff[i] = std::max(minOff[i], r.lat + r.r + 1.6);
+    }
+  }
   for (int i = 0; i < N; i++) { lx[i] = cx[i] + nx[i] * off[i]; lz[i] = cz[i] + nz[i] * off[i]; }
   const int passes[][2] = {{14, 160}, {8, 160}, {4, 140}, {2, 120}, {1, 100}};
   for (auto& ps : passes) {
@@ -411,7 +470,7 @@ void Track::computeRacingLine() {
         int a = (i - k + N) % N, b = (i + k) % N;
         double mx = (lx[a] + lx[b]) * 0.5, mz = (lz[a] + lz[b]) * 0.5;
         double o = (mx - cx[i]) * nx[i] + (mz - cz[i]) * nz[i];
-        off[i] = clampd(off[i] + (o - off[i]) * 0.5, -maxOff[i], maxOff[i]);
+        off[i] = clampd(off[i] + (o - off[i]) * 0.5, minOff[i], maxOff[i]);
         lx[i] = cx[i] + nx[i] * off[i];
         lz[i] = cz[i] + nz[i] * off[i];
       }
@@ -419,7 +478,7 @@ void Track::computeRacingLine() {
   }
   std::vector<double> so = blur(off, 3, 2);
   for (int i = 0; i < N; i++) {
-    off[i] = clampd(so[i], -maxOff[i], maxOff[i]);
+    off[i] = clampd(so[i], minOff[i], maxOff[i]);
     lx[i] = cx[i] + nx[i] * off[i];
     lz[i] = cz[i] + nz[i] * off[i];
   }
@@ -444,9 +503,12 @@ void Track::computeRacingLine() {
   // hills: load factor over crests (< 1) and in compressions (> 1) at the current profile speed
   const double G_ACC = 9.81;
   auto loadAt = [&](int i, double v) { return clampd(1 + (v * v * vk[i]) / G_ACC, 0.55, 1.45); };
+  // surface hazards under the line (oil, dirt, bumps) take grip away
+  std::vector<double> hzF(N, 1.0);
+  for (int i = 0; i < N; i++) for (const GripZone& z : hazards.grip) if (S[i] >= z.s0 && S[i] <= z.s1 && off[i] >= z.lat0 && off[i] <= z.lat1 && z.factor < hzF[i]) hzF[i] = z.factor;
   for (int pass = 0; pass < 3; pass++) {
     for (int i = 0; i < N; i++) {
-      const double k = lkS[i], lk2 = loadAt(i, prof[i]);
+      const double k = lkS[i], lk2 = loadAt(i, prof[i]) * hzF[i];
       const double denom = k - PHYS::gripAero * SAFE * lk2;
       const double vlim = denom <= 1e-7 ? vTop : std::min(vTop, std::sqrt((PHYS::gripBase * SAFE * lk2) / denom));
       if (vlim < prof[i]) prof[i] = vlim;
@@ -454,7 +516,7 @@ void Track::computeRacingLine() {
     for (int n = 0; n < N; n++) {
       int i = (N - 1 - n) % N, j = (i + 1) % N;
       double vj = prof[j];
-      double aB = std::max(2.0, 0.80 * (PHYS::brakeBase + PHYS::brakeAero * vj * vj) *
+      double aB = std::max(2.0, 0.80 * hzF[i] * (PHYS::brakeBase + PHYS::brakeAero * vj * vj) *
                   (1 - std::min(0.5, lkS[i] * vj * vj / (PHYS::gripBase + PHYS::gripAero * vj * vj))) + G_ACC * slope[i]);
       double vmax = std::sqrt(vj * vj + 2 * aB * lseg[i]);
       if (vmax < prof[i]) prof[i] = vmax;

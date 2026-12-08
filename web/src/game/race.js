@@ -1,6 +1,6 @@
 // Race logic: grid, laps, checkpoints, positions, results. No rendering here.
 import { TEAMS, DRIVERS, PLAYER, DIFFICULTY, GRID_SIZE, PLAYER_GRID_SLOT, CHECKPOINT_COUNT } from './config.js';
-import { Car, stepCar, collideWalls, collideCars } from './physics.js';
+import { Car, stepCar, collideWalls, collideCars, collideRocks } from './physics.js';
 import { AIDriver } from './ai.js';
 import { mulberry32 } from './util.js';
 import { freshTyres, wearMultiplier, FUEL_PER_LAP, COMPOUNDS, setTrackProfile } from './tyres.js';
@@ -140,7 +140,7 @@ export class Race {
     const sc = this.rc.sc && this.rc.sc.car;
     if (sc) stepCar(sc, dt, track, sc.ai.control(dt, traffic, 'race'));
     const solid = traffic.filter((c) => !c.recovered);
-    for (const c of solid) if (!c.inPitCrew) collideWalls(c, track, this.events, rand);
+    for (const c of solid) if (!c.inPitCrew) { collideWalls(c, track, this.events, rand); collideRocks(c, track, this.events, rand); }
     for (let i = 0; i < solid.length; i++) {
       for (let j = i + 1; j < solid.length; j++) collideCars(solid[i], solid[j], this.events, rand);
     }

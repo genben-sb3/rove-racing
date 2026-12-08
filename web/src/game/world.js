@@ -122,6 +122,24 @@ function makeTextures(theme) {
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
       }
     }, { repeat: false }),
+    oil: canvasTex(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = 'rgba(14,14,20,0.9)'; ctx.fillRect(0, 0, w, h);
+      const r = mulberry32(31);
+      for (let i = 0; i < 40; i++) { const g = ctx.createRadialGradient(r() * w, r() * h, 1, r() * w, r() * h, 10 + r() * 30); g.addColorStop(0, `hsla(${r() * 360},70%,60%,0.35)`); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h); }
+    }),
+    dirt: canvasTex(128, 128, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h); const r = mulberry32(32);
+      for (let i = 0; i < 2600; i++) { ctx.fillStyle = `rgba(${120 + r() * 60},${90 + r() * 40},${50 + r() * 30},${0.35 + r() * 0.5})`; ctx.fillRect(r() * w, r() * h, 1 + r() * 3, 1 + r() * 2); }
+    }),
+    wetpatch: canvasTex(128, 128, (ctx, w, h) => {
+      ctx.fillStyle = 'rgba(30,38,48,0.55)'; ctx.fillRect(0, 0, w, h); const r = mulberry32(33);
+      for (let i = 0; i < 300; i++) { ctx.fillStyle = `rgba(150,170,200,${0.08 + r() * 0.2})`; ctx.fillRect(r() * w, r() * h, 2 + r() * 10, 1); }
+    }),
+    bumps: canvasTex(64, 64, (ctx, w, h) => {
+      ctx.clearRect(0, 0, w, h);
+      for (let y = 0; y < h; y += 8) { ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(0, y, w, 3); ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(0, y + 3, w, 1); }
+    }),
+    rockface: canvasTex(256, 256, (ctx, w, h) => { noiseFill(ctx, w, h, 'rgb(96,92,86)', 50, 6000, 3); }),
     sea: canvasTex(256, 256, (ctx, w, h) => {
       noiseFill(ctx, w, h, 'rgb(38,122,176)', 26, 6000, 2);
       const r = mulberry32(21);
@@ -534,6 +552,45 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     addMesh(makeRibbon(track, s, c, (i) => track.pitOuter[i] - 0.8, (i) => track.pitOuter[i] - 0.55, 0.04, 1, 4), yellowMat, { shadow: false });
   });
 
+  // ---------------- hazards: patches on the asphalt, boulders, warning boards (tunnel / fog below)
+  const hz = track.hazards || { grip: [], rocks: [], visual: [], wind: [], wet: [] };
+  const sampleOf = (sv) => Math.floor((((sv % length) + length) % length) / (length / N)) % N;
+  const patchMat = { oil: mat({ map: T.oil, transparent: true, roughness: 0.15, metalness: 0.3 }), dirt: mat({ map: T.dirt, transparent: true }), bumps: mat({ map: T.bumps, transparent: true }), ice: mat({ color: '#dff3ff', transparent: true, opacity: 0.55, roughness: 0.1 }) };
+  for (const z of hz.grip) {
+    const i0 = sampleOf(z.s0), cnt = Math.max(2, sampleOf(z.s1) - i0);
+    const a = (i) => Math.max(-hw[i], z.lat0), b = (i) => Math.min(hw[i], z.lat1);
+    const m = addMesh(makeRibbon(track, i0, cnt, a, b, 0.045, z.type === 'bumps' ? 2 : 4, z.type === 'bumps' ? 1.5 : 4), patchMat[z.type] || patchMat.dirt, { shadow: false });
+    m.renderOrder = 1;
+  }
+  for (const z of hz.wet) {
+    const i0 = sampleOf(z.s0), cnt = Math.max(2, sampleOf(z.s1) - i0);
+    const m = addMesh(makeRibbon(track, i0, cnt, (i) => -hw[i], (i) => hw[i], 0.042, 6, 6), mat({ map: T.wetpatch, transparent: true, roughness: 0.2, metalness: 0.2 }), { shadow: false });
+    m.renderOrder = 1;
+  }
+  const boardCanvas = (text, bg) => canvasTex(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, w, h); ctx.strokeStyle = '#111'; ctx.lineWidth = 10; ctx.strokeRect(5, 5, w - 10, h - 10);
+    ctx.fillStyle = '#111'; ctx.font = '900 44px "Arial Black", Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(text, w / 2, h / 2);
+  }, { repeat: false });
+  const warn = (sv, text, bg = '#ffd21f') => {
+    const p = track.pointAt(sv - 70, -(hw[sampleOf(sv)] + 2.2));
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.1), new THREE.MeshBasicMaterial({ map: boardCanvas(text, bg), side: THREE.DoubleSide }));
+    sign.position.set(p.x, p.y + 2.1, p.z); sign.rotation.y = p.heading + Math.PI; root.add(sign);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 0.12), postMat); post.position.set(p.x, p.y + 1.1, p.z); root.add(post);
+  };
+  const postMat = new THREE.MeshStandardMaterial({ color: '#565b66', metalness: 0.5, roughness: 0.5 });
+  for (const z of hz.grip) warn(z.s0, { oil: 'OIL', dirt: 'DIRT', bumps: 'BUMPS', ice: 'ICE' }[z.type] || 'CAUTION');
+  for (const z of hz.wet) warn(z.s0, 'WET', '#7fb6ff');
+  for (const z of hz.wind) warn(z.s0, 'WIND', '#f5f5f5');
+  for (const r of hz.rocks) {
+    warn(r.s, 'ROCKS', '#ff7a1a');
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r.r, 1), new THREE.MeshStandardMaterial({ map: T.rockface, roughness: 1, flatShading: true }));
+    rock.position.set(r.x, r.y + r.r * 0.55, r.z); rock.scale.set(1.15, 0.85, 1.0); rock.rotation.set(0.3, r.s * 0.01, 0.2); rock.castShadow = true; root.add(rock);
+    for (let k = 0; k < 4; k++) {   // rubble around it
+      const pebble = new THREE.Mesh(new THREE.DodecahedronGeometry(0.25 + rand() * 0.3, 0), rock.material);
+      pebble.position.set(r.x + (rand() - 0.5) * 5, r.y + 0.15, r.z + (rand() - 0.5) * 5); root.add(pebble);
+    }
+  }
+
   // start/finish line + grid boxes
   const place = (obj, s, lat, y, extraRot = 0) => {
     const p = track.pointAt(s, lat);
@@ -568,7 +625,13 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
       const P = (lat, y) => (i) => [track.cx[i] + track.nx[i] * sd * lat(i), y + track.h[i], track.cz[i] + track.nz[i] * sd * lat(i)];
       const inN = (i) => [-sd * track.nx[i], 0, -sd * track.nz[i]];
       const outN = (i) => [sd * track.nx[i], 0, sd * track.nz[i]];
-      barrierGeos.ads.push(makeStrip(track, s, c, P(bar, 0), P(bar, 1.0), inN, (i, acc) => [acc / 32, 0, 1]));
+      // wall sections (hazard 'walls') get a tall concrete face instead of the advertising boards
+      runsOf(c, (k) => !track.wallZone[(s + k) % N]).forEach(([k0, kc]) => {
+        barrierGeos.ads.push(makeStrip(track, s + k0, kc, P(bar, 0), P(bar, 1.0), inN, (i, acc) => [acc / 32, 0, 1]));
+      });
+      runsOf(c, (k) => !!track.wallZone[(s + k) % N]).forEach(([k0, kc]) => {
+        barrierGeos.conc.push(makeStrip(track, s + k0, kc, P(bar, 0), P(bar, 2.6), inN, (i, acc) => [acc / 6, 0, 2.6]));
+      });
       const top = (i) => bar(i) + 0.45;
       barrierGeos.conc.push(makeStrip(track, s, c, P(bar, 1.0), P(top, 1.0), () => [0, 1, 0], (i, acc) => [acc / 6, 0, 1]));
       barrierGeos.conc.push(makeStrip(track, s, c, P(top, 1.0), P(top, 0), outN, (i, acc) => [acc / 6, 0, 1]));
@@ -798,7 +861,6 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     ctx.fillText(a, w / 4, h / 2); ctx.fillText(b, (3 * w) / 4, h / 2);
   }, { repeat: false }));
   let boards = 0;
-  const postMat = new THREE.MeshStandardMaterial({ color: '#565b66', metalness: 0.5, roughness: 0.5 });
   for (let s = 250; s < length - 100 && boards < 9; s += 330 + rand() * 120) {
     const i = Math.floor(s / (length / N)) % N;
     const side = boards % 2 ? 1 : -1;
@@ -833,6 +895,34 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     for (const sd of [-1, 1]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(1.4, 9.2, 1.8), gMat); pl.position.set(sd * (half + 0.2), 4.6, 0); pl.castShadow = true; bridge.add(pl); }
     root.add(bridge);
     break;
+  }
+
+  // ---------------- tunnel (rock arch over the track) and fog zones (handled by the game loop)
+  const fogZones = [];
+  for (const z of hz.visual) {
+    if (z.type === 'fog') { fogZones.push({ s0: z.s0, s1: z.s1 }); continue; }
+    if (z.type !== 'tunnel') continue;
+    const i0 = sampleOf(z.s0), cnt = Math.max(2, sampleOf(z.s1) - i0);
+    const rockMat = new THREE.MeshStandardMaterial({ map: T.rockface, roughness: 1, side: THREE.DoubleSide });
+    const wallH = 6.5;
+    // side walls, ceiling, portal faces
+    const side = (sd) => makeStrip(track, i0, cnt, (i) => [track.cx[i] + track.nx[i] * sd * (hw[i] + 1.2), track.h[i], track.cz[i] + track.nz[i] * sd * (hw[i] + 1.2)], (i) => [track.cx[i] + track.nx[i] * sd * (hw[i] + 1.2), track.h[i] + wallH, track.cz[i] + track.nz[i] * sd * (hw[i] + 1.2)], (i) => [-sd * track.nx[i], 0, -sd * track.nz[i]], (i, acc) => [acc / 8, 0, 1]);
+    const ceil = makeStrip(track, i0, cnt, (i) => [track.cx[i] + track.nx[i] * -(hw[i] + 1.2), track.h[i] + wallH, track.cz[i] + track.nz[i] * -(hw[i] + 1.2)], (i) => [track.cx[i] + track.nx[i] * (hw[i] + 1.2), track.h[i] + wallH, track.cz[i] + track.nz[i] * (hw[i] + 1.2)], () => [0, -1, 0], (i, acc) => [acc / 8, 0, 3]);
+    const tunnel = new THREE.Mesh(mergeGeometries([side(-1), side(1), ceil]), rockMat);
+    tunnel.receiveShadow = true; tunnel.castShadow = true; root.add(tunnel);
+    // a thick hill over the tunnel so it reads as a mountain spur
+    const mound = new THREE.Mesh(mergeGeometries([
+      makeStrip(track, i0, cnt, (i) => [track.cx[i] + track.nx[i] * -(hw[i] + 1.2), track.h[i] + wallH, track.cz[i] + track.nz[i] * -(hw[i] + 1.2)], (i) => [track.cx[i] + track.nx[i] * -(hw[i] + 14), track.h[i] + 1, track.cz[i] + track.nz[i] * -(hw[i] + 14)], (i) => [-track.nx[i], 0.6, -track.nz[i]], (i, acc) => [acc / 8, 0, 2]),
+      makeStrip(track, i0, cnt, (i) => [track.cx[i] + track.nx[i] * (hw[i] + 14), track.h[i] + 1, track.cz[i] + track.nz[i] * (hw[i] + 14)], (i) => [track.cx[i] + track.nx[i] * (hw[i] + 1.2), track.h[i] + wallH, track.cz[i] + track.nz[i] * (hw[i] + 1.2)], (i) => [track.nx[i], 0.6, track.nz[i]], (i, acc) => [acc / 8, 0, 2]),
+      makeStrip(track, i0, cnt, (i) => [track.cx[i] + track.nx[i] * -(hw[i] + 1.2), track.h[i] + wallH + 3, track.cz[i] + track.nz[i] * -(hw[i] + 1.2)], (i) => [track.cx[i] + track.nx[i] * (hw[i] + 1.2), track.h[i] + wallH + 3, track.cz[i] + track.nz[i] * (hw[i] + 1.2)], () => [0, 1, 0], (i, acc) => [acc / 8, 0, 3]),
+    ]), new THREE.MeshStandardMaterial({ map: T.rockface, roughness: 1 }));
+    root.add(mound);
+    // a few lamps inside
+    for (let k = i0 + 6; k < i0 + cnt - 4; k += 10) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.15, 1.2), new THREE.MeshBasicMaterial({ color: '#ffe9b0' }));
+      lamp.position.set(track.cx[k], track.h[k] + wallH - 0.1, track.cz[k]); lamp.rotation.y = track.psi[k]; root.add(lamp);
+    }
+    fogZones.push({ s0: z.s0, s1: z.s1, tunnel: true });
   }
 
   // ---------------- trees
@@ -904,7 +994,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   // ---------------------------------------------------------------- API
   const shadowTarget = new THREE.Vector3();
   return {
-    root, sun, sunDir, startLights, stands, groundAt,
+    root, sun, sunDir, startLights, stands, groundAt, fogZones,
     /** 'day' | 'sunset': re-tints sun, sky, fog and clouds. */
     setTimeOfDay(name) {
       const P = theme.tod[name] || theme.tod.day;

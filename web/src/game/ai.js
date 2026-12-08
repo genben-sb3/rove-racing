@@ -105,6 +105,22 @@ export class AIDriver {
       }
     }
 
+    // boulders on the track: stay clear of their side of the road while closing in on them
+    const rocks = track.hazards ? track.hazards.rocks : null;
+    if (rocks) {
+      for (const rk of rocks) {
+        let dr = rk.s - q.s;
+        if (dr > L / 2) dr -= L; else if (dr < -L / 2) dr += L;
+        if (dr < -6 || dr > 14 + vf * 0.7) continue;
+        if (rk.lat > 0) laneMax = Math.min(laneMax, rk.lat - rk.r - 1.3); else laneMin = Math.max(laneMin, rk.lat + rk.r + 1.3);
+        // still in its path (boxed in by traffic): brake for it like for a stopped car
+        if (dr > 0 && Math.abs(rk.lat - q.d) < rk.r + CAR.width * 0.5 + 0.3) {
+          const lim = Math.sqrt(2 * aBrake * Math.max(0, dr - 6));
+          if (lim < trafficLimit) trafficLimit = lim;
+        }
+      }
+    }
+
     // no passing under yellow / VSC / safety car - except round a car that is stranded or spinning
     const canPass = passHere && (!car.noPass || (blocker && (blocker.speed < 8 || inTrouble(blocker))));
     if (blocker && canPass && !pitting) {
