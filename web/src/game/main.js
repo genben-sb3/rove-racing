@@ -18,6 +18,7 @@ import { createRacingLine } from './assists.js';
 import { COMPOUNDS, COMPOUND_ORDER, tyreGuide, wearMultiplier, setTrackProfile } from './tyres.js';
 import { compoundsUsed, TL_FREE } from './rules.js';
 import { formatTime } from './util.js';
+import { initAdmin } from './admin.js';
 
 // Saved data from before the rename (apexline.*) is carried over once.
 try {
@@ -936,6 +937,7 @@ export function createGame(container) {
     },
   };
   void GRID_SIZE;
+  initAdmin(api);
   if (typeof window !== 'undefined') window.__rove = api;
   return api;
 }
