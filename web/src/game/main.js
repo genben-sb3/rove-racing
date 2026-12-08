@@ -519,6 +519,10 @@ export function createGame(container) {
   }
 
   // ------------------------------------------------------------------ simulation
+  // extension points for add-on modules (admin panel etc.): per-frame hooks after the simulation step,
+  // and a flag that keeps cheated sessions out of the records
+  const frameHooks = [];
+  const flags = { cheated: false };
   const SUB = 1 / 120;
   function simulate(dt) {
     const ctl = state === 'finishing' ? NO_INPUT : input.read();
@@ -620,7 +624,7 @@ export function createGame(container) {
     const rec = recorder.finish(e.time, race.player.team.id);
     recorder.reset();
     audio.lap();
-    if (e.time < prevBest) {
+    if (e.time < prevBest && !flags.cheated) {
       saveTrialBest(e.time);
       ghost = rec; saveGhost(rec, storeSuffix); spawnGhostCar();
       const before = isFinite(prevBest) ? medalFor(track.profile, prevBest) : null, now = medalFor(track.profile, e.time);
@@ -669,7 +673,7 @@ export function createGame(container) {
     const p = race.player;
     const prev = loadRecord();
     let newRecord = false;
-    if (isFinite(p.bestLap) && p.bestLap < prev) { saveRecord(p.bestLap); newRecord = true; }
+    if (!flags.cheated && isFinite(p.bestLap) && p.bestLap < prev) { saveRecord(p.bestLap); newRecord = true; }
     // career stats
     const st = loadStats();
     const me = results.find((r) => r.car === p);
@@ -678,7 +682,7 @@ export function createGame(container) {
     if (me.finished && me.pos === 1) st.wins++;
     if (me.finished && me.pos <= 3) st.podiums++;
     if (me.finished && (!prevPos || me.pos < prevPos)) st.bestPos[settings.difficulty] = me.pos;
-    saveStats(st);
+    if (!flags.cheated) saveStats(st);
     ui.showResults(results, p, race.laps, newRecord);
     const rows = cornerRows();
     ui.showCorners(rows);
@@ -813,6 +817,7 @@ export function createGame(container) {
       case 'racing':
       case 'finishing': {
         simulate(dt);
+        for (const hook of frameHooks) hook(dt, state);
         racingLine.update(p);
         if (state === 'racing') trackCorners(p);
         if (race.trial && race.state === 'racing') {
@@ -907,7 +912,7 @@ export function createGame(container) {
     get camera() { return camera; },
     get settings() { return settings; },
     get track() { return track; }, get world() { return world; }, ui, input, rig, scene, renderer,
-    mirrorRT, mirrorCam,
+    mirrorRT, mirrorCam, frameHooks, flags, models, audio,
     startRace, togglePause, quitToTitle, finalizeRace,
     dispose() {
       disposed = true;
