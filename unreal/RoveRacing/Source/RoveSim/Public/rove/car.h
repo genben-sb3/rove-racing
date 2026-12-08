@@ -42,6 +42,7 @@ struct PitState {
   double s0 = 0, d0 = 0, dist = 0, v0 = 0, trav = 0;
   std::vector<Compound> history;
   double wxTimer = 0;       // AI: seconds the weather has been asking for other tyres
+  bool fixWing = true, fixRear = true;   // what the crew repairs at the next stop (player choice)
 };
 
 class AIDriver;

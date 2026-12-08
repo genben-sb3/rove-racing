@@ -46,19 +46,18 @@ double severity(const Damage& dm) {
   return std::min(1.0, m);
 }
 
-bool needsRepair(const Damage& dm) { return dm.wingL > 0.05 || dm.wingR > 0.05 || dm.rear > 0.1; }
+bool needsRepair(const Damage& dm, bool fixWing, bool fixRear) { return (fixWing && (dm.wingL > 0.05 || dm.wingR > 0.05)) || (fixRear && dm.rear > 0.1); }
 
-double repairTime(const Damage& dm) {
+double repairTime(const Damage& dm, bool fixWing, bool fixRear) {
   double t = 0;
-  if (dm.wingL > 0.05 || dm.wingR > 0.05) t += 6.5 + 2 * std::max(dm.wingL, dm.wingR);
-  if (dm.rear > 0.1) t += 9;
+  if (fixWing && (dm.wingL > 0.05 || dm.wingR > 0.05)) t += 6.5 + 2 * std::max(dm.wingL, dm.wingR);
+  if (fixRear && dm.rear > 0.1) t += 9;
   return t;
 }
 
-void repairInPits(Damage& dm) {
-  dm.wingL = 0; dm.wingR = 0;
-  if (dm.rear > 0.1) dm.rear = 0;
-  dm.lostWingL = false; dm.lostWingR = false; dm.lostRear = false;
+void repairInPits(Damage& dm, bool fixWing, bool fixRear) {
+  if (fixWing) { dm.wingL = 0; dm.wingR = 0; dm.lostWingL = false; dm.lostWingR = false; }
+  if (fixRear && dm.rear > 0.1) { dm.rear = 0; dm.lostRear = false; }
   dm.punct = {{0, 0, 0, 0}};
 }
 

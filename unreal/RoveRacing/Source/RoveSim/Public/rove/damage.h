@@ -26,9 +26,10 @@ struct AeroFactors { double front, rear, drag; };
 
 ROVESIM_API AeroFactors aeroFactors(const Damage& dm);
 ROVESIM_API double severity(const Damage& dm);
-ROVESIM_API bool needsRepair(const Damage& dm);
-ROVESIM_API double repairTime(const Damage& dm);
-ROVESIM_API void repairInPits(Damage& dm);
+// fixWing / fixRear: what the crew is told to repair (the player can leave damage on to save time)
+ROVESIM_API bool needsRepair(const Damage& dm, bool fixWing = true, bool fixRear = true);
+ROVESIM_API double repairTime(const Damage& dm, bool fixWing = true, bool fixRear = true);
+ROVESIM_API void repairInPits(Damage& dm, bool fixWing = true, bool fixRear = true);
 /** Impact at world point (x, z) with closing speed s (m/s). rand = race RNG. */
 ROVESIM_API void applyImpact(Car& car, double x, double z, double s, Rng& rand, std::vector<RaceEvent>& events);
 ROVESIM_API void retire(Car& car, const char* reason, std::vector<RaceEvent>& events);

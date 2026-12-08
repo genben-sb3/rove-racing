@@ -19,6 +19,8 @@ import { COMPOUNDS, ALL_COMPOUNDS, isRainTyre, tyreGuide, wearMultiplier, setTra
 import { createRain } from './rainfx.js';
 import { forecast, WEATHER_MODES } from './weather.js';
 import { compoundsUsed, TL_FREE } from './rules.js';
+import { stintLaps } from './pit.js';
+import { repairTime } from './damage.js';
 import { formatTime } from './util.js';
 
 // Saved data from before the rename (apexline.*) is carried over once.
@@ -97,7 +99,7 @@ export function createGame(container) {
     camera: () => cycleCamera(),
     reset: () => resetPlayer(),
     mute: () => toggleSound(),
-    pitPlan: () => cyclePitPlan(),
+    pitPlan: () => openPitMenu(),
   });
   input.mode = settings.controls;
   input.autoGas = settings.autoGas;
@@ -128,7 +130,9 @@ export function createGame(container) {
     touch: (k, on) => input.setTouch(k, on),
     swipe: (v) => input.setSwipe(v),
     reset: () => resetPlayer(),
-    pitPlan: () => cyclePitPlan(),
+    pitPlan: () => openPitMenu(),
+    pitMenuAction: (act, v) => pitMenuAction(act, v),
+    pitMenuClose: (keep) => closePitMenu(keep),
     touchMode: (on) => { input.touchActive = on; if (booted) checkPortrait(); },
     musicFiles: (files) => { audio.init(); audio.setMusicFiles(files); },
     padAssign: (what) => {
@@ -256,7 +260,7 @@ export function createGame(container) {
   window.addEventListener('resize', resize);
   applyQuality(true);
   // pause automatically when the tab/app goes to the background
-  const onVisibility = () => { if (document.hidden && (state === 'racing' || state === 'countdown')) togglePause(); };
+  const onVisibility = () => { if (document.hidden && (state === 'racing' || state === 'countdown' || state === 'resume')) togglePause(); };
   document.addEventListener('visibilitychange', onVisibility);
 
   // ------------------------------------------------------------------ mobile: tilt + portrait guard
@@ -286,7 +290,7 @@ export function createGame(container) {
   }
   const portraitMq = window.matchMedia ? window.matchMedia('(orientation: portrait)') : null;
   function checkPortrait() {
-    const inRace = state === 'countdown' || state === 'racing' || state === 'paused' || state === 'finishing';
+    const inRace = state === 'countdown' || state === 'racing' || state === 'paused' || state === 'finishing' || state === 'resume';
     const block = !!(ui.touchMode && portraitMq && portraitMq.matches && inRace);
     ui.setPortraitBlock(block);
     if (block && (state === 'racing' || state === 'countdown')) togglePause();
@@ -446,14 +450,33 @@ export function createGame(container) {
     checkPortrait();
   }
 
+  // un-pausing gives the driver three seconds before the race runs again
+  const RESUME_SECONDS = 3;
+  let resumeT = 0;
+  function beginResume() {
+    state = 'resume';
+    resumeT = RESUME_SECONDS;
+    ui.show(null);
+    ui.setResume(resumeT);
+    input.calibrateTilt();
+    input.capture = true; input.clear();   // keys held during the countdown count once it ends
+  }
+  function finishResume() {
+    ui.setResume(0);
+    state = prevState;
+    audio.setActive(true);
+  }
   function togglePause() {
     if (state === 'paused') {
       if (!ui.el.rotate.hidden) return; // still in portrait: stay paused
-      state = prevState;
-      input.calibrateTilt();
-      ui.show(null);
-      input.capture = true; input.clear();
-      audio.setActive(true);
+      if (pmSnapshot) { closePitMenu(true); return; }
+      beginResume();
+    } else if (state === 'resume') {
+      // pause again during the countdown
+      state = 'paused';
+      ui.setResume(0);
+      input.capture = false; input.clear();
+      ui.show('pause');
     } else if (state === 'countdown' || state === 'racing') {
       prevState = state;
       state = 'paused';
@@ -509,12 +532,53 @@ export function createGame(container) {
     if (state !== 'title') ui.toast(settings.sound ? 'Sound on' : 'Sound off', '', 900);
   }
 
-  function cyclePitPlan() {
-    if (!race || !race.player.pit || state === 'title' || state === 'results') return;
+  // ---- pit-stop menu: pauses the race, the choice applies at the next stop
+  let pmSnapshot = null;
+  function openPitMenu() {
+    if (!race || !race.player.pit || state === 'title' || state === 'results' || state === 'finishing') return;
     const pit = race.player.pit;
-    pit.plan = ALL_COMPOUNDS[(ALL_COMPOUNDS.indexOf(pit.plan) + 1) % ALL_COMPOUNDS.length];
-    ui.toast(`Next stop: ${COMPOUNDS[pit.plan].label.toUpperCase()} tyres`, '', 1300);
+    if (pit.state !== 'none') { ui.toast('Already in the pit box', '', 1200); return; }
+    if (state === 'countdown' || state === 'racing') {
+      prevState = state; state = 'paused';
+      input.capture = false; input.clear();
+      audio.setActive(false);
+    } else if (state === 'resume') { state = 'paused'; ui.setResume(0); input.capture = false; input.clear(); }
+    pmSnapshot = { plan: pit.plan, fixWing: pit.fixWing, fixRear: pit.fixRear, want: pit.want };
+    renderPitMenu();
+    ui.show('pitmenu');
+  }
+  function renderPitMenu() {
+    const p = race.player, pit = p.pit, dm = p.dmg, wx = race.weather;
+    const lapsLeft = isFinite(race.laps) ? Math.max(0, race.laps - p.lapsDone) : 0;
+    const w = p.wet || 0, rain = wx ? wx.rain : 0;
+    let rec = w > 0.65 && rain > 0.3 ? 'wet' : w > 0.25 ? 'inter' : null;
+    if (!rec) { rec = 'hard'; for (const c of ['soft', 'medium', 'hard']) { if (stintLaps(c, p.wearMult) >= lapsLeft + 0.3) { rec = c; break; } } }
+    const wing = Math.max(dm.wingL, dm.wingR);
+    ui.renderPitMenu({
+      plan: pit.plan, lapsLeft, wet: w,
+      tyres: ALL_COMPOUNDS.map((id) => ({ id, label: COMPOUNDS[id].label, laps: stintLaps(id, p.wearMult), rec: id === rec, current: id === p.tyres.compound })),
+      wing, rear: dm.rear, punct: dm.punct.some((x) => x > 0),
+      fixWing: pit.fixWing, fixRear: pit.fixRear,
+      wingTime: repairTime(dm, true, false), rearTime: repairTime(dm, false, true),
+      stopTime: 2.5 + repairTime(dm, pit.fixWing, pit.fixRear),
+      box: !!pit.want,
+    });
+  }
+  function pitMenuAction(act, v) {
+    const pit = race.player.pit;
+    if (act === 'pmTyre' && COMPOUNDS[v]) pit.plan = v;
+    if (act === 'pmFix' && v === 'wing') pit.fixWing = !pit.fixWing;
+    if (act === 'pmFix' && v === 'rear') pit.fixRear = !pit.fixRear;
+    if (act === 'pmBox') pit.want = !pit.want;
     audio.click && audio.click();
+    renderPitMenu();
+  }
+  function closePitMenu(keep) {
+    const pit = race.player.pit;
+    if (!keep && pmSnapshot) Object.assign(pit, pmSnapshot);
+    pmSnapshot = null;
+    if (keep) ui.toast(`Next stop: ${COMPOUNDS[pit.plan].label.toUpperCase()}${pit.want ? '  •  BOX THIS LAP' : ''}`, '', 1600);
+    beginResume();
   }
 
   function resetPlayer() {
@@ -753,7 +817,9 @@ export function createGame(container) {
 
   /** "Box this lap" call from the pit wall when tyres are gone or the wing is broken. */
   function pitHint(p) {
-    if (race.trial || p.pit.state !== 'none' || p.finished) return '';
+    if (p.pit.state !== 'none' || p.finished) return '';
+    if (p.pit.want) return p.q.u > -1000 && p.q.u < -330 ? `BOX BOX  •  ${COMPOUNDS[p.pit.plan].label.toUpperCase()}  •  PIT ENTRY ON THE RIGHT ▸` : '';
+    if (race.trial) return '';
     // FIA: second compound still missing and the race is running out
     if (race.rules && race.rules.mandatoryCompounds && compoundsUsed(p) < 2 && race.laps - p.lapsDone <= Math.max(1, Math.ceil(race.laps / 2)) && p.q.u > -1000 && p.q.u < -330)
       return 'MANDATORY STOP: FIT A DIFFERENT COMPOUND  •  PIT ENTRY ON THE RIGHT ▸';
@@ -841,6 +907,14 @@ export function createGame(container) {
       }
       case 'paused':
         break;
+      case 'resume': {
+        resumeT -= dt;
+        ui.setResume(resumeT);
+        if (resumeT <= 0) finishResume();
+        followCamera(dt, p);
+        updateHud(dt);
+        break;
+      }
       case 'results': {
         const c = race.order[0];
         rig.updateOrbit(dt, { x: p.x, y: p.y, z: p.z }, 16);

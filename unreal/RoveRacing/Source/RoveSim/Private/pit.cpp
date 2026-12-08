@@ -66,8 +66,8 @@ bool updatePit(Race& race, Car& car, double dt) {
       car.accelLong = -6; car.steer = 0;
       if (p.trav >= p.dist) {
         p.phase = PitState::Phase::Service;
-        p.repair = needsRepair(car.dmg);
-        p.t = p.total = 2.2 + race.rand() * 0.6 + repairTime(car.dmg);
+        p.repair = needsRepair(car.dmg, p.fixWing, p.fixRear);
+        p.t = p.total = 2.2 + race.rand() * 0.6 + repairTime(car.dmg, p.fixWing, p.fixRear);
       }
       return true;
     }
@@ -78,7 +78,7 @@ bool updatePit(Race& race, Car& car, double dt) {
       if (p.t <= 0) {
         Compound old = car.tyres.compound;
         car.tyres = freshTyres(p.plan);
-        repairInPits(car.dmg);
+        repairInPits(car.dmg, p.fixWing, p.fixRear);
         car.damage = severity(car.dmg);
         p.phase = PitState::Phase::None; p.want = false; p.servedAt = car.progress; p.stops++;
         p.history.push_back(p.plan);

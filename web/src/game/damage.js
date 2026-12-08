@@ -27,20 +27,20 @@ export function severity(dm) {
 }
 
 /** True when the car must be repaired in the pits (wings) - floor and suspension can't be fixed there. */
-export function needsRepair(dm) { return dm.wingL > 0.05 || dm.wingR > 0.05 || dm.rear > 0.1; }
+/** fixWing / fixRear: what the crew is told to repair (the player can leave damage on to save time). */
+export function needsRepair(dm, fixWing = true, fixRear = true) { return (fixWing && (dm.wingL > 0.05 || dm.wingR > 0.05)) || (fixRear && dm.rear > 0.1); }
 
 /** Pit repair time (s) for the current damage. */
-export function repairTime(dm) {
+export function repairTime(dm, fixWing = true, fixRear = true) {
   let t = 0;
-  if (dm.wingL > 0.05 || dm.wingR > 0.05) t += 6.5 + 2 * Math.max(dm.wingL, dm.wingR);
-  if (dm.rear > 0.1) t += 9;
+  if (fixWing && (dm.wingL > 0.05 || dm.wingR > 0.05)) t += 6.5 + 2 * Math.max(dm.wingL, dm.wingR);
+  if (fixRear && dm.rear > 0.1) t += 9;
   return t;
 }
 
-export function repairInPits(dm) {
-  dm.wingL = 0; dm.wingR = 0;
-  if (dm.rear > 0.1) dm.rear = 0;
-  dm.lost.wingL = false; dm.lost.wingR = false; dm.lost.rear = false;
+export function repairInPits(dm, fixWing = true, fixRear = true) {
+  if (fixWing) { dm.wingL = 0; dm.wingR = 0; dm.lost.wingL = false; dm.lost.wingR = false; }
+  if (fixRear && dm.rear > 0.1) { dm.rear = 0; dm.lost.rear = false; }
   dm.punct = [0, 0, 0, 0];
 }
 

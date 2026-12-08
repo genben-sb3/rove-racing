@@ -84,6 +84,7 @@ const TEMPLATE = `
   <div class="cp"></div>
   <div class="speedfx" aria-hidden="true"></div>
   <div class="visor" aria-hidden="true"></div>
+  <div class="resume-cd" hidden aria-live="assertive"><b>3</b><small>GET READY</small></div>
   <div class="pitstop" hidden>
     <div class="ps-title">PIT STOP</div>
     <div class="ps-time">0.0</div>
@@ -330,12 +331,24 @@ const TEMPLATE = `
   </div>
 </section>
 
+<section class="screen pitmenu" hidden role="dialog" aria-modal="true" aria-labelledby="pmttl">
+  <div class="panel menu-panel pm-panel">
+    <h2 id="pmttl">Pit stop</h2>
+    <div class="pm-body"></div>
+    <div class="menu pm-actions">
+      <button class="btn primary" data-act="pmDone">Confirm &amp; resume</button>
+      <button class="btn" data-act="pmCancel">Discard changes</button>
+    </div>
+  </div>
+</section>
+
 <section class="screen pause" hidden role="dialog" aria-modal="true" aria-labelledby="pttl">
   <div class="panel menu-panel">
     <h2 id="pttl">Paused</h2>
     <div class="tyre-guide pause-guide"></div>
     <div class="menu">
       <button class="btn primary" data-act="resume">Resume</button>
+      <button class="btn" data-act="pitmenu">Pit stop: tyres &amp; repairs</button>
       <button class="btn" data-act="restart">Restart race</button>
       <button class="btn" data-act="camera">Camera: <span class="cam-name">Chase</span></button>
       <button class="btn" data-act="sound">Sound: <span class="snd-name">On</span></button>
@@ -391,7 +404,7 @@ export class UI {
       minimap: q('.minimap'), tower: q('.tower'), revs: q('.revs'), gear: q('.gear'), speed: q('.speed b'),
       bPit: q('.b-pit'), bTow: q('.b-tow'), bCam: q('.b-cam'), banner: q('.banner'), toast: q('.toast'), cp: q('.cp'),
       lights: q('.lights'), lamps: qa('.lamps i'), lightsMsg: q('.lights-msg'),
-      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'),
+      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'),
       lapsVal: q('.laps-val'), recVal: q('.rec-val'), camName: q('.cam-name'), sndName: q('.snd-name'),
       ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'), sensName: q('.sens-name'), padStatus: q('.pad-status'), padMaps: Object.fromEntries(qa('.pad-map').map((el) => [el.dataset.map, el])), musName: q('.mus-name'), musicFile: q('.music-file'), musicPick: q('.music-pick'),
       tyrebox: q('.tyrebox'), tyCmp: q('.tyrebox .cmp'), axF: q('.ax-f'), axR: q('.ax-r'), ttF: q('.tt-f'), ttR: q('.tt-r'),
@@ -475,6 +488,10 @@ export class UI {
       case 'laps-': this.settings.laps = Math.max(1, this.settings.laps - 1); this.syncSettings(); cb.settingsChanged(this.settings, 'laps'); cb.click(); break;
       case 'laps+': this.settings.laps = Math.min(15, this.settings.laps + 1); this.syncSettings(); cb.settingsChanged(this.settings, 'laps'); cb.click(); break;
       case 'pitplan': cb.pitPlan(); b.blur(); break;
+      case 'pitmenu': cb.pitPlan(); break;
+      case 'pmTyre': case 'pmFix': case 'pmBox': cb.pitMenuAction(act, b.dataset.v); break;
+      case 'pmDone': cb.pitMenuClose(true); break;
+      case 'pmCancel': cb.pitMenuClose(false); break;
       case 'line': this.settings.line = !this.settings.line; this.syncSettings(); cb.settingsChanged(this.settings, 'line'); cb.click(); break;
       case 'options': {
         const box = this.el.options;
@@ -643,6 +660,31 @@ export class UI {
 
   setPortraitBlock(on) { this.el.rotate.hidden = !on; }
 
+  /** Countdown after un-pausing (t seconds left; 0 hides it). */
+  setResume(t) {
+    const e = this.el.resumeCd;
+    e.hidden = !(t > 0);
+    if (t > 0) this.setText(e.firstElementChild, String(Math.ceil(t)));
+  }
+
+  /** Pit-stop menu: tyre choice, repairs, box call. */
+  renderPitMenu(d) {
+    const chip = (id) => `<span class="cmp c-${id}">${COMPOUNDS[id].short}</span>`;
+    const laps = (n) => (!isFinite(n) ? 'no wear' : `≈ ${n < 10 ? n.toFixed(1) : Math.round(n)} laps`);
+    const tyres = d.tyres.map((t) => `<button class="pm-tyre" data-act="pmTyre" data-v="${t.id}" aria-pressed="${d.plan === t.id}">${chip(t.id)}<b>${t.label}</b><small>${laps(t.laps)}${t.rec ? ' · <em>recommended</em>' : ''}${t.current ? ' · on car' : ''}</small></button>`).join('');
+    const fix = (key, label, dmg, secs, on) => {
+      const ok = dmg < 0.05;
+      return `<button class="pm-fix" data-act="pmFix" data-v="${key}" aria-pressed="${on && !ok}" ${ok ? 'disabled' : ''}><b>${label}</b><small>${ok ? 'no damage' : `${Math.round(dmg * 100)} % damaged · ${on ? `+${secs.toFixed(1)} s` : 'leave as is'}`}</small></button>`;
+    };
+    this.el.pmBody.innerHTML = `
+      <div class="pm-h">Tyres for the next stop <small>${d.lapsLeft} lap${d.lapsLeft === 1 ? '' : 's'} to go · track ${Math.round(d.wet * 100)} % wet</small></div>
+      <div class="pm-tyres">${tyres}</div>
+      <div class="pm-h">Repairs</div>
+      <div class="pm-fixes">${fix('wing', 'Front wing', d.wing, d.wingTime, d.fixWing)}${fix('rear', 'Rear wing', d.rear, d.rearTime, d.fixRear)}</div>
+      <div class="pm-note">${d.punct ? 'Punctured tyres are changed in any case. ' : ''}Stationary time ≈ <b>${d.stopTime.toFixed(1)} s</b></div>
+      <button class="pm-box" data-act="pmBox" aria-pressed="${d.box}"><b>${d.box ? 'BOX THIS LAP' : 'Box this lap'}</b><small>${d.box ? 'the pit wall calls you in at the pit entry' : 'tap to get the call (or just drive into the pit lane)'}</small></button>`;
+  }
+
   /** Controller panel: connected device, current mapping, assignment in progress. */
   setPadStatus(st) {
     const e = this.el;
@@ -710,10 +752,10 @@ export class UI {
 
   // ------------------------------------------------------------- screens
   show(name) {
-    ['title', 'pause', 'results'].forEach((n) => { this.el[n].hidden = n !== name; });
+    ['title', 'pause', 'results', 'pitmenu'].forEach((n) => { this.el[n].hidden = n !== name; });
     const target = name && this.el[name];
     if (target) {
-      const first = target.querySelector('[data-act="start"], [data-act="resume"], [data-act="again"]');
+      const first = target.querySelector('[data-act="start"], [data-act="resume"], [data-act="again"], [data-act="pmDone"]');
       requestAnimationFrame(() => first && first.focus({ preventScroll: true }));
     } else if (document.activeElement && this.root.contains(document.activeElement)) document.activeElement.blur();
   }

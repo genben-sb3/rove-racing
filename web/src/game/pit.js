@@ -12,7 +12,7 @@ const CLIFF = 0.3;
 const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 
 export function initPit(car) {
-  car.pit = { state: 'none', plan: 'medium', want: false, decided: false, servedAt: -1e9, stops: 0, t: 0, total: 0, history: [car.tyres.compound], wxTimer: 0 };
+  car.pit = { state: 'none', plan: 'medium', want: false, decided: false, servedAt: -1e9, stops: 0, t: 0, total: 0, history: [car.tyres.compound], wxTimer: 0, fixWing: true, fixRear: true };
 }
 
 /** Pit box of the car's team (painted boxes in front of the garages). */
@@ -69,8 +69,8 @@ export function updatePit(race, car, dt) {
       car.accelLong = -6; car.steer = 0;
       if (p.trav >= p.dist) {
         p.state = 'service';
-        p.repair = needsRepair(car.dmg);
-        p.t = p.total = 2.2 + race.rand() * 0.6 + repairTime(car.dmg);
+        p.repair = needsRepair(car.dmg, p.fixWing, p.fixRear);
+        p.t = p.total = 2.2 + race.rand() * 0.6 + repairTime(car.dmg, p.fixWing, p.fixRear);
       }
       return true;
     }
@@ -81,7 +81,7 @@ export function updatePit(race, car, dt) {
       if (p.t <= 0) {
         const old = car.tyres.compound;
         car.tyres = freshTyres(p.plan);
-        repairInPits(car.dmg);
+        repairInPits(car.dmg, p.fixWing, p.fixRear);
         car.damage = severity(car.dmg);
         p.state = 'none'; p.want = false; p.servedAt = car.progress; p.stops++;
         p.history.push(p.plan);
