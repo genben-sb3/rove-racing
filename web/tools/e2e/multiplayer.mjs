@@ -8,7 +8,7 @@ const [bA, bB] = await Promise.all([launch(), launch()]);
 const open = async (b, tag) => {
   const page = await (await b.newContext({ viewport: { width: 640, height: 320 } })).newPage();
   page.on('pageerror', (e) => console.log(tag, 'PAGEERROR', e.message));
-  await page.goto('file:///home/ben/f1/web/dist/index.html');
+  await page.goto(process.env.ROVE_URL || new URL('../../dist/index.html', import.meta.url).href);
   await page.waitForFunction(() => window.__rove && window.__rove.state === 'title', null, { timeout: 60000 });
   await page.evaluate(() => { localStorage.clear(); document.querySelector('[data-seg="quality"] button[data-v="low"]').click(); });
   return page;

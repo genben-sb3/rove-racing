@@ -3,6 +3,19 @@
 A complete, playable open-wheel racing game built with **Three.js** and plain JavaScript/CSS.
 All team names, liveries, emblems, sponsors and drivers are original/fictional.
 
+**Play online:** https://genben-sb3.github.io/rove-racing/ (every push to `main` goes live; the title screen shows the version).
+
+## Multiplayer
+
+Title screen → **Multiplayer**. One player creates a room and passes on the 5-letter code, the others join with it (2–8 drivers, the AI fills the grid). Works over the internet and in the same Wi-Fi.
+
+- The host's title screen decides circuit, laps, opponents, weather and tyre wear; everyone keeps their own team, driver aids, gearbox and start tyres.
+- Every client runs the whole race itself: the simulation is deterministic, so only the drivers' inputs travel (WebRTC data channel, PeerJS cloud for finding each other). Rollback netcode keeps your own car instant; other cars are predicted and corrected. The host compares state hashes every second.
+- No pause in multiplayer: the pause and pit menus cover the race while the car coasts; pit choices reach the shared race as commands.
+- If a driver's connection drops for 3 s, the AI takes over that car. If the host leaves, the race ends.
+- Hard networks (some mobile carriers, strict company Wi-Fi) may need a TURN relay: store it in the browser console as `localStorage.setItem('rove.turn.v1', JSON.stringify({ urls: 'turn:host:3478', username: '…', credential: '…' }))`.
+- Tests: `node tools/rollback-test.mjs` (two clients with simulated latency, also part of `sim/parity.sh`) and `node tools/e2e/multiplayer.mjs` (two headless browsers over the real network).
+
 ## Run it
 
 Requires Node.js 18+.
