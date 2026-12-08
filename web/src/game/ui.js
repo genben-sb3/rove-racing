@@ -314,6 +314,7 @@ const TEMPLATE = `
 
     <div class="title-actions">
       <button class="btn primary" data-act="start">Start race</button>
+      <button class="btn" data-act="lbOpen">Multiplayer</button>
       <button class="btn" data-act="options" aria-expanded="false">Options</button>
       <button class="btn" data-act="howto" aria-expanded="false">Controls</button>
       <div class="record">
@@ -328,6 +329,13 @@ const TEMPLATE = `
       <div class="keys">${KEYS.map(([k, d]) => `<div class="keyrow"><span>${keycaps(k)}</span><em>${d}</em></div>`).join('')}</div>
       <p class="hint">Touch devices get on-screen buttons. Gamepads: left stick steer, RT gas, LT brake, A handbrake, RB / LB shift up / down with the manual gearbox. DRS opens by itself when it is allowed. Lift off before corners, brake in a straight line, and use slipstreams to overtake.</p>
     </div>
+  </div>
+</section>
+
+<section class="screen lobby" hidden role="dialog" aria-modal="true" aria-labelledby="lbttl">
+  <div class="panel menu-panel lb-panel">
+    <h2 id="lbttl">Multiplayer</h2>
+    <div class="lb-body"></div>
   </div>
 </section>
 
@@ -404,7 +412,7 @@ export class UI {
       minimap: q('.minimap'), tower: q('.tower'), revs: q('.revs'), gear: q('.gear'), speed: q('.speed b'),
       bPit: q('.b-pit'), bTow: q('.b-tow'), bCam: q('.b-cam'), banner: q('.banner'), toast: q('.toast'), cp: q('.cp'),
       lights: q('.lights'), lamps: qa('.lamps i'), lightsMsg: q('.lights-msg'),
-      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'),
+      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'), lobby: q('.lobby'), lbBody: q('.lb-body'),
       lapsVal: q('.laps-val'), recVal: q('.rec-val'), camName: q('.cam-name'), sndName: q('.snd-name'),
       ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'), sensName: q('.sens-name'), padStatus: q('.pad-status'), padMaps: Object.fromEntries(qa('.pad-map').map((el) => [el.dataset.map, el])), musName: q('.mus-name'), musicFile: q('.music-file'), musicPick: q('.music-pick'),
       tyrebox: q('.tyrebox'), tyCmp: q('.tyrebox .cmp'), axF: q('.ax-f'), axR: q('.ax-r'), ttF: q('.tt-f'), ttR: q('.tt-r'),
@@ -491,6 +499,13 @@ export class UI {
       case 'pitmenu': cb.pitPlan(); break;
       case 'pmTyre': case 'pmFix': case 'pmBox': cb.pitMenuAction(act, b.dataset.v); break;
       case 'pmDone': cb.pitMenuClose(true); break;
+      case 'lbOpen': cb.lobby('open'); break;
+      case 'lbHost': cb.lobby('host', { name: this.root.querySelector('.lb-name').value }); break;
+      case 'lbJoin': cb.lobby('join', { name: this.root.querySelector('.lb-name').value, code: this.root.querySelector('.lb-code').value }); break;
+      case 'lbStart': cb.lobby('start'); break;
+      case 'lbLeave': cb.lobby('leave'); break;
+      case 'lbClose': cb.lobby('close'); break;
+      case 'lbCopy': { const code = b.dataset.v; try { navigator.clipboard.writeText(code); this.toast('Room code copied', '', 1200); } catch (e) { /* ignore */ } break; }
       case 'pmCancel': cb.pitMenuClose(false); break;
       case 'line': this.settings.line = !this.settings.line; this.syncSettings(); cb.settingsChanged(this.settings, 'line'); cb.click(); break;
       case 'options': {
@@ -667,6 +682,42 @@ export class UI {
     if (t > 0) this.setText(e.firstElementChild, String(Math.ceil(t)));
   }
 
+  /** Multiplayer lobby screen. */
+  renderLobby(v) {
+    const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const name = esc(this.settings.netName || '');
+    let html = '';
+    if (v.status === 'idle' || v.status === 'closed' || !v.status) {
+      html = `
+        ${v.error ? `<p class="lb-error">${esc(v.error)}</p>` : ''}
+        <div class="field"><label>Your name</label><input class="lb-name" maxlength="16" value="${name}" placeholder="Driver" autocomplete="nickname"></div>
+        <div class="lb-row">
+          <button class="btn primary" data-act="lbHost">Create room</button>
+          <div class="lb-join"><input class="lb-code" maxlength="5" placeholder="CODE" autocapitalize="characters" spellcheck="false"><button class="btn" data-act="lbJoin">Join</button></div>
+        </div>
+        <p class="hint">The host's title screen decides track, laps, opponents, weather and tyre wear. Your team, driver aids, gearbox and start tyres stay your own. Works over the internet and in the same Wi-Fi; up to 8 drivers, the AI fills the grid.</p>
+        <div class="menu"><button class="btn" data-act="lbClose">Back</button></div>`;
+    } else if (v.status === 'connecting') {
+      html = `<p class="lb-wait">Connecting${v.code ? ` to room <b>${esc(v.code)}</b>` : ''}…</p><div class="menu"><button class="btn" data-act="lbLeave">Cancel</button></div>`;
+    } else {
+      const s = v.settings || {};
+      const rows = v.players.map((p) => {
+        const team = TEAMS.find((t) => t.id === p.teamId) || TEAMS[0];
+        return `<div class="lb-player${p.id === v.localId ? ' me' : ''}${p.left ? ' left' : ''}"><i style="background:${team.color}"></i><b>${esc(p.code)}</b><span>${esc(p.name)}</span><small>${esc(team.name)}${p.host ? ' · host' : ''}${p.ping != null ? ` · ${p.ping} ms` : ''}${p.left ? ' · left' : ''}</small></div>`;
+      }).join('');
+      html = `
+        <div class="lb-code-big"><small>Room code</small><b>${esc(v.code)}</b><button class="btn" data-act="lbCopy" data-v="${esc(v.code)}">Copy</button></div>
+        <div class="lb-settings">${esc(v.trackName)} · ${s.laps} laps · ${esc(s.difficulty)} AI · weather ${esc(s.weather)} · wear ${esc(s.wear)}</div>
+        <div class="lb-players">${rows}</div>
+        <div class="menu">
+          ${v.isHost ? `<button class="btn primary" data-act="lbStart">Start race (${v.players.length} driver${v.players.length === 1 ? '' : 's'})</button>` : '<p class="lb-wait">Waiting for the host to start…</p>'}
+          <button class="btn" data-act="lbClose">Change my settings</button>
+          <button class="btn danger" data-act="lbLeave">Leave room</button>
+        </div>`;
+    }
+    this.el.lbBody.innerHTML = html;
+  }
+
   /** Pit-stop menu: tyre choice, repairs, box call. */
   renderPitMenu(d) {
     const chip = (id) => `<span class="cmp c-${id}">${COMPOUNDS[id].short}</span>`;
@@ -752,7 +803,7 @@ export class UI {
 
   // ------------------------------------------------------------- screens
   show(name) {
-    ['title', 'pause', 'results', 'pitmenu'].forEach((n) => { this.el[n].hidden = n !== name; });
+    ['title', 'pause', 'results', 'pitmenu', 'lobby'].forEach((n) => { this.el[n].hidden = n !== name; });
     const target = name && this.el[name];
     if (target) {
       const first = target.querySelector('[data-act="start"], [data-act="resume"], [data-act="again"], [data-act="pmDone"]');

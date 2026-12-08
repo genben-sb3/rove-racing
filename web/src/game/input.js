@@ -141,6 +141,7 @@ export class Input {
     this.padId = '';           // id of the controller in use ('' = none)
     this.capturing = null;     // { what, axes, buttons, cb, until } while assigning a control
     this.onKeyDown = (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;   // typing a name / room code
       if (e.repeat) { if (this.capture && (KEY_MAP[e.code] || e.code === 'Escape')) e.preventDefault(); return; }
       const k = KEY_MAP[e.code];
       if (k) {

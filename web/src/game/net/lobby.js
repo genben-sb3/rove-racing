@@ -1,0 +1,267 @@
+// Multiplayer rooms over WebRTC (PeerJS). The host creates a room with a short code; guests connect to the
+// host only (star). The host owns the lobby (player list, race settings, seed, grid) and relays every
+// driver's inputs to everybody. Messages are small JSON objects on a reliable data channel.
+import { Peer } from 'peerjs';
+
+const PREFIX = 'rove-racing-';
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const makeCode = () => Array.from({ length: 5 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
+/** Grid order for human drivers: mid-field first, then towards the back and the front. */
+const HUMAN_SLOTS = [5, 4, 6, 3, 7, 2, 1, 0];
+export const MAX_PLAYERS = 8;
+
+const driverCode = (name, used) => {
+  const letters = (name || 'Driver').toUpperCase().replace(/[^A-Z]/g, '') + 'XXX';
+  let c = letters.slice(0, 3);
+  for (let k = 2; used.has(c) && k < 9; k++) c = letters.slice(0, 2) + String(k);
+  return c;
+};
+
+/**
+ * @param opts.onUpdate(lobby)                players / settings / status changed
+ * @param opts.onStart(startMsg)              the race starts ({ settings, humans, localId, startTick })
+ * @param opts.onInput(id, tick, packed)      a driver's input
+ * @param opts.onDrop(id, tick)               a driver left during the race (their car goes on autopilot)
+ * @param opts.onDesync(tick)                 clients disagree about the race state
+ * @param opts.onClosed(reason)               the room is gone (host left, network error)
+ * @param opts.iceServers                     STUN / TURN servers
+ */
+export class Lobby {
+  constructor(opts) {
+    this.opts = opts;
+    this.peer = null;
+    this.conns = new Map();      // host: playerId -> DataConnection; guest: 'host' -> DataConnection
+    this.players = [];           // [{ id, name, code, teamId, host, profile }]
+    this.settings = null;        // race settings chosen by the host
+    this.code = '';
+    this.isHost = false;
+    this.localId = null;
+    this.status = 'idle';        // idle | connecting | lobby | racing | closed
+    this.error = '';
+    this.racing = false;
+    this.hashes = new Map();     // host: tick -> hash (own) for desync checks
+    this.pings = new Map();      // playerId -> round trip ms
+    this.nextId = 1;
+    this.hashChecks = 0;         // host: how many guest hashes were compared (diagnostics)
+    this.lastSeen = new Map();   // host: playerId -> time of the last message; guest: 'host' -> time
+    this.watchdog = setInterval(() => this.checkAlive(), 1000);
+    this.desyncs = 0;
+  }
+
+  peerOptions() {
+    const o = { debug: 0 };
+    if (this.opts.iceServers) o.config = { iceServers: this.opts.iceServers };
+    return o;
+  }
+
+  update() { this.opts.onUpdate && this.opts.onUpdate(this); }
+
+  // ------------------------------------------------------------------ host
+  host(name, profile, settings) {
+    this.isHost = true;
+    this.code = makeCode();
+    this.settings = settings;
+    this.status = 'connecting';
+    this.update();
+    this.peer = new Peer(PREFIX + this.code, this.peerOptions());
+    this.peer.on('open', () => {
+      this.localId = 'h0';
+      this.players = [{ id: 'h0', name, code: driverCode(name, new Set()), teamId: profile.teamId, host: true, profile }];
+      this.status = 'lobby';
+      this.update();
+    });
+    this.peer.on('connection', (conn) => this.acceptGuest(conn));
+    this.peer.on('error', (err) => {
+      if (err.type === 'unavailable-id') { this.peer.destroy(); this.host(name, profile, settings); return; }   // code taken: new code
+      this.fail(`Network: ${err.type || err.message}`);
+    });
+    this.peer.on('disconnected', () => { if (this.status === 'lobby' || this.status === 'racing') this.peer.reconnect(); });
+  }
+
+  acceptGuest(conn) {
+    conn.on('data', (msg) => this.hostReceive(conn, msg));
+    conn.on('close', () => this.guestLeft(conn));
+    conn.on('error', () => this.guestLeft(conn));
+  }
+
+  /** Heartbeat: a silent peer counts as gone after 3 s in a race (WebRTC notices a closed tab only late). */
+  checkAlive() {
+    if (!this.racing) return;
+    const now = performance.now();
+    if (this.isHost) {
+      for (const [id, conn] of this.conns) {
+        const seen = this.lastSeen.get(id) || now;
+        if (now - seen > 3000) { this.guestLeft(conn); try { conn.close(); } catch (e) { /* ignore */ } }
+      }
+    } else if (now - (this.lastSeen.get('host') || now) > 5000) this.fail('Connection to the host lost');
+  }
+
+  hostReceive(conn, msg) {
+    this.lastSeen.set(conn.playerId, performance.now());
+    switch (msg.t) {
+      case 'hello': {
+        if (this.racing) { conn.send({ t: 'refused', reason: 'race already running' }); setTimeout(() => conn.close(), 300); return; }
+        if (this.players.length >= MAX_PLAYERS) { conn.send({ t: 'refused', reason: 'room is full' }); setTimeout(() => conn.close(), 300); return; }
+        const id = `h${this.nextId++}`;
+        conn.playerId = id;
+        this.conns.set(id, conn);
+        const used = new Set(this.players.map((p) => p.code));
+        this.players.push({ id, name: String(msg.name || 'Driver').slice(0, 16), code: driverCode(msg.name, used), teamId: msg.profile && msg.profile.teamId, host: false, profile: msg.profile || {} });
+        conn.send({ t: 'welcome', id, code: this.code });
+        this.broadcastLobby();
+        break;
+      }
+      case 'profile': {
+        const p = this.players.find((x) => x.id === conn.playerId);
+        if (p) { p.profile = msg.profile || {}; p.teamId = p.profile.teamId; this.broadcastLobby(); }
+        break;
+      }
+      case 'in':
+        if (msg.id !== conn.playerId) return;
+        this.opts.onInput(msg.id, msg.k, msg.p, msg.a);
+        this.relay(msg, conn.playerId);
+        break;
+      case 'hash': {
+        const mine = this.hashes.get(msg.k);
+        if (mine !== undefined) this.hashChecks++;
+        if (mine !== undefined && mine !== msg.h) {
+          this.desyncs++; (this.desyncTicks = this.desyncTicks || []).push(msg.k); this.sendAll({ t: 'desync', k: msg.k }); this.opts.onDesync && this.opts.onDesync(msg.k); }
+        break;
+      }
+      case 'pit':
+        if (msg.cmd && msg.cmd.id === conn.playerId) { this.onPitCmd && this.onPitCmd(msg.cmd); this.relay(msg, conn.playerId); }
+        break;
+      case 'pong': this.pings.set(conn.playerId, Math.round(performance.now() - msg.at)); this.update(); break;
+      default: break;
+    }
+  }
+
+  guestLeft(conn) {
+    const id = conn.playerId;
+    if (!id || !this.conns.has(id)) return;
+    this.conns.delete(id);
+    if (this.racing) {
+      // everyone switches that car to autopilot at the same tick
+      const tick = (this.opts.currentTick ? this.opts.currentTick() : 0) + 30;
+      this.sendAll({ t: 'drop', id, k: tick });
+      this.opts.onDrop && this.opts.onDrop(id, tick);
+      const p = this.players.find((x) => x.id === id); if (p) p.left = true;
+      this.update();
+    } else {
+      this.players = this.players.filter((p) => p.id !== id);
+      this.broadcastLobby();
+    }
+  }
+
+  lobbyMsg() { return { t: 'lobby', players: this.players.map(({ id, name, code, teamId, host }) => ({ id, name, code, teamId, host })), settings: this.settings, code: this.code }; }
+  broadcastLobby() { this.sendAll(this.lobbyMsg()); this.update(); }
+  setSettings(settings) { this.settings = settings; if (this.isHost && this.status === 'lobby') this.broadcastLobby(); }
+
+  sendAll(msg) { for (const c of this.conns.values()) if (c.open) c.send(msg); }
+  relay(msg, exceptId) { for (const [id, c] of this.conns) if (id !== exceptId && c.open) c.send(msg); }
+
+  /** Host: start the race for everybody. */
+  start() {
+    if (!this.isHost || this.status !== 'lobby') return;
+    const seed = (Math.random() * 1e9) | 0;
+    const humans = this.players.map((p, k) => ({
+      id: p.id, name: p.name, code: p.code, num: 3 + k * 7, teamId: p.teamId || (p.profile && p.profile.teamId), slot: HUMAN_SLOTS[k],
+      tc: p.profile.tc, abs: p.profile.abs, stab: p.profile.stab, gearbox: p.profile.gearbox, startTyre: p.profile.startTyre,
+    }));
+    const startTick = Math.round((1.2 + 4 * 0.9 + 0.8 + (seed % 1000) / 1000) * 120);   // lights out
+    const msg = { t: 'start', settings: { ...this.settings, mode: 'race', seed, humans }, startTick };
+    this.racing = true; this.status = 'racing';
+    this.hashes.clear();
+    for (const id of this.conns.keys()) this.lastSeen.set(id, performance.now());
+    this.sendAll(msg);
+    this.opts.onStart({ ...msg, localId: this.localId });
+    this.update();
+    this.pingTimer = setInterval(() => this.sendAll({ t: 'ping', at: performance.now() }), 2000);
+  }
+
+  /** Host: race over, back to the lobby (players who left are removed). */
+  backToLobby() {
+    this.racing = false;
+    if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
+    if (this.isHost) { this.players = this.players.filter((p) => !p.left); this.status = 'lobby'; this.sendAll({ t: 'end' }); this.broadcastLobby(); }
+    else { this.status = 'lobby'; this.update(); }
+  }
+
+  // ------------------------------------------------------------------ guest
+  join(code, name, profile) {
+    this.isHost = false;
+    this.code = code.toUpperCase().trim();
+    this.status = 'connecting';
+    this.update();
+    this.peer = new Peer(this.peerOptions());
+    this.peer.on('open', () => {
+      const conn = this.peer.connect(PREFIX + this.code, { reliable: true });
+      this.conns.set('host', conn);
+      const t0 = setTimeout(() => { if (this.status === 'connecting') this.fail('Room not found (check the code)'); }, 12000);
+      conn.on('open', () => { clearTimeout(t0); conn.send({ t: 'hello', name, profile }); });
+      conn.on('data', (msg) => this.guestReceive(msg));
+      conn.on('close', () => this.fail(this.status === 'closed' ? this.error : 'The host left the room'));
+      conn.on('error', () => this.fail('Connection to the host lost'));
+    });
+    this.peer.on('error', (err) => this.fail(err.type === 'peer-unavailable' ? 'Room not found (check the code)' : `Network: ${err.type || err.message}`));
+  }
+
+  guestReceive(msg) {
+    this.lastSeen.set('host', performance.now());
+    switch (msg.t) {
+      case 'welcome': this.localId = msg.id; this.status = 'lobby'; this.update(); break;
+      case 'refused': this.fail(`Cannot join: ${msg.reason}`); break;
+      case 'lobby': this.players = msg.players; this.settings = msg.settings; this.status = this.racing ? 'racing' : 'lobby'; this.update(); break;
+      case 'start': this.lastSeen.set('host', performance.now()); this.racing = true; this.status = 'racing'; this.opts.onStart({ ...msg, localId: this.localId }); this.update(); break;
+      case 'in': this.opts.onInput(msg.id, msg.k, msg.p, msg.a); break;
+      case 'drop': this.opts.onDrop && this.opts.onDrop(msg.id, msg.k); { const p = this.players.find((x) => x.id === msg.id); if (p) p.left = true; } this.update(); break;
+      case 'desync': this.opts.onDesync && this.opts.onDesync(msg.k); break;
+      case 'pit': this.onPitCmd && this.onPitCmd(msg.cmd); break;
+      case 'end': this.racing = false; this.status = 'lobby'; this.opts.onEnd && this.opts.onEnd(); this.update(); break;
+      case 'ping': { const c = this.conns.get('host'); if (c && c.open) c.send({ t: 'pong', at: msg.at }); break; }
+      default: break;
+    }
+  }
+
+  /** Guest: tell the host about a changed team / aids before the start. */
+  sendProfile(profile) { const c = this.conns.get('host'); if (!this.isHost && c && c.open) c.send({ t: 'profile', profile }); }
+
+  // ------------------------------------------------------------------ race traffic
+  sendInput(id, tick, packed, adv) {
+    const msg = { t: 'in', id, k: tick, p: packed };
+    if (adv !== undefined) msg.a = adv;
+    if (this.isHost) this.sendAll(msg);
+    else { const c = this.conns.get('host'); if (c && c.open) c.send(msg); }
+  }
+
+  /** A pit-stop choice (tyres, repairs, box call) applied by everyone at tick cmd.k. */
+  sendPitCmd(cmd) {
+    const msg = { t: 'pit', cmd };
+    if (this.isHost) this.sendAll(msg);
+    else { const c = this.conns.get('host'); if (c && c.open) c.send(msg); }
+  }
+
+  sendHash(tick, h) {
+    if (this.isHost) { this.hashes.set(tick, h); for (const k of this.hashes.keys()) if (k < tick - 1200) this.hashes.delete(k); return; }
+    const c = this.conns.get('host'); if (c && c.open) c.send({ t: 'hash', k: tick, h });
+  }
+
+  // ------------------------------------------------------------------ teardown
+  fail(reason) {
+    if (this.status === 'closed') return;
+    this.error = reason;
+    this.status = 'closed';
+    this.racing = false;
+    this.update();
+    this.opts.onClosed && this.opts.onClosed(reason);
+    this.close();
+  }
+
+  close() {
+    if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
+    if (this.watchdog) { clearInterval(this.watchdog); this.watchdog = null; }
+    for (const c of this.conns.values()) { try { c.close(); } catch (e) { /* ignore */ } }
+    this.conns.clear();
+    if (this.peer) { try { this.peer.destroy(); } catch (e) { /* ignore */ } this.peer = null; }
+  }
+}

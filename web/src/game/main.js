@@ -20,6 +20,9 @@ import { createRain } from './rainfx.js';
 import { forecast, WEATHER_MODES } from './weather.js';
 import { compoundsUsed, TL_FREE } from './rules.js';
 import { stintLaps } from './pit.js';
+import { Lobby } from './net/lobby.js';
+import { RollbackSession, TICK } from './net/rollback.js';
+import { hashRace } from './net/snapshot.js';
 import { repairTime } from './damage.js';
 import { formatTime } from './util.js';
 
@@ -121,7 +124,8 @@ export function createGame(container) {
 
   const cb = {
     start: () => startRace(),
-    restart: () => { audio.init(); startRace(); },
+    restart: () => { audio.init(); if (netGame || (lobby && lobby.status === 'lobby')) { netBackToLobby(); return; } startRace(); },
+    lobby: (act, v) => lobbyAction(act, v),
     quit: () => quitToTitle(),
     pause: () => togglePause(),
     camera: () => cycleCamera(),
@@ -162,6 +166,11 @@ export function createGame(container) {
       if (key === 'sound') audio.setMuted(!s.sound);
       if (key === 'music') { audio.init(); audio.setMusic(s.music); }
       if (key === 'quality') applyQuality(true);
+      // in a room: the host's race settings and everybody's own team / aids follow the title screen
+      if (lobby && lobby.status === 'lobby') {
+        if (lobby.isHost) { lobby.players[0].profile = netProfile(); lobby.players[0].teamId = settings.teamId; lobby.setSettings(netRaceSettings()); }
+        else lobby.sendProfile(netProfile());
+      }
     },
   };
   const ui = new UI(container, cb);
@@ -387,9 +396,9 @@ export function createGame(container) {
     return '';
   }
 
-  function setupRace() {
+  function setupRace(raceSettings = null) {
     disposeModels();
-    race = new Race(track, { ...settings, seed: (Math.random() * 1e9) | 0 });
+    race = new Race(track, raceSettings || { ...settings, seed: (Math.random() * 1e9) | 0 });
     race.cars.forEach((car) => {
       const m = createCarModel(car.team, car.num, { isPlayer: car.isPlayer });
       scene.add(m.root);
@@ -434,7 +443,15 @@ export function createGame(container) {
     checkPortrait();
   }
 
+  function netBackToLobby() {
+    const wasNet = !!netGame;
+    endNetRace();
+    if (lobby && lobby.isHost && wasNet) lobby.backToLobby();
+    quitToTitle();
+    if (lobby && lobby.status !== 'closed' && lobby.status !== 'idle') { ui.show('lobby'); ui.renderLobby(lobbyView(lobby)); }
+  }
   function quitToTitle() {
+    if (netGame) { endNetRace(); if (lobby) { lobby.close(); lobby = null; } }
     state = 'title';
     input.capture = false; input.clear();
     audio.setActive(false);
@@ -467,6 +484,12 @@ export function createGame(container) {
     audio.setActive(true);
   }
   function togglePause() {
+    if (netGame) {
+      // multiplayer: the race never stops; the menu just covers it and the car coasts
+      if (netMenu) { netMenu = false; pmSnapshot = null; ui.show(null); input.capture = true; input.clear(); }
+      else if (state === 'countdown' || state === 'racing') { netMenu = true; input.capture = false; input.clear(); ui.show('pause'); }
+      return;
+    }
     if (state === 'paused') {
       if (!ui.el.rotate.hidden) return; // still in portrait: stay paused
       if (pmSnapshot) { closePitMenu(true); return; }
@@ -534,10 +557,20 @@ export function createGame(container) {
 
   // ---- pit-stop menu: pauses the race, the choice applies at the next stop
   let pmSnapshot = null;
+  let pitDraft = null;    // multiplayer: the menu edits this, not the shared race
+  const pitTarget = () => (netGame && pitDraft ? pitDraft : race.player.pit);
   function openPitMenu() {
     if (!race || !race.player.pit || state === 'title' || state === 'results' || state === 'finishing') return;
     const pit = race.player.pit;
     if (pit.state !== 'none') { ui.toast('Already in the pit box', '', 1200); return; }
+    if (netGame) {
+      // multiplayer: edit a draft; the choice reaches the shared race as a pit command (see closePitMenu)
+      netMenu = true; input.capture = false; input.clear();
+      pmSnapshot = { plan: pit.plan, fixWing: pit.fixWing, fixRear: pit.fixRear, want: pit.want };
+      pitDraft = { ...pmSnapshot };
+      renderPitMenu(); ui.show('pitmenu');
+      return;
+    }
     if (state === 'countdown' || state === 'racing') {
       prevState = state; state = 'paused';
       input.capture = false; input.clear();
@@ -548,7 +581,7 @@ export function createGame(container) {
     ui.show('pitmenu');
   }
   function renderPitMenu() {
-    const p = race.player, pit = p.pit, dm = p.dmg, wx = race.weather;
+    const p = race.player, pit = pitTarget(), dm = p.dmg, wx = race.weather;
     const lapsLeft = isFinite(race.laps) ? Math.max(0, race.laps - p.lapsDone) : 0;
     const w = p.wet || 0, rain = wx ? wx.rain : 0;
     let rec = w > 0.65 && rain > 0.3 ? 'wet' : w > 0.25 ? 'inter' : null;
@@ -565,7 +598,7 @@ export function createGame(container) {
     });
   }
   function pitMenuAction(act, v) {
-    const pit = race.player.pit;
+    const pit = pitTarget();
     if (act === 'pmTyre' && COMPOUNDS[v]) pit.plan = v;
     if (act === 'pmFix' && v === 'wing') pit.fixWing = !pit.fixWing;
     if (act === 'pmFix' && v === 'rear') pit.fixRear = !pit.fixRear;
@@ -574,10 +607,17 @@ export function createGame(container) {
     renderPitMenu();
   }
   function closePitMenu(keep) {
-    const pit = race.player.pit;
-    if (!keep && pmSnapshot) Object.assign(pit, pmSnapshot);
+    const pit = pitTarget();
+    if (!keep && pmSnapshot && !netGame) Object.assign(pit, pmSnapshot);
     pmSnapshot = null;
     if (keep) ui.toast(`Next stop: ${COMPOUNDS[pit.plan].label.toUpperCase()}${pit.want ? '  •  BOX THIS LAP' : ''}`, '', 1600);
+    if (netGame) {
+      // the choice is part of the shared race: it goes out as a pit command at an agreed tick
+      if (keep) netGame.sendPit(pit);
+      pitDraft = null;
+      netMenu = false; ui.show(null); input.capture = true; input.clear();
+      return;
+    }
     beginResume();
   }
 
@@ -604,11 +644,12 @@ export function createGame(container) {
 
   function handleEvents() {
     const player = race.player;
-    for (const e of race.drainEvents()) {
+    const me = (c) => !!c && c.id === player.id;   // ids, not objects: a rollback rebuilds the cars
+    for (const e of (netGame ? netGame.session.drainEvents() : race.drainEvents())) {
       switch (e.type) {
         case 'wall':
         case 'car': {
-          const involved = e.type === 'wall' ? e.car === player : e.a === player || e.b === player;
+          const involved = e.type === 'wall' ? me(e.car) : me(e.a) || me(e.b);
           const dx = e.x - camera.position.x, dz = e.z - camera.position.z;
           const near = 1 / (1 + (Math.hypot(dx, dz) / 40) ** 2);
           audio.impact(e.strength, involved ? 1 : near * 0.8);
@@ -617,15 +658,15 @@ export function createGame(container) {
           break;
         }
         case 'checkpoint':
-          if (e.car === player && state === 'racing') {
+          if (me(e.car) && state === 'racing') {
             let txt = `CP ${e.index}/${e.total}  ${formatTime(e.split)}`;
             if (e.delta != null) txt += `   ${e.delta <= 0 ? '−' : '+'}${Math.abs(e.delta).toFixed(2)}`;
             ui.checkpoint(txt, e.delta);
           }
           break;
         case 'lap':
-          if (e.car === player && race.trial) { onTrialLap(e); break; }
-          if (e.car === player && e.lap < race.laps) {
+          if (me(e.car) && race.trial) { onTrialLap(e); break; }
+          if (me(e.car) && e.lap < race.laps) {
             audio.lap();
             const tag = e.fastest ? 'FASTEST LAP' : e.personalBest ? 'PERSONAL BEST' : '';
             ui.toast(`LAP ${e.lap}  ${formatTime(e.time)}${tag ? '  •  ' + tag : ''}`, e.fastest ? 'purple' : e.personalBest ? 'good' : '', 3200);
@@ -633,7 +674,7 @@ export function createGame(container) {
           }
           break;
         case 'finish':
-          if (e.car === player) {
+          if (me(e.car)) {
             state = 'finishing';
             finishTimer = 0;
             input.capture = false; input.clear();
@@ -642,44 +683,44 @@ export function createGame(container) {
           }
           break;
         case 'pitIn':
-          if (e.car === player) { ui.banner(''); input.clear(); }
+          if (me(e.car)) { ui.banner(''); input.clear(); }
           break;
         case 'pitOut':
-          if (e.car === player) {
+          if (me(e.car)) {
             ui.toast(`PIT STOP ${e.time.toFixed(1)}s  •  ${COMPOUNDS[e.compound].label.toUpperCase()}${e.repaired ? '  •  NEW WING' : ''}`, 'good', 2600);
             audio.beep(880, 0.25, 0.2); vibrate(60);
           }
           break;
         case 'respawn':
-          if (e.car === player) ui.toast('Back on track', '', 1200);
+          if (me(e.car)) ui.toast('Back on track', '', 1200);
           break;
         case 'part':
           fx.sparks(e.x, e.z, 18, 0, 0, e.car.y || 0);
-          if (e.car === player) { rig.addShake(0.8); vibrate([40, 30, 80]); }
+          if (me(e.car)) { rig.addShake(0.8); vibrate([40, 30, 80]); }
           break;
         case 'penalty':
-          if (e.car === player) { ui.toast(`${e.seconds} SECOND PENALTY  •  ${e.reason.toUpperCase()}`, 'bad', 4000); vibrate([60, 40, 60]); audio.beep(300, 0.4, 0.2); }
+          if (me(e.car)) { ui.toast(`${e.seconds} SECOND PENALTY  •  ${e.reason.toUpperCase()}`, 'bad', 4000); vibrate([60, 40, 60]); audio.beep(300, 0.4, 0.2); }
           else if (state === 'racing') ui.toast(`${e.car.code}  •  ${e.seconds}s PENALTY  •  ${e.reason.toUpperCase()}`, 'yellow', 2600);
           break;
         case 'giveBack':
-          if (e.car === player) { ui.toast(`ILLEGAL PASS ON ${e.other.code}  •  GIVE THE PLACE BACK`, 'bad', 3000); vibrate([60, 40, 60]); audio.beep(300, 0.4, 0.2); }
+          if (me(e.car)) { ui.toast(`ILLEGAL PASS ON ${e.other.code}  •  GIVE THE PLACE BACK`, 'bad', 3000); vibrate([60, 40, 60]); audio.beep(300, 0.4, 0.2); }
           break;
         case 'placeReturned':
-          if (e.car === player) { ui.toast('PLACE RETURNED  •  NO PENALTY', 'good', 2200); audio.beep(880, 0.2, 0.18); }
+          if (me(e.car)) { ui.toast('PLACE RETURNED  •  NO PENALTY', 'good', 2200); audio.beep(880, 0.2, 0.18); }
           break;
         case 'trackLimits':
-          if (e.car === player) ui.toast(e.warning ? `TRACK LIMITS  •  WARNING ${e.count}/${TL_FREE}  •  LAP TIME DELETED` : 'TRACK LIMITS  •  LAP TIME DELETED', 'yellow', 3000);
+          if (me(e.car)) ui.toast(e.warning ? `TRACK LIMITS  •  WARNING ${e.count}/${TL_FREE}  •  LAP TIME DELETED` : 'TRACK LIMITS  •  LAP TIME DELETED', 'yellow', 3000);
           break;
         case 'puncture':
-          if (e.car === player) { ui.toast('PUNCTURE!  BOX THIS LAP', 'bad', 3000); vibrate(120); }
+          if (me(e.car)) { ui.toast('PUNCTURE!  BOX THIS LAP', 'bad', 3000); vibrate(120); }
           break;
         case 'retire':
-          if (e.car === player && (state === 'racing' || state === 'countdown')) {
+          if (me(e.car) && (state === 'racing' || state === 'countdown')) {
             state = 'finishing';
             finishTimer = 0;
             input.capture = false; input.clear();
             ui.banner(`RETIRED  —  ${e.reason.toUpperCase()}`, 'warn');
-          } else if (e.car !== player && state === 'racing') {
+          } else if (!me(e.car) && state === 'racing') {
             ui.toast(`${e.car.code} OUT  •  ${e.reason}`, 'bad', 2600);
           }
           break;
@@ -737,7 +778,11 @@ export function createGame(container) {
   }
 
   function finalizeRace() {
-    race.finishAll();
+    // multiplayer: the rest of the race is fast-forwarded in the shared tick from a confirmed state, so every
+    // client arrives at the same classification whenever it gets here
+    if (!netGame) race.finishAll();
+    else if (netAllDone()) race.finishAll(150, TICK);
+    if (netGame) { ui.banner(''); netGame.lobby.racing = false; }
     const results = race.results();
     const p = race.player;
     const prev = loadRecord();
@@ -831,6 +876,127 @@ export function createGame(container) {
     return `BOX THIS LAP${worn ? '' : ' — WING DAMAGE'}  •  PIT ENTRY ON THE RIGHT ▸`;
   }
 
+  // ------------------------------------------------------------------ multiplayer
+  let netGame = null;      // { lobby, session, ... } while a multiplayer race runs
+  let netMenu = false;     // pause / pit menu open over a running multiplayer race
+  let netAccum = 0;
+  let lobby = null;
+  const netProfile = () => ({ teamId: settings.teamId, tc: settings.tc, abs: settings.abs, stab: settings.stab, gearbox: settings.gearbox, startTyre: settings.startTyre });
+  const netRaceSettings = () => ({ track: settings.track, laps: settings.laps, difficulty: settings.difficulty, weather: settings.weather, wear: settings.wear, damage: settings.damage, physics: settings.physics });
+  const ICE = (() => {
+    const list = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
+    try { const t = JSON.parse(localStorage.getItem('rove.turn.v1') || 'null'); if (t && t.urls) list.push(t); } catch (e) { /* ignore */ }
+    return list;
+  })();
+
+  function lobbyEvents() {
+    return {
+      iceServers: ICE,
+      currentTick: () => (netGame ? netGame.session.tick : 0),
+      onUpdate: (l) => ui.renderLobby(lobbyView(l)),
+      onStart: (msg) => startNetRace(msg),
+      onInput: (id, k, p, a) => {
+        if (!netGame) { netEarly.push([id, k, p]); return; }
+        netGame.session.receive(id, k, p);
+        if (a !== undefined) netGame.session.remoteAdv.set(id, a);
+      },
+      onDrop: (id, k) => { if (netGame) { netGame.drops.push([id, k]); netGame.session.dropHuman(id); const c = race.cars.find((x) => x.id === id); ui.toast(`${c ? c.code : id} LEFT  •  AI TAKES OVER`, 'bad', 3000); } },
+      onDesync: () => { ui.toast('Out of sync with the other players', 'bad', 4000); },
+      onClosed: (reason) => { ui.toast(reason, 'bad', 5000); if (netGame) endNetRace(); ui.renderLobby(lobbyView(lobby)); },
+      onEnd: () => { if (netGame && state !== 'results') { endNetRace(); quitToTitle(); ui.show('lobby'); } },
+    };
+  }
+  let netEarly = [];   // inputs that arrived before our race object existed
+  function lobbyView(l) {
+    return { status: l.status, code: l.code, isHost: l.isHost, error: l.error, localId: l.localId, settings: l.settings, players: l.players.map((p) => ({ ...p, ping: l.pings.get(p.id) })), trackName: l.settings ? (TRACKS.find((t) => t.id === l.settings.track) || TRACKS[0]).name : '' };
+  }
+  function lobbyAction(act, v) {
+    if (act === 'open') { ui.show('lobby'); ui.renderLobby(lobby ? lobbyView(lobby) : { status: 'idle', players: [] }); return; }
+    if (act === 'host' || act === 'join') {
+      if (lobby) lobby.close();
+      settings.netName = String(v.name || settings.netName || 'Driver').slice(0, 16); saveSettings(settings);
+      lobby = new Lobby(lobbyEvents());
+      if (act === 'host') lobby.host(settings.netName, netProfile(), netRaceSettings());
+      else lobby.join(v.code || '', settings.netName, netProfile());
+      return;
+    }
+    if (act === 'start' && lobby) { lobby.setSettings(netRaceSettings()); lobby.start(); return; }
+    if (act === 'leave') { if (lobby) lobby.close(); lobby = null; ui.renderLobby({ status: 'idle', players: [] }); return; }
+    if (act === 'close') { ui.show('title'); return; }
+  }
+
+  function startNetRace(msg) {
+    audio.init(); audio.setMuted(!settings.sound);
+    const rs = msg.settings;
+    if (rs.track !== track.id) loadTrack(rs.track);
+    netAccum = 0; netMenu = false;
+    setupRace({ ...rs, localId: msg.localId });
+    const humanIds = rs.humans.map((h) => h.id);
+    const drops = [];
+    const pitCmds = [];
+    const session = new RollbackSession(race, humanIds, msg.localId, {
+      delay: 3, maxRollback: 60,
+      onTick: (r, t) => {
+        if (t === msg.startTick) r.start();
+        for (const [id, k] of drops) if (k === t) { const c = r.cars.find((x) => x.id === id); if (c) c.autopilot = true; }
+        for (const cmd of pitCmds) if (cmd.k === t) { const c = r.cars.find((x) => x.id === cmd.id); if (c && c.pit) Object.assign(c.pit, cmd.pit); }
+      },
+    });
+    netGame = {
+      lobby, session, drops, pitCmds, startTick: msg.startTick, lastHash: -1,
+      // a pit choice changes the race: applied on every client at the same tick (sent like an input)
+      sendPit(pit) {
+        const cmd = { id: msg.localId, k: session.tick + 30, pit: { plan: pit.plan, fixWing: pit.fixWing, fixRear: pit.fixRear, want: pit.want } };
+        pitCmds.push(cmd);
+        lobby.sendPitCmd(cmd);
+      },
+    };
+    lobby.onPitCmd = (cmd) => { pitCmds.push(cmd); if (cmd.k < session.tick) session.rollbackFrom = Math.min(session.rollbackFrom, cmd.k); };
+    for (const [id, k, p] of netEarly) session.receive(id, k, p);
+    netEarly = [];
+    state = 'countdown';
+    cd = { t: 0, hold: 0, lights: 0, out: false };
+    ui.show(null); ui.showHUD(true); ui.hideLights();
+    ui.setLights(0, `Grid P${race.player.slot + 1}  •  multiplayer  •  ${rs.humans.length} drivers`);
+    input.clear(); input.capture = true;
+    rig.setMode(rig.mode); rig.snapTo(race.player);
+    rig.pos.set(race.player.x + 20, 10, race.player.z + 20); rig.beginTransition(2.6);
+    audio.setActive(true);
+    updateCockpitVisibility(); updateLineVisibility(); checkPortrait();
+  }
+
+  /** Advance the shared race in fixed ticks, sending this driver's input for each. */
+  function netStep(dt) {
+    const s = netGame.session;
+    netAccum = Math.min(netAccum + dt, 10 * TICK);
+    // time sync: if this client runs further ahead than its peers, let a tick of real time pass unused
+    if (netAccum >= TICK && (netGame.syncCooldown = (netGame.syncCooldown || 0) - 1) <= 0) {
+      const wait = s.syncWait();
+      if (wait > 0) { netAccum -= TICK; s.stats.syncSkips = (s.stats.syncSkips || 0) + 1; netGame.syncCooldown = 2; }
+    }
+    let n = 0;
+    while (netAccum >= TICK && n < 10) {
+      const me = race.player;
+      const ctl = netMenu || state === 'finishing' || me.finished ? NO_INPUT : input.read();
+      if (!s.inputs.get(netGame.session.localId).has(s.tick + s.delay)) {
+        const [k, packed] = s.localInput(ctl);
+        lobby.sendInput(s.localId, k, packed, k % 15 === 0 ? s.advantage() : undefined);
+      }
+      if (!s.advance()) break;   // waiting for a slow peer
+      netAccum -= TICK; n++;
+    }
+    race = s.race;
+    const h = s.confirmedHash();
+    if (h) lobby.sendHash(h[0], h[1]);
+  }
+  const netHumans = () => race.cars.filter((c) => c.human);
+  const netConfirmed = () => { const s = netGame.session; s.settle(); return s.minConfirmed() >= s.tick - 1; };
+  const netAllDone = () => netHumans().every((c) => c.finished || c.retired || c.autopilot);
+  const netWaitingFor = () => netHumans().filter((c) => !(c.finished || c.retired || c.autopilot)).map((c) => c.code).join(', ');
+  function endNetRace() {
+    netGame = null; netMenu = false;
+  }
+
   // ------------------------------------------------------------------ main loop
   let raf = 0, last = performance.now();
   let fpsAcc = 0, fpsFrames = 0, lowFpsTime = 0;
@@ -849,7 +1015,7 @@ export function createGame(container) {
   }
 
   function update(dt) {
-    const p = race.player;
+    let p = race.player;
     switch (state) {
       case 'title': {
         rig.updateOrbit(dt, gridCenter, 40);
@@ -858,8 +1024,14 @@ export function createGame(container) {
       }
       case 'countdown': {
         cd.t += dt;
-        const ctl = input.read();
-        race.step(dt, ctl);
+        if (netGame) {
+          netStep(dt); p = race.player;
+          cd.t = netGame.session.tick * TICK;   // lights follow the shared tick
+          if (race.state === 'racing' && !cd.out) cd.t = Math.max(cd.t, 99);
+        } else {
+          const ctl = input.read();
+          race.step(dt, ctl);
+        }
         racingLine.update(p);
         if (ghostCar) ghostCar.update(0, dt, timeAcc, p);
         // light sequence: 5 lights, then a random hold, then lights out
@@ -871,14 +1043,14 @@ export function createGame(container) {
           ui.setLights(n, n ? '' : ui.el.lightsMsg.textContent);
           if (n) { audio.beep(520, 0.16, 0.18); vibrate(25); }
         }
-        if (!cd.out && n === 5 && cd.t > START + 4 * GAP + cd.hold) {
+        if (!cd.out && (netGame ? race.state === 'racing' : n === 5 && cd.t > START + 4 * GAP + cd.hold)) {
           cd.out = true;
           world.startLights.set(0);
           ui.lightsOut('GO!');
           audio.beep(1040, 0.5, 0.22);
           vibrate(90);
           input.calibrateTilt();
-          race.start();
+          if (!netGame) race.start();
           state = 'racing';
           setTimeout(() => { if (state !== 'title') ui.hideLights(); }, 1400);
         }
@@ -888,7 +1060,7 @@ export function createGame(container) {
       }
       case 'racing':
       case 'finishing': {
-        simulate(dt);
+        if (netGame) { netStep(dt); p = race.player; handleEvents(); } else simulate(dt);
         for (const hook of frameHooks) hook(dt, state);
         racingLine.update(p);
         if (state === 'racing') trackCorners(p);
@@ -899,7 +1071,8 @@ export function createGame(container) {
         }
         if (state === 'finishing') {
           finishTimer += dt;
-          if (finishTimer > 3.6) finalizeRace();
+          if (finishTimer > 3.6 && (!netGame || (netAllDone() && netConfirmed()) || finishTimer > 120)) finalizeRace();
+          else if (netGame && finishTimer > 3.6) ui.banner(`WAITING FOR ${netWaitingFor()}`, 'info');
         }
         followCamera(dt, p);
         updateHud(dt);
@@ -998,6 +1171,7 @@ export function createGame(container) {
     get settings() { return settings; },
     get track() { return track; }, get world() { return world; }, ui, input, rig, scene, renderer,
     mirrorRT, mirrorCam, frameHooks, flags, models, audio,
+    get net() { return netGame; }, get lobby() { return lobby; },
     startRace, togglePause, quitToTitle, finalizeRace,
     dispose() {
       disposed = true;

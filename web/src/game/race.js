@@ -317,8 +317,7 @@ export class Race {
   }
 
   /** Quickly simulate until every car has finished (used when the player is done). */
-  finishAll(maxSeconds = 150) {
-    const dt = 1 / 60;
+  finishAll(maxSeconds = 150, dt = 1 / 60) {
     let t = 0;
     const idle = { steer: 0, throttle: 0, brake: 0, handbrake: false };
     while (t < maxSeconds && this.cars.some((c) => !c.finished && !c.retired)) {

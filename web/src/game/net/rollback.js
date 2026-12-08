@@ -40,6 +40,8 @@ export class RollbackSession {
     this.presented = 0;                  // ticks whose events were already handed out
     this.stats = { rollbacks: 0, resimTicks: 0, stalls: 0 };
     this.dropped = new Set();            // humans that left: they keep their last input / autopilot
+    this.latest = new Map(humanIds.map((id) => [id, -1]));          // highest input tick received per human
+    this.remoteAdv = new Map();          // id -> frame advantage that peer reported
     // the first `delay` ticks happen before anyone can send input: every client fills them with idle
     for (const id of humanIds) for (let t = 0; t < delay; t++) this.receive(id, t, packCtl(IDLE));
   }
@@ -56,6 +58,7 @@ export class RollbackSession {
   receive(id, t, packed) {
     const m = this.inputs.get(id);
     if (!m || m.has(t)) return;
+    if (t > this.latest.get(id)) this.latest.set(id, t);
     m.set(t, packed);
     // advance the confirmed watermark
     let c = this.confirmed.get(id);
@@ -130,8 +133,27 @@ export class RollbackSession {
     return true;
   }
 
+  /**
+   * Frame advantage: how many ticks this client runs ahead of the slowest remote driver (their newest
+   * input minus their input delay). Peers exchange it; the one further ahead waits a little.
+   */
+  advantage() {
+    let slowest = Infinity;
+    for (const id of this.humanIds) if (id !== this.localId && !this.dropped.has(id)) slowest = Math.min(slowest, this.latest.get(id) - this.delay);
+    return slowest === Infinity ? 0 : this.tick - slowest;
+  }
+  /** Ticks to skip now to even out the advantage with the peers (0 = run normally). */
+  syncWait() {
+    let theirs = -Infinity;
+    for (const [id, a] of this.remoteAdv) if (!this.dropped.has(id)) theirs = Math.max(theirs, a);
+    if (theirs === -Infinity) return 0;
+    const diff = this.advantage() - theirs;
+    return diff > 2 ? Math.min(3, Math.floor(diff / 2)) : 0;
+  }
+
   /** Hash of the state at a fully confirmed tick (for desync checks between clients), or null. */
   confirmedHash() {
+    this.settle();   // a late input may still have to be re-simulated before the snapshot is final
     const c = this.minConfirmed();
     const t = c - (c % 120);
     if (t <= 0 || t >= this.tick || t === this.lastHashTick) return null;
