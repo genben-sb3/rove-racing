@@ -207,6 +207,8 @@ export function initAdmin(api) {
   function hook(dt) {
     const r = api.race;
     if (!r) return;
+    // multiplayer: every client must compute the same race, so no cheat may touch it
+    if (api.net) { cheat.timeScale = 1; if (!panel.hidden) toggle(false); return; }
     if (r !== race) onNewRace(r);
     const p = r.player;
 
@@ -452,6 +454,7 @@ export function initAdmin(api) {
   if (api.ui.el && api.ui.el.pause) api.ui.el.pause.appendChild(pauseBtn);
 
   function toggle(on = panel.hidden) {
+    if (on && api.net) { api.ui.toast('Admin panel is off in multiplayer', 'bad', 1800); return; }
     panel.hidden = !on;
     if (on) {
       const p = player();
