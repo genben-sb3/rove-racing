@@ -321,6 +321,7 @@ const TEMPLATE = `
         <span class="race-only">Lap record <b class="rec-val">--:--.---</b></span>
         <span class="trial-only">Best <b class="trial-val">--:--.---</b> <span class="trial-medal"></span></span>
         <small class="stats"></small>
+        <small class="app-version">${typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev'}</small>
       </div>
     </div>
 
