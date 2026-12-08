@@ -103,7 +103,7 @@ export function stintLaps(compound, wearMult) {
 /** AI: decide once per lap, before the pit entry, whether to box and on which tyres. */
 export function aiStrategy(race, car) {
   const p = car.pit;
-  if (!p || car.isPlayer || car.finished || car.retired || car.isSafetyCar || p.state !== 'none') return;
+  if (!p || (car.human && !car.autopilot) || car.finished || car.retired || car.isSafetyCar || p.state !== 'none') return;
   const u = car.q.u;
   // puncture or broken wing: box as soon as the pit entry comes up
   const dmUrgent = car.dmg && (car.dmg.punct.some((x) => x > 0) || car.dmg.wingL > 0.4 || car.dmg.wingR > 0.4 || car.dmg.rear > 0.4);

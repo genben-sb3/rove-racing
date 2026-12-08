@@ -38,15 +38,22 @@ export class Race {
     const damageOn = settings.damage !== false;
     const setup = (car, compound) => {
       car.model = model;
-      car.tyres = freshTyres(compound, car.isPlayer ? 74 : 72);
+      car.tyres = freshTyres(compound, car.human ? 74 : 72);
       car.wearMult = this.wearMult;
       car.fuel = fuel;
       car.damageOn = damageOn;
       car.limitPit = true;
       initPit(car);
     };
-    const playerTeam = TEAMS.find((t) => t.id === settings.teamId) || TEAMS[0];
-    const aiTeams = TEAMS.filter((t) => t !== playerTeam);
+    // human drivers: one (single player, id 'player') or several (multiplayer: settings.humans, each with
+    // { id, name, code, num, teamId, slot, tc, abs, stab, gearbox, startTyre }; settings.localId = this client)
+    const humans = settings.humans && settings.humans.length
+      ? settings.humans
+      : [{ id: 'player', name: PLAYER.name, code: PLAYER.code, num: PLAYER.num, teamId: settings.teamId, slot: this.trial ? 0 : PLAYER_GRID_SLOT,
+        tc: settings.tc, abs: settings.abs, stab: settings.stab, gearbox: settings.gearbox, startTyre: settings.startTyre }];
+    const humanTeams = humans.map((h) => TEAMS.find((t) => t.id === h.teamId) || TEAMS[0]);
+    const freeTeams = TEAMS.filter((t) => !humanTeams.includes(t));
+    const aiTeams = freeTeams.length ? freeTeams : TEAMS;
 
     // weather first: the grid may start on rain tyres
     this.weather = initWeather(this, settings.weather || 'dry');
@@ -56,7 +63,8 @@ export class Race {
     this.cars = [];
     this.drivers = [];
     const slots = [];
-    for (let k = 0; k < GRID_SIZE; k++) if (k !== PLAYER_GRID_SLOT) slots.push(k);
+    const humanSlots = new Set(humans.map((h) => h.slot));
+    for (let k = 0; k < GRID_SIZE; k++) if (!humanSlots.has(k)) slots.push(k);
 
     // AI
     if (!this.trial) slots.forEach((slot, i) => {
@@ -73,21 +81,26 @@ export class Race {
       this.cars.push(car);
     });
 
-    // Player
-    const player = new Car({
-      id: 'player', name: PLAYER.name, code: PLAYER.code, num: PLAYER.num,
-      team: playerTeam, isPlayer: true, slot: this.trial ? 0 : PLAYER_GRID_SLOT,
+    // Humans. `isPlayer` marks the car this client views and drives (camera, HUD, sound); the simulation
+    // itself only looks at `human`, so every client of a multiplayer race computes the same thing.
+    const localId = settings.localId || humans[0].id;
+    this.humans = [];
+    humans.forEach((h, k) => {
+      const car = new Car({
+        id: h.id, name: h.name || PLAYER.name, code: h.code || PLAYER.code, num: h.num || PLAYER.num,
+        team: humanTeams[k], isPlayer: h.id === localId, slot: h.slot,
+      });
+      car.human = true;
+      car.ai = new AIDriver(car, track, { skill: 0.8, aggression: 0.3 }); // autopilot after finishing / disconnect
+      car.assist = { tc: h.tc !== false, abs: h.abs !== false, stab: h.stab !== false };
+      car.manual = h.gearbox === 'manual';
+      car.manualGear = 1;
+      setup(car, COMPOUNDS[h.startTyre] ? h.startTyre : rainStart('medium'));
+      car.pit.plan = car.tyres.compound === 'medium' ? 'hard' : 'medium';
+      this.cars.push(car);
+      this.humans.push(car);
+      if (car.isPlayer) this.player = car;
     });
-    player.ai = new AIDriver(player, track, { skill: 0.8, aggression: 0.3 }); // autopilot after finishing
-    player.assist = {
-      tc: settings.tc !== false, abs: settings.abs !== false, stab: settings.stab !== false,
-    };
-    player.manual = settings.gearbox === 'manual';
-    player.manualGear = 1;
-    setup(player, COMPOUNDS[settings.startTyre] ? settings.startTyre : rainStart('medium'));
-    player.pit.plan = player.tyres.compound === 'medium' ? 'hard' : 'medium';
-    this.cars.push(player);
-    this.player = player;
 
     this.cars.sort((a, b) => a.slot - b.slot);
     this.cars.forEach((c) => this.placeOnGrid(c));
@@ -120,8 +133,14 @@ export class Race {
     return e;
   }
 
-  /** Advance the simulation by dt. playerCtl: {steer, throttle, brake, handbrake} */
-  step(dt, playerCtl) {
+  /**
+   * Advance the simulation by dt. controls: the Control State of the (single) human driver, or
+   * { byId: { carId: ctl } } for several humans; a human without input keeps idling.
+   * A human car flagged `autopilot` (finished, or disconnected in multiplayer) is driven by its AI.
+   */
+  step(dt, controls) {
+    const byId = controls && controls.byId;
+    const ctlOf = (car) => (byId ? byId[car.id] || IDLE : controls || IDLE);
     const { cars, track } = this;
     const racing = this.state === 'racing';
     if (racing) this.time += dt;
@@ -137,12 +156,12 @@ export class Race {
       if (car.recovered) continue;
       if (updatePit(this, car, dt)) { car.inPitCrew = true; continue; }
       car.inPitCrew = false;
-      if (racing && !car.isPlayer) aiStrategy(this, car);
+      if (racing && (!car.human || car.autopilot)) aiStrategy(this, car);
       let ctl;
       if (car.retired) ctl = RETIRED;
-      else if (car.hold) ctl = car.isPlayer ? playerCtl : IDLE;
+      else if (car.hold) ctl = car.human ? ctlOf(car) : IDLE;
       else if (car.finished) ctl = car.ai.control(dt, traffic, 'cooldown');
-      else if (car.isPlayer) ctl = playerCtl;
+      else if (car.human && !car.autopilot) ctl = ctlOf(car);
       else ctl = car.ai.control(dt, traffic, 'race');
       stepCar(car, dt, track, ctl, this.events);
     }
@@ -163,7 +182,7 @@ export class Race {
     }
     this.updatePositions();
     handleIncidents(this, this.events.slice(evStart));
-    updateRaceControl(this, dt, !!(playerCtl && playerCtl.drs));
+    updateRaceControl(this, dt, (car) => !!(car.autopilot ? Math.abs(car.steer) < 0.25 : ctlOf(car).drs));
     updateRules(this, dt, evStart);
   }
 
@@ -264,7 +283,7 @@ export class Race {
       if (car.finished || car.retired || car.inPitCrew || car.limiter) { car.stuckTimer = 0; continue; }
       const offRoad = car.surface === 'grass' || car.surface === 'gravel';
       if (car.speed < 2.2 || (offRoad && car.speed < 5)) car.stuckTimer += dt; else car.stuckTimer = 0;
-      if (!car.isPlayer && car.stuckTimer > STUCK_AI_RESPAWN) this.respawn(car);
+      if ((!car.human || car.autopilot) && car.stuckTimer > STUCK_AI_RESPAWN) this.respawn(car);
     }
   }
 

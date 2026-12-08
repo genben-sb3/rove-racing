@@ -1,13 +1,16 @@
 // Small shared helpers.
+/** Seeded PRNG. The state lives on the function (rand.s) so a race snapshot can save and restore it. */
 export function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function rand() {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
+  const rand = function rand() {
+    rand.s = (rand.s + 0x6d2b79f5) >>> 0;
+    let t = rand.s;
     t = Math.imul(t ^ (t >>> 15), t | 1);
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  rand.s = seed >>> 0;
+  rand.isRng = true;
+  return rand;
 }
 
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

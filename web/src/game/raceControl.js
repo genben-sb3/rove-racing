@@ -83,7 +83,9 @@ function deploySafetyCar(race) {
 }
 
 /** Per-step update: debris, flags, neutralisation, DRS. `playerDrs` = player pressed DRS this step. */
-export function updateRaceControl(race, dt, playerDrs) {
+/** drsOf(car): whether a human car's driver wants DRS this step (boolean = the single player's choice). */
+export function updateRaceControl(race, dt, drsOf) {
+  const humanDrs = typeof drsOf === 'function' ? drsOf : () => !!drsOf;
   const rc = race.rc, track = race.track, L = track.length;
   const cars = race.cars;
   // ---- debris slides to a stop and can puncture tyres
@@ -172,7 +174,7 @@ export function updateRaceControl(race, dt, playerDrs) {
     const zi = DRS_ZONES.findIndex((z) => u >= z.a && u <= z.b);
     c.drsAvail = rc.drsEnabled && zi >= 0 && c.drsEligible[zi] && !c.yellowHere && !c.limiter;
     if (!c.drsAvail || c.brake > 0.05) c.drsOpen = false;
-    else if (c.isPlayer ? playerDrs : Math.abs(c.steer) < 0.25) c.drsOpen = true;
+    else if (c.human ? humanDrs(c) : Math.abs(c.steer) < 0.25) c.drsOpen = true;
   }
   void L;
 }

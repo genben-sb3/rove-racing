@@ -21,3 +21,7 @@ for args in "5 30 1" "5 20 0.6" "5 45 -1" "5 62 -0.5" "5 99999 0 23" "5 99999 0 
   node web/tools/crash-test.mjs $args | sed 's/DRS open seconds.*//' > /tmp/rove_j.txt
   if diff -q /tmp/rove_j.txt /tmp/rove_c.txt >/dev/null; then echo "OK: crash scenario $args"; else echo "FAIL: crash scenario $args"; exit 1; fi
 done
+# netcode: two clients with simulated latency must end bit-identical to a reference race
+for args in "12 30" "40 30 monte dynamic" "20 30 coast rain"; do
+  if node web/tools/rollback-test.mjs $args | tail -1 | grep -q '^OK'; then echo "OK: rollback netcode $args"; else echo "FAIL: rollback netcode $args"; exit 1; fi
+done

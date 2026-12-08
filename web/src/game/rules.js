@@ -60,7 +60,6 @@ export function updateRules(race, dt, evStart = 0) {
   for (const c of race.cars) c.troubleTimer = troubleNow(c) ? TROUBLE_MEMORY : Math.max(0, c.troubleTimer - dt);
   if (race.state !== 'racing') return;
   const L = race.track.length;
-  const player = race.player;
   for (const c of race.cars) {
     if (c.finished || c.retired || c.recovered || c.hold) { c.blue = false; continue; }
     const q = c.q;
@@ -98,8 +97,9 @@ export function updateRules(race, dt, evStart = 0) {
     penalise(race, c, e.strength >= COLLISION_BIG ? 10 : 5, 'Causing a collision');
   }
 
-  // ---- no overtaking under yellow / VSC / safety car (player; the AI never passes a healthy car there)
-  if (player && !player.finished && !player.retired) {
+  // ---- no overtaking under yellow / VSC / safety car (human drivers; the AI never passes a healthy car there)
+  for (const player of race.cars) {
+    if (!player.human || player.autopilot || player.finished || player.retired) continue;
     // places gained illegally: handed back in time -> no further action, otherwise 5 s
     for (let i = player.giveBack.length - 1; i >= 0; i--) {
       const g = player.giveBack[i], o = g.car;

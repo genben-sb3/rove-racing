@@ -105,7 +105,7 @@ export function stepCar(car, dt, track, ctl, events) {
   const surf = hzGrip === 1 ? surf0 : { grip: surf0.grip * hzGrip, drag: surf0.drag, power: surf0.power };
   car.wind = track.windAt ? track.windAt(q.s) : 0;
   car.wet = wetAt(track, q); car.rain = track.rainNow || 0;
-  car.limiter = car.isPlayer || car.limitPit ? track.inPitLane(q) : false;
+  car.limiter = car.human || car.limitPit ? track.inPitLane(q) : false;
   car.drs += ((car.drsOpen ? 1 : 0) - car.drs) * Math.min(1, 9 * dt);
   updateDamage(car, dt, events);
 
