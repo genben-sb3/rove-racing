@@ -105,6 +105,26 @@ void aiStrategy(Race& race, Car& car) {
   const Damage& dm = car.dmg;
   const bool urgent = dm.punct[0] > 0 || dm.punct[1] > 0 || dm.punct[2] > 0 || dm.punct[3] > 0 || dm.wingL > 0.4 || dm.wingR > 0.4 || dm.rear > 0.4;
   if (urgent && !p.want && race.laps - car.lapsDone >= 1 && (u < -350 || u > 0)) { p.want = true; return; }
+  // ---- weather: slicks on a wet road, or rain tyres on a drying one, get swapped at the next entry
+  const double w = car.wet, rain = race.weather.rain;
+  const bool onRain = isRainTyre(car.tyres.compound);
+  const bool wantRain = !onRain && (w > 0.35 || (rain > 0.5 && w > 0.2));
+  const bool wantSlick = onRain && w < 0.2 && rain < 0.1;
+  const bool wantWet = car.tyres.compound == Compound::Inter && w > 0.8 && rain > 0.6;
+  const bool wantInter = !wantSlick && car.tyres.compound == Compound::Wet && w < 0.45 && rain < 0.2;
+  auto bestSlick = [&]() { Compound plan = Compound::Medium; for (Compound c : COMPOUND_ORDER) if (stintLaps(c, car.wearMult) >= race.laps - car.lapsDone + 0.6) { plan = c; break; } return plan; };
+  const bool hasWx = wantRain || wantWet || wantInter || wantSlick;
+  const Compound wxPlan = wantRain ? ((w > 0.75 && rain > 0.4) ? Compound::Wet : Compound::Inter) : wantWet ? Compound::Wet : wantInter ? Compound::Inter : wantSlick ? bestSlick() : Compound::Medium;
+  p.wxTimer = hasWx ? p.wxTimer + race.dt : 0;
+  if (p.want) {
+    if (hasWx && p.plan != wxPlan && (isRainTyre(wxPlan) || isRainTyre(p.plan))) p.plan = wxPlan;
+    return;
+  }
+  if (p.wxTimer > 5 && race.laps - car.lapsDone >= 1) {
+    p.plan = wxPlan; p.want = true; p.wxTimer = 0;
+    return;
+  }
+  if (onRain) return;
   if (u < -950 || u > -430) { if (u > 0) p.decided = false; return; }
   if (p.decided) return;
   p.decided = true;
@@ -116,7 +136,7 @@ void aiStrategy(Race& race, Car& car) {
                              : std::numeric_limits<double>::infinity();
   const bool damaged = car.damage > 0.35 && needsRepair(car.dmg);
   // FIA: two different dry compounds - make the mandatory stop by half distance at the latest
-  if (race.rules.mandatoryCompounds && compoundsUsed(car) < 2 && lapsAfter <= std::max(1.0, std::floor(race.laps / 2))) {
+  if (race.rules.mandatoryCompounds && compoundsUsed(car) < 2 && !usedRainTyres(car) && lapsAfter <= std::max(1.0, std::floor(race.laps / 2))) {
     int mplan = -1;
     for (Compound c : COMPOUND_ORDER) if (c != car.tyres.compound && stintLaps(c, wm) >= lapsAfter + 0.6) { mplan = (int)c; break; }
     if (mplan < 0) mplan = (int)(car.tyres.compound == Compound::Hard ? Compound::Medium : Compound::Hard);

@@ -6,9 +6,10 @@ import { Race } from '../src/game/race.js';
 const laps = +(process.argv[2] || 5), crashAt = +(process.argv[3] || 30), crashSteer = +(process.argv[4] || 1), seed = +(process.argv[5] || 11);
 const manual = process.argv[6] === 'manual';   // player drives a manual gearbox (fixed shift policy)
 const trackId = process.argv[7] || 'park';
+const weather = process.argv[8] || 'dry';
 const { trackById } = await import('../src/game/tracks.js');
 const track = buildTrack(trackById(trackId));
-const race = new Race(track, { laps, difficulty: 'normal', teamId: 'vortex', seed, wear: 'race', gearbox: manual ? 'manual' : 'auto' });
+const race = new Race(track, { laps, difficulty: 'normal', teamId: 'vortex', seed, wear: 'race', gearbox: manual ? 'manual' : 'auto', weather });
 race.start();
 const dt = 1 / 120;
 let t = 0;
@@ -47,6 +48,6 @@ while (t < laps * 120 && race.cars.some((c) => !c.finished && !c.retired)) {
   }
 }
 console.log(`time ${t.toFixed(1)}  SC ${scSeen.toFixed(1)}s  VSC ${vscSeen.toFixed(1)}s  maxDebris ${maxDebris}`);
-console.log('DRS open seconds', Object.fromEntries(Object.entries(drsSteps).map(([k, v]) => [k, +(v * dt).toFixed(1)])));
+console.log('DRS open seconds { ' + Object.entries(drsSteps).map(([k, v]) => `${k}: ${+(v * dt).toFixed(1)}`).join(', ') + ' }');   // one line, like the C++ tool
 for (const r of race.results()) console.log(r.pos, r.car.code, r.finished ? r.time.toFixed(2) : `DNF (${r.reason})`, 'stops', r.stops, r.tyres.join('>'), 'dmg', r.car.damage.toFixed(2));
 if (manual) console.log('player gear', P.manualGear, 'best', P.bestLap.toFixed(3));

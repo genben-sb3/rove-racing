@@ -6,6 +6,7 @@
 #include "rove/ai.h"
 #include "rove/events.h"
 #include "rove/detmath.h"
+#include "rove/weather.h"
 
 namespace rove {
 
@@ -94,8 +95,8 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   const double FzR = std::max(0.15 * m * G, ((m * G * SIM.a) / SIM.L) * loadK + downR + dz);
   car.tyreClock += dt;
   const double wbF = wobble(car.tyres.wearF), wbR = wobble(car.tyres.wearR), tck = car.tyreClock;
-  const double gF = axleGrip(car.tyres, true) * surf.grip * (1 - 0.14 * wbF * (0.5 + 0.5 * tri(tck * 1.8)));
-  const double gR = axleGrip(car.tyres, false) * surf.grip * (1 - 0.14 * wbR * (0.5 + 0.5 * tri(tck * 1.55 + 0.2)));
+  const double gF = axleGrip(car.tyres, true, car.wet, speed) * surf.grip * (1 - 0.14 * wbF * (0.5 + 0.5 * tri(tck * 1.8)));
+  const double gR = axleGrip(car.tyres, false, car.wet, speed) * surf.grip * (1 - 0.14 * wbR * (0.5 + 0.5 * tri(tck * 1.55 + 0.2)));
   const double pF = std::max(dm.punct[0], dm.punct[1]), pR = std::max(dm.punct[2], dm.punct[3]);
   const double FmF = SIM.mu * FzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * std::max(dm.susp[0], dm.susp[1]));
   const double FmR = SIM.mu * FzR * gR * (1 - 0.45 * pR) * (1 - 0.15 * std::max(dm.susp[2], dm.susp[3]));
@@ -184,8 +185,8 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   car.lockF = CF.slip; car.lockR = CR.slip;
   car.slipF = aF; car.slipR = aR;
   if (car.speed > 1) {
-    updateAxle(car.tyres, true, dhypot(CF.fx, CF.fy) / std::max(1.0, FmF), std::min(1.0, slideF), car.speed, dt, car.wearMult);
-    updateAxle(car.tyres, false, dhypot(CR.fx, CR.fy) / std::max(1.0, FmR), std::min(1.0, slideR), car.speed, dt, car.wearMult);
+    updateAxle(car.tyres, true, dhypot(CF.fx, CF.fy) / std::max(1.0, FmF), std::min(1.0, slideF), car.speed, dt, car.wearMult, car.wet, car.rain);
+    updateAxle(car.tyres, false, dhypot(CR.fx, CR.fy) / std::max(1.0, FmR), std::min(1.0, slideR), car.speed, dt, car.wearMult, car.wet, car.rain);
   }
   car.slide = std::min(1.0, std::max(slideF, slideR) * 1.4 + std::max(0.0, std::abs(nv) - 2.5) / 5);
   car.yawCap = std::max(0.05, (latLimit(std::max(4.0, std::abs(nu))) * std::min(gF, gR)) / std::max(4.0, std::abs(nu)));
@@ -270,8 +271,8 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   car.speed = dhypot(vx, vz);
   const double usage = std::min(1.2, dhypot(used, std::abs(car.yawRate * vf2)) / std::max(1.0, gripMax));
   const double sl = std::min(1.0, std::max(0.0, std::abs(vl2) - 1.5) / 4);
-  updateAxle(car.tyres, true, usage, sl, car.speed, dt, car.wearMult);
-  updateAxle(car.tyres, false, usage, sl, car.speed, dt, car.wearMult);
+  updateAxle(car.tyres, true, usage, sl, car.speed, dt, car.wearMult, car.wet, car.rain);
+  updateAxle(car.tyres, false, usage, sl, car.speed, dt, car.wearMult, car.wet, car.rain);
   car.slide = std::min(1.0, std::abs(vl2) / 4 + car.hb * (car.speed > 8 ? 0.8 : 0) + (brk > 0.9 && car.speed > 40 ? 0.3 : 0));
 }
 
@@ -342,7 +343,7 @@ void Car::place(double px, double pz, double h, double sp) {
   hint = -1;
 }
 
-double Car::gripFactor() const { return (axleGrip(tyres, true) + axleGrip(tyres, false)) / 2; }
+double Car::gripFactor() const { return (axleGrip(tyres, true, wet, speed) + axleGrip(tyres, false, wet, speed)) / 2; }
 
 void stepCar(Car& car, double dt, const Track& track, const Controls& ctl, std::vector<RaceEvent>* events) {
   track.query(car.x, car.z, car.hint, car.q);
@@ -354,6 +355,7 @@ void stepCar(Car& car, double dt, const Track& track, const Controls& ctl, std::
   SurfaceInfo surf = surfaceInfo(car.surface);
   if (hzGrip != 1) surf.grip *= hzGrip;
   car.wind = track.windAt(car.q.s);
+  car.wet = wetAt(track, car.q); car.rain = track.rainNow;
   car.limiter = (car.isPlayer || car.limitPit) ? track.inPitLane(car.q) : false;
   car.drs += ((car.drsOpen ? 1 : 0) - car.drs) * std::min(1.0, 9 * dt);
   updateDamage(car, dt, events);

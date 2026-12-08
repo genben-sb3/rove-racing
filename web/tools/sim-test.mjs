@@ -6,7 +6,8 @@ import { trackById } from '../src/game/tracks.js';
 const diff = process.argv[2] || 'normal';
 const laps = Number(process.argv[3] || 3);
 const track = buildTrack(trackById(process.argv[4] || 'park'));
-const race = new Race(track, { laps, difficulty: diff, teamId: 'vortex', seed: 5 });
+const weather = process.argv[5] || 'dry';
+const race = new Race(track, { laps, difficulty: diff, teamId: 'vortex', seed: 5, weather });
 race.start();
 const counts = { wall: 0, car: 0, respawn: 0, wallStrong: 0, carStrong: 0 };
 const surf = {};
@@ -23,6 +24,7 @@ while (t < 400 && race.cars.some((c) => !c.finished)) {
     if (e.type === 'wall') { counts.wall++; if (e.strength > 8) counts.wallStrong++; if (e.strength > 8 && counts.wallStrong < 8) console.log(`  WALL ${e.car.code} t=${t.toFixed(1)} s=${e.car.q.s.toFixed(0)} str=${e.strength.toFixed(1)} v=${e.car.speed.toFixed(0)} d=${e.car.q.d.toFixed(1)}`); }
     if (e.type === 'car') { counts.car++; if (e.strength > 5) counts.carStrong++; if (e.strength > 5 && counts.carStrong < 8) console.log(`  CAR ${e.a.code}-${e.b.code} t=${t.toFixed(1)} s=${e.a.q.s.toFixed(0)} str=${e.strength.toFixed(1)}`); }
     if (e.type === 'respawn') { counts.respawn++; console.log(`  RESPAWN ${e.car.code} t=${t.toFixed(1)} s=${e.car.q.s.toFixed(0)}`); }
+    if (e.type === 'pitOut') console.log(`  PIT ${e.car.code} t=${t.toFixed(1)} -> ${e.compound} (wet ${e.car.wet.toFixed(2)} rain ${race.weather.rain.toFixed(2)})`);
     log(e);
   }
   for (const c of race.cars) surf[c.surface] = (surf[c.surface] || 0) + 1;

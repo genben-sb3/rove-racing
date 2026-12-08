@@ -29,6 +29,7 @@ export const TRACKS = [
     medals: [69.5, 73.5, 79.0],            // gold, silver, bronze (s)
     allocation: { soft: 'C4', medium: 'C3', hard: 'C2' },
     abrasion: 1.0,
+    ambient: 32,
     elevation: [], widthScale: 1, runoffScale: 1,
     hazards: [],
   },
@@ -54,6 +55,7 @@ export const TRACKS = [
     medals: [63.0, 66.5, 71.5],
     allocation: { soft: 'C5', medium: 'C4', hard: 'C3' },
     abrasion: 0.9,
+    ambient: 38,
     elevation: [], widthScale: 1, runoffScale: 1,
     hazards: [
       { type: 'wind', u: -1900, len: 450, force: 2.2 },        // sea breeze across the back straight
@@ -83,6 +85,7 @@ export const TRACKS = [
     medals: [72.5, 76.5, 82.5],
     allocation: { soft: 'C3', medium: 'C2', hard: 'C1' },
     abrasion: 1.15,
+    ambient: 21,
     // [lap fraction, metres]: down into T1, 50 m climb through the esses and the sweep, blind crest,
     // downhill to the chicane, back up through the mountain sector
     elevation: [[0, 0], [0.07, -4], [0.14, -11], [0.25, 10], [0.33, 32], [0.40, 42], [0.46, 26], [0.54, 2], [0.62, -16], [0.71, -8], [0.80, 9], [0.90, 7], [0.96, 1]],

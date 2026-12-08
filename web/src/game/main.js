@@ -15,7 +15,9 @@ import { GRID_SIZE, TEAMS, DIFFICULTY } from './config.js';
 import { TRACKS, DEFAULT_TRACK, trackById, medalsOf, medalFor } from './tracks.js';
 import { GhostRecorder, GhostCar, loadGhost, saveGhost } from './ghost.js';
 import { createRacingLine } from './assists.js';
-import { COMPOUNDS, COMPOUND_ORDER, tyreGuide, wearMultiplier, setTrackProfile } from './tyres.js';
+import { COMPOUNDS, ALL_COMPOUNDS, isRainTyre, tyreGuide, wearMultiplier, setTrackProfile } from './tyres.js';
+import { createRain } from './rainfx.js';
+import { forecast, WEATHER_MODES } from './weather.js';
 import { compoundsUsed, TL_FREE } from './rules.js';
 import { formatTime } from './util.js';
 
@@ -45,7 +47,7 @@ function loadSettings() {
     laps: 3, difficulty: 'normal', teamId: TEAMS[0].id, quality: 'auto', sound: true, controls: 'swipe', autoGas: true,
     mode: 'race', line: true, tod: 'day', tiltSens: 'normal', music: true, track: DEFAULT_TRACK,
     physics: 'sim', tc: true, abs: true, stab: true, wear: 'race', damage: true, startTyre: 'medium', gearbox: 'auto',
-    padRange: 'full', pad: null,
+    padRange: 'full', pad: null, weather: 'dry',
   };
   try {
     const s = JSON.parse(localStorage.getItem(STORE_SETTINGS) || '{}');
@@ -65,6 +67,7 @@ function loadSettings() {
       pad: s.pad && s.pad.steer && s.pad.throttle && s.pad.brake ? s.pad : null,
       wear: ['off', 'real', 'race'].includes(s.wear) ? s.wear : def.wear,
       startTyre: COMPOUNDS[s.startTyre] ? s.startTyre : def.startTyre,
+      weather: WEATHER_MODES.includes(s.weather) ? s.weather : 'dry',
       tc: s.tc !== false, abs: s.abs !== false, stab: s.stab !== false, damage: s.damage !== false, music: s.music !== false,
     };
   } catch (e) { return def; }
@@ -184,6 +187,8 @@ export function createGame(container) {
   let corners = [];          // corner analysis of the current circuit (see below)
   let gridCenter = null;
   const fx = new CarEffects(scene);
+  const rainFx = createRain(scene);
+  let rainShown = -1, wetShown = -1;
   /** Builds (or swaps) the circuit: track model, scenery, racing line, minimap, medals, per-circuit records. */
   function loadTrack(id) {
     const profile = trackById(id);
@@ -507,7 +512,7 @@ export function createGame(container) {
   function cyclePitPlan() {
     if (!race || !race.player.pit || state === 'title' || state === 'results') return;
     const pit = race.player.pit;
-    pit.plan = COMPOUND_ORDER[(COMPOUND_ORDER.indexOf(pit.plan) + 1) % COMPOUND_ORDER.length];
+    pit.plan = ALL_COMPOUNDS[(ALL_COMPOUNDS.indexOf(pit.plan) + 1) % ALL_COMPOUNDS.length];
     ui.toast(`Next stop: ${COMPOUNDS[pit.plan].label.toUpperCase()} tyres`, '', 1300);
     audio.click && audio.click();
   }
@@ -721,6 +726,7 @@ export function createGame(container) {
       ahead: ahead ? { code: ahead.code, t: p.gapAhead } : null,
       behind: behind ? { code: behind.code, t: behind.gapAhead } : null,
       limiter: p.limiter, tow: p.tow > 0.3, camName: rig.modeName, order: ORDER_BUF,
+      wx: race.weather ? { mode: race.weather.mode, rain: race.weather.rain, wet: race.weather.wetAvg, wetHere: p.wet || 0, text: forecast(race.weather, race.time), tyre: p.tyres.compound, rainTyre: isRainTyre(p.tyres.compound) } : null,
     });
     ui.drawMinimap(race.cars, p);
     ui.updateCar(p, p.pit.plan, race.wearMult > 0, race.rc ? race.rc.drsEnabled : false);
@@ -854,6 +860,11 @@ export function createGame(container) {
         audio.update(p, race.cars, camera, dt);
       }
       fx.render(dt, camera, renderer.domElement.height);
+      // weather look: follows the race state (cheap when nothing changes)
+      const wx = race.weather;
+      const rainNow = wx ? wx.rain : 0, wetNow = wx ? wx.wetAvg : 0;
+      if (Math.abs(rainNow - rainShown) > 0.01 || Math.abs(wetNow - wetShown) > 0.01) { rainShown = rainNow; wetShown = wetNow; world.setRain(rainNow, wetNow); world.fogBase = null; }
+      rainFx.update(dt, rainNow, camera, p.vx, p.vz);
       camera.updateMatrixWorld();
       world.update(dt, camera, focus);
     }
@@ -928,6 +939,7 @@ export function createGame(container) {
       disposeGhostCar();
       racingLine.dispose();
       fx.dispose();
+      rainFx.dispose();
       world.dispose();
       ui.dispose();
       mirrorRT.dispose();

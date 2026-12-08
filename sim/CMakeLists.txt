@@ -13,7 +13,8 @@ set(ROVE_SIM_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../unreal/RoveRacing/Source/RoveSim
 add_library(rove_sim STATIC
   ${ROVE_SIM_DIR}/Private/track.cpp ${ROVE_SIM_DIR}/Private/tyres.cpp ${ROVE_SIM_DIR}/Private/car.cpp
   ${ROVE_SIM_DIR}/Private/ai.cpp ${ROVE_SIM_DIR}/Private/pit.cpp ${ROVE_SIM_DIR}/Private/race.cpp
-  ${ROVE_SIM_DIR}/Private/damage.cpp ${ROVE_SIM_DIR}/Private/race_control.cpp ${ROVE_SIM_DIR}/Private/rules.cpp)
+  ${ROVE_SIM_DIR}/Private/damage.cpp ${ROVE_SIM_DIR}/Private/race_control.cpp ${ROVE_SIM_DIR}/Private/rules.cpp
+  ${ROVE_SIM_DIR}/Private/weather.cpp)
 target_include_directories(rove_sim PUBLIC ${ROVE_SIM_DIR}/Public)
 if(MSVC)
   target_compile_options(rove_sim PRIVATE /W4)

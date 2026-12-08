@@ -12,6 +12,7 @@
 #include "rove/race_control.h"
 #include "rove/rules.h"
 #include "rove/track.h"
+#include "rove/weather.h"
 
 namespace rove {
 
@@ -24,8 +25,9 @@ struct RaceSettings {
   std::string physics = "sim";         // sim | arcade
   bool tc = true, abs = true, stab = true, damage = true;
   std::string wear = "race";           // off | real | race
-  std::string startTyre = "medium";    // soft | medium | hard
+  std::string startTyre = "";          // soft | medium | hard | inter | wet; empty = medium, or rain tyres on a wet track
   std::string gearbox = "auto";        // auto | manual (player only)
+  std::string weather = "dry";         // dry | dynamic | rain | wet
 };
 
 struct RaceResult {
@@ -70,6 +72,9 @@ class ROVESIM_API Race {
   Car* player = nullptr;
   RaceControl rc;
   Rules rules;
+  Weather weather;
+  double ambient = 32;      // track / air temperature of the circuit (deg C)
+  double dt = 0;            // length of the current step (s)
   /** Test hook: lets tools override AI controls after the AI decided (nullptr in the game). */
   std::function<void(Car&, Controls&)> aiControlHook;
 

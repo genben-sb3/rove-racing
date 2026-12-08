@@ -7,7 +7,8 @@
 
 namespace rove {
 
-enum class Compound : int { Soft = 0, Medium = 1, Hard = 2 };
+enum class Compound : int { Soft = 0, Medium = 1, Hard = 2, Inter = 3, Wet = 4 };
+inline bool isRainTyre(Compound c) { return c == Compound::Inter || c == Compound::Wet; }
 
 struct CompoundInfo {
   const char* id;
@@ -29,7 +30,7 @@ inline constexpr double BLANKET_TEMP = 78;
 inline constexpr double MEDIUM_LIFE_1X = 27;
 
 /** Circuit profile: nominated compounds (C1..C5) and surface abrasion (see track.cpp for the table). */
-struct TrackProfile { const char* id; const char* name; const char* soft; const char* medium; const char* hard; double abrasion; };
+struct TrackProfile { const char* id; const char* name; const char* soft; const char* medium; const char* hard; double abrasion; double ambient = 32; };
 /** Circuit in use; Race sets it from its Track. Re-nominates Soft / Medium / Hard in place. */
 ROVESIM_API void setTrackProfile(const TrackProfile& p);
 ROVESIM_API const TrackProfile& trackProfile();
@@ -48,8 +49,10 @@ ROVESIM_API double wobble(double w);
 /** Triangle wave in -1..1 (bit-identical in JS and C++, unlike sin). */
 inline double tri(double cycles) { const double t = cycles - std::floor(cycles); return 4 * std::abs(t - 0.5) - 1; }
 ROVESIM_API double tempGrip(double T, const CompoundInfo& c);
-ROVESIM_API double axleGrip(const Tyres& t, bool front);
-ROVESIM_API void updateAxle(Tyres& t, bool front, double usage, double slide, double speed, double dt, double wearMult);
+ROVESIM_API double axleGrip(const Tyres& t, bool front, double wet = 0, double v = 0);
+/** Grip of a tyre type on a road with wetness w (0..1) at speed v. */
+ROVESIM_API double wetGripFactor(Compound c, double w, double v);
+ROVESIM_API void updateAxle(Tyres& t, bool front, double usage, double slide, double speed, double dt, double wearMult, double wet = 0, double rain = 0);
 /** wear mode: "off" | "real" | "race" (scaled so a medium set lasts about half the race) */
 ROVESIM_API double wearMultiplier(const std::string& mode, double laps);
 

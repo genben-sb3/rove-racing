@@ -8,6 +8,7 @@
 import { CAR, PHYS, SURFACES, GEAR_LIMITS } from './config.js';
 import { PIT } from './track.js';
 import { freshTyres, axleGrip, updateAxle, wobble, tri } from './tyres.js';
+import { wetAt } from './weather.js';
 import { freshDamage, aeroFactors, severity, applyImpact, updateDamage } from './damage.js';
 import { datan, datan2, dcos, dhypot, dsin, dtan } from './detmath.js';
 
@@ -49,6 +50,7 @@ export class Car {
     this.manual = false; this.manualGear = 1; this.shiftHeld = false;   // manual gearbox (player option)
     this.y = 0;                                 // road height under the car (hills)
     this.wind = 0;                              // crosswind acting on the car (m/s^2, track-right)
+    this.wet = 0; this.rain = 0;                // road wetness under the car, rain intensity
     this.surface = 'asphalt';
     this.slide = 0; this.yawCap = 1; this.latFactor = 1;
     this.tow = 0; this.limiter = false;
@@ -87,7 +89,7 @@ export class Car {
   }
 
   /** Average grip factor of the tyres (for AI pace and HUD). */
-  get gripFactor() { return (axleGrip(this.tyres, true) + axleGrip(this.tyres, false)) / 2; }
+  get gripFactor() { return (axleGrip(this.tyres, true, this.wet, this.speed) + axleGrip(this.tyres, false, this.wet, this.speed)) / 2; }
 }
 
 /** Advance one car by dt. ctl = { steer(-1..1, + = right), throttle, brake, handbrake } */
@@ -102,6 +104,7 @@ export function stepCar(car, dt, track, ctl, events) {
   const surf0 = SURFACES[car.surface];
   const surf = hzGrip === 1 ? surf0 : { grip: surf0.grip * hzGrip, drag: surf0.drag, power: surf0.power };
   car.wind = track.windAt ? track.windAt(q.s) : 0;
+  car.wet = wetAt(track, q); car.rain = track.rainNow || 0;
   car.limiter = car.isPlayer || car.limitPit ? track.inPitLane(q) : false;
   car.drs += ((car.drsOpen ? 1 : 0) - car.drs) * Math.min(1, 9 * dt);
   updateDamage(car, dt, events);
@@ -209,8 +212,8 @@ function stepSim(car, dt, surf) {
   // worn-out tyres: grip flickers and the car twitches
   car.tyreClock = (car.tyreClock || 0) + dt;
   const wbF = wobble(car.tyres.wearF), wbR = wobble(car.tyres.wearR), tck = car.tyreClock;
-  const gF = axleGrip(car.tyres, true) * surf.grip * (1 - 0.14 * wbF * (0.5 + 0.5 * tri(tck * 1.8)));
-  const gR = axleGrip(car.tyres, false) * surf.grip * (1 - 0.14 * wbR * (0.5 + 0.5 * tri(tck * 1.55 + 0.2)));
+  const gF = axleGrip(car.tyres, true, car.wet, speed) * surf.grip * (1 - 0.14 * wbF * (0.5 + 0.5 * tri(tck * 1.8)));
+  const gR = axleGrip(car.tyres, false, car.wet, speed) * surf.grip * (1 - 0.14 * wbR * (0.5 + 0.5 * tri(tck * 1.55 + 0.2)));
   // punctured / bent corners lose grip on their axle
   const pF = Math.max(dm.punct[0], dm.punct[1]), pR = Math.max(dm.punct[2], dm.punct[3]);
   const FmF = SIM.mu * FzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * Math.max(dm.susp[0], dm.susp[1]));
@@ -311,8 +314,8 @@ function stepSim(car, dt, surf) {
   car.slipF = aF; car.slipR = aR;
   const onTyres = car.speed > 1;
   if (onTyres) {
-    updateAxle(car.tyres, true, dhypot(CF.fx, CF.fy) / Math.max(1, FmF), Math.min(1, slideF), car.speed, dt, car.wearMult);
-    updateAxle(car.tyres, false, dhypot(CR.fx, CR.fy) / Math.max(1, FmR), Math.min(1, slideR), car.speed, dt, car.wearMult);
+    updateAxle(car.tyres, true, dhypot(CF.fx, CF.fy) / Math.max(1, FmF), Math.min(1, slideF), car.speed, dt, car.wearMult, car.wet, car.rain);
+    updateAxle(car.tyres, false, dhypot(CR.fx, CR.fy) / Math.max(1, FmR), Math.min(1, slideR), car.speed, dt, car.wearMult, car.wet, car.rain);
   }
   car.slide = Math.min(1, Math.max(slideF, slideR) * 1.4 + Math.max(0, Math.abs(nv) - 2.5) / 5);
   car.yawCap = Math.max(0.05, (latLimit(Math.max(4, Math.abs(nu))) * Math.min(gF, gR)) / Math.max(4, Math.abs(nu)));
@@ -411,8 +414,8 @@ function stepArcade(car, dt, surf) {
   // tyre wear / temperature (usage estimated from the traction circle)
   const usage = Math.min(1.2, dhypot(used, Math.abs(car.yawRate * vf2)) / Math.max(1, gripMax));
   const sl = Math.min(1, Math.max(0, Math.abs(vl2) - 1.5) / 4);
-  updateAxle(car.tyres, true, usage, sl, car.speed, dt, car.wearMult);
-  updateAxle(car.tyres, false, usage, sl, car.speed, dt, car.wearMult);
+  updateAxle(car.tyres, true, usage, sl, car.speed, dt, car.wearMult, car.wet, car.rain);
+  updateAxle(car.tyres, false, usage, sl, car.speed, dt, car.wearMult, car.wet, car.rain);
   car.slide = Math.min(1, Math.abs(vl2) / 4 + car.hb * (car.speed > 8 ? 0.8 : 0) + (brk > 0.9 && car.speed > 40 ? 0.3 : 0));
 
 }

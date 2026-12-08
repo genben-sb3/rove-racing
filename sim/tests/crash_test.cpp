@@ -24,9 +24,11 @@ int main(int argc, char** argv) {
   const uint32_t seed = argc > 4 ? (uint32_t)atoi(argv[4]) : 11;
   const bool manual = argc > 5 && std::string(argv[5]) == "manual";   // player drives a manual gearbox (fixed shift policy)
   const std::string trackId = argc > 6 ? argv[6] : "park";
+  const std::string weather = argc > 7 ? argv[7] : "dry";
   RaceSettings s;
   s.laps = laps; s.difficulty = "normal"; s.teamId = "vortex"; s.seed = seed; s.wear = "race";
   s.gearbox = manual ? "manual" : "auto";
+  s.weather = weather;
   Track track(trackId);
   Race race(track, s);
   race.start();

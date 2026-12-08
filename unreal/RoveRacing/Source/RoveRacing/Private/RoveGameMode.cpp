@@ -41,6 +41,7 @@ void ARoveGameMode::BeginPlay()
 	S.physics = ToStd(Physics);
 	S.wear = ToStd(Wear);
 	S.startTyre = ToStd(StartTyre);
+	S.weather = ToStd(Weather);
 	S.tc = bTractionControl; S.abs = bABS; S.stab = bStability; S.damage = bDamage;
 	S.seed = (uint32)FMath::RandRange(1, 1 << 30);
 	Race = MakeUnique<rove::Race>(*Track, S);

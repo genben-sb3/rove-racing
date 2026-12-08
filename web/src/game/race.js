@@ -7,6 +7,7 @@ import { freshTyres, wearMultiplier, FUEL_PER_LAP, COMPOUNDS, setTrackProfile } 
 import { initPit, updatePit, aiStrategy } from './pit.js';
 import { initRaceControl, handleIncidents, updateRaceControl, trafficCars } from './raceControl.js';
 import { initRules, updateRules, onFinish, POINTS } from './rules.js';
+import { initWeather, updateWeather } from './weather.js';
 import { dhypot } from './detmath.js';
 
 const STUCK_AI_RESPAWN = 3.5;
@@ -16,6 +17,7 @@ export class Race {
     this.track = track;
     this.settings = settings;
     if (track.profile) setTrackProfile(track.profile);   // tyre nomination + abrasion of this circuit (as in C++)
+    this.ambient = track.profile && track.profile.ambient != null ? track.profile.ambient : 32;
     this.trial = settings.mode === 'trial';   // time trial: player alone, endless laps
     this.laps = this.trial ? Infinity : settings.laps;
     this.state = 'grid';        // grid | racing
@@ -46,6 +48,11 @@ export class Race {
     const playerTeam = TEAMS.find((t) => t.id === settings.teamId) || TEAMS[0];
     const aiTeams = TEAMS.filter((t) => t !== playerTeam);
 
+    // weather first: the grid may start on rain tyres
+    this.weather = initWeather(this, settings.weather || 'dry');
+    const wetStart = this.weather.wetAvg;
+    const rainStart = (slick) => (wetStart > 0.65 ? 'wet' : wetStart > 0.28 ? 'inter' : slick);
+
     this.cars = [];
     this.drivers = [];
     const slots = [];
@@ -62,7 +69,7 @@ export class Race {
       const aggression = Math.min(1, Math.max(0.1, diff.aggression + (rand() - 0.5) * 0.4));
       const ai = new AIDriver(car, track, { skill, aggression, phase: rand() * 6.28 });
       car.ai = ai;
-      setup(car, this.wearMult > 0 && rand() < 0.4 ? 'soft' : 'medium');
+      setup(car, rainStart(this.wearMult > 0 && rand() < 0.4 ? 'soft' : 'medium'));
       this.cars.push(car);
     });
 
@@ -77,7 +84,7 @@ export class Race {
     };
     player.manual = settings.gearbox === 'manual';
     player.manualGear = 1;
-    setup(player, COMPOUNDS[settings.startTyre] ? settings.startTyre : 'medium');
+    setup(player, COMPOUNDS[settings.startTyre] ? settings.startTyre : rainStart('medium'));
     player.pit.plan = player.tyres.compound === 'medium' ? 'hard' : 'medium';
     this.cars.push(player);
     this.player = player;
@@ -122,6 +129,8 @@ export class Race {
     const evStart = this.events.length;
     const traffic = trafficCars(this);
     const rand = this.rand;
+    this.dt = dt;
+    updateWeather(this, dt);
 
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i];

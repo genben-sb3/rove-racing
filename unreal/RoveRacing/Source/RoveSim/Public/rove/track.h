@@ -64,6 +64,8 @@ class ROVESIM_API Track {
   std::vector<double> h, slope, vk;   // height profile per sample (all zero on a flat circuit)
   std::vector<uint8_t> wallZone;      // concrete wall right at the edge (no run-off)
   std::vector<double> baseWet;        // permanent wetness of a stretch (shaded, seeping)
+  mutable std::vector<double> wet;    // current wetness per sample (written by the race's weather)
+  mutable double rainNow = 0;
   Hazards hazards;
   std::vector<uint8_t> curbL, curbR;
   std::vector<double> gravelL, gravelR, barL, barR;

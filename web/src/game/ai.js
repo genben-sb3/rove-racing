@@ -68,8 +68,9 @@ export class AIDriver {
     let laneMin = -Infinity, laneMax = Infinity;    // lateral band that keeps me out of a diagonal car's lane
     // braking I can count on while cornering: what the traction circle leaves next to the lateral load
     const aLat = vf * vf * Math.abs(line.curv[q.i]);
-    // (downhill there is less of it, uphill gravity helps)
-    const aBrake = Math.max(3, 14 * Math.sqrt(Math.max(0.15, 1 - (aLat / latLimit(vf)) * (aLat / latLimit(vf)))) + 9.81 * (q.slope || 0));
+    // (downhill there is less of it, uphill gravity helps; worn, cold or wet tyres have less of it)
+    const gripNow = car.gripFactor !== undefined ? Math.min(1, car.gripFactor) : 1;
+    const aBrake = Math.max(3, 14 * gripNow * Math.sqrt(Math.max(0.15, 1 - (aLat / latLimit(vf)) * (aLat / latLimit(vf)))) + 9.81 * (q.slope || 0));
     for (let k = 0; k < cars.length; k++) {
       const o = cars[k];
       if (o === car || o.q.i === undefined || o.recovered) continue;

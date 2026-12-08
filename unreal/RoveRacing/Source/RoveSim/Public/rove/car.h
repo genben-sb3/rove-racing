@@ -41,6 +41,7 @@ struct PitState {
   PitBox box;
   double s0 = 0, d0 = 0, dist = 0, v0 = 0, trav = 0;
   std::vector<Compound> history;
+  double wxTimer = 0;       // AI: seconds the weather has been asking for other tyres
 };
 
 class AIDriver;
@@ -72,6 +73,7 @@ class ROVESIM_API Car {
   double x = 0, z = 0, heading = 0;
   double y = 0;   // road height under the car (hills; derived, for rendering / cameras)
   double wind = 0;   // crosswind acting on the car (m/s^2, track-right)
+  double wet = 0, rain = 0;   // road wetness under the car, rain intensity
   double vx = 0, vz = 0;
   double yawRate = 0, spin = 0;
   double steer = 0, throttle = 0, brake = 0, hb = 0;

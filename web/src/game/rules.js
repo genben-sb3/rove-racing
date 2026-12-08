@@ -16,7 +16,7 @@ const TROUBLE_MEMORY = 2;          // s: a car counts as in trouble this long af
 
 export function initRules(race) {
   race.rules = {
-    mandatoryCompounds: !race.trial && race.wearMult > 0 && race.laps >= 2,
+    mandatoryCompounds: !race.trial && race.wearMult > 0 && race.laps >= 2 && !(race.weather && (race.weather.mode === 'wet' || race.weather.mode === 'rain')),
   };
   for (const c of race.cars) {
     c.penalty = 0; c.tlCount = 0; c.tlOut = false; c.lapInvalid = false; c.blue = false;
@@ -31,8 +31,9 @@ function penalise(race, car, seconds, reason) {
   race.events.push({ type: 'penalty', car, seconds, reason });
 }
 
-/** Distinct dry compounds a car has used so far. */
-export const compoundsUsed = (car) => new Set(car.pit ? car.pit.history : []).size;
+/** Distinct dry compounds a car has used so far (rain tyres do not count). */
+export const compoundsUsed = (car) => new Set((car.pit ? car.pit.history : []).filter((c) => c !== 'inter' && c !== 'wet')).size;
+export const usedRainTyres = (car) => !!(car.pit && car.pit.history.some((c) => c === 'inter' || c === 'wet'));
 
 /**
  * A car that is clearly in trouble: off the track, on the grass or gravel, crawling, sliding or spinning.
@@ -123,7 +124,7 @@ export function updateRules(race, dt, evStart = 0) {
 
 /** At the flag: mandatory use of two different dry compounds. */
 export function onFinish(race, car) {
-  if (race.rules && race.rules.mandatoryCompounds && compoundsUsed(car) < 2) {
+  if (race.rules && race.rules.mandatoryCompounds && compoundsUsed(car) < 2 && !usedRainTyres(car)) {
     penalise(race, car, MANDATORY_PENALTY, 'Did not use two tyre compounds');
   }
 }

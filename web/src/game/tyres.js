@@ -10,24 +10,49 @@ export const C_COMPOUNDS = {
   C5: { grip: 1.075, wear: 2.45, opt: [72, 95],  heat: 1.14 },
 };
 
-/** Circuit profile in use: which three compounds are nominated and how hard the surface is on tyres. */
+/** Circuit profile in use: nominated compounds, abrasion and ambient / track temperature (deg C). */
 export const TRACK_PROFILE = {
   name: 'Rove Park',
   allocation: { soft: 'C4', medium: 'C3', hard: 'C2' },
   abrasion: 1.0,
+  ambient: 32,
 };
 
 const ROLES = { soft: ['Soft', 'S', '#ff3b30'], medium: ['Medium', 'M', '#ffd21f'], hard: ['Hard', 'H', '#f2f4f8'] };
 const nominate = (role) => ({ id: role, label: ROLES[role][0], short: ROLES[role][1], color: ROLES[role][2], cId: TRACK_PROFILE.allocation[role], ...C_COMPOUNDS[TRACK_PROFILE.allocation[role]] });
-export const COMPOUNDS = { soft: nominate('soft'), medium: nominate('medium'), hard: nominate('hard') };
-/** Switch circuit: re-nominates the compounds in place (everyone holds references to COMPOUNDS). */
+export const COMPOUNDS = {
+  soft: nominate('soft'), medium: nominate('medium'), hard: nominate('hard'),
+  // rain tyres: the same on every circuit
+  inter: { id: 'inter', label: 'Intermediate', short: 'I', color: '#2bd96a', cId: 'INT', grip: 0.86, wear: 1.4, opt: [55, 82], heat: 0.95 },
+  wet: { id: 'wet', label: 'Wet', short: 'W', color: '#3d8bff', cId: 'WET', grip: 0.78, wear: 1.1, opt: [45, 75], heat: 0.9 },
+};
+export const ALL_COMPOUNDS = ['soft', 'medium', 'hard', 'inter', 'wet'];
+export const isRainTyre = (id) => id === 'inter' || id === 'wet';
+/** Switch circuit: re-nominates the slicks in place (everyone holds references to COMPOUNDS). */
 export function setTrackProfile(p) {
   TRACK_PROFILE.name = p.name; TRACK_PROFILE.allocation = { ...p.allocation }; TRACK_PROFILE.abrasion = p.abrasion;
+  TRACK_PROFILE.ambient = p.ambient == null ? 32 : p.ambient;
   for (const role of Object.keys(ROLES)) Object.assign(COMPOUNDS[role], nominate(role));
+}
+
+/**
+ * Grip of a tyre type on a road with wetness w (0 dry .. 1 standing water), at speed v (m/s):
+ * slicks lose most of it, intermediates like a damp track, wets want it soaked; everything aquaplanes
+ * a little at speed in deep water.
+ */
+export function wetGripFactor(id, w, v) {
+  if (w <= 0) return 1;
+  let f;
+  if (id === 'wet') f = 1 + 0.14 * w;
+  else if (id === 'inter') f = 1 - 0.1 * w;
+  else f = 1 - 0.62 * w;
+  const deep = w > 0.5 ? (w - 0.5) * 2 : 0;
+  const fast = v > 45 ? Math.min(1, (v - 45) / 35) : 0;
+  f *= 1 - (id === 'wet' ? 0.06 : id === 'inter' ? 0.12 : 0.22) * deep * fast;
+  return f;
 }
 export const COMPOUND_ORDER = ['soft', 'medium', 'hard'];
 
-const AMBIENT = 32;          // °C track/air
 export const BLANKET_TEMP = 78; // fresh tyres from the warmers
 // Wear per second at 1x for a typical racing load. Medium lasts ~25 laps (~30 min) at 1x.
 const WEAR_BASE = 3.3e-4;
@@ -61,33 +86,36 @@ export function tempGrip(T, c) {
   return Math.max(0.8, 1 - 0.0042 * off);
 }
 
-/** Combined grip factor for one axle. */
-export function axleGrip(ty, front) {
+/** Combined grip factor for one axle (wet = road wetness under the car, v = speed). */
+export function axleGrip(ty, front, wet = 0, v = 0) {
   const c = COMPOUNDS[ty.compound] || COMPOUNDS.medium;
-  return c.grip * wearGrip(front ? ty.wearF : ty.wearR) * tempGrip(front ? ty.tempF : ty.tempR, c);
+  return c.grip * wearGrip(front ? ty.wearF : ty.wearR) * tempGrip(front ? ty.tempF : ty.tempR, c) * wetGripFactor(ty.compound, wet, v);
 }
 
 /**
  * Advance wear + temperature of one axle.
  * usage: fraction of the axle's grip in use (0..1+), slide: sliding / locking / spinning amount (0..1).
  */
-export function updateAxle(ty, front, usage, slide, speed, dt, wearMult) {
+export function updateAxle(ty, front, usage, slide, speed, dt, wearMult, wet = 0, rain = 0) {
   const c = COMPOUNDS[ty.compound] || COMPOUNDS.medium;
   const v = speed / 60;
   const um = Math.min(1.5, usage);
   const u2 = um * um;
-  // temperature: heated by tyre work, cooled by airflow
+  // temperature: heated by tyre work, cooled by airflow; water on the road and rain cool the tread
   // heat input fades out as the tread gets very hot (real tyres saturate around 140-160 deg C)
   const sat = Math.min(1, Math.max(0, (165 - ty[front ? 'tempF' : 'tempR']) / 45));
-  const heat = c.heat * (2.7 * u2 * v + 2.3 * v + 11 * slide) * sat;
+  const heat = c.heat * (2.7 * u2 * v + 2.3 * v + 11 * slide) * sat * (1 - 0.35 * wet);
   const tKey = front ? 'tempF' : 'tempR';
   const T = ty[tKey];
-  const cool = (T - AMBIENT) * 0.022 * (1 + v * 0.8);
+  const ambient = TRACK_PROFILE.ambient - 10 * rain - 6 * wet;
+  const cool = (T - ambient) * 0.022 * (1 + v * 0.8);
   ty[tKey] = T + (heat - cool) * dt;
-  // wear: rolling + load + sliding, faster when overheated
+  // wear: rolling + load + sliding, faster when overheated; rain tyres shred on a dry road, slicks last
+  // longer on a wet one
   if (wearMult > 0) {
     const over = ty[tKey] > c.opt[1] ? 1 + (ty[tKey] - c.opt[1]) * 0.03 : 1;
-    const dw = WEAR_BASE * wearMult * c.wear * TRACK_PROFILE.abrasion * over * (0.35 * v + 2.4 * u2 * v + 5 * slide) * dt;
+    const dryK = ty.compound === 'inter' ? 1 + 2.5 * Math.max(0, 0.3 - wet) / 0.3 : ty.compound === 'wet' ? 1 + 3.5 * Math.max(0, 0.5 - wet) / 0.5 : 1 - 0.5 * wet;
+    const dw = WEAR_BASE * wearMult * c.wear * TRACK_PROFILE.abrasion * over * dryK * (0.35 * v + 2.4 * u2 * v + 5 * slide) * dt;
     const wKey = front ? 'wearF' : 'wearR';
     ty[wKey] = Math.max(0, ty[wKey] - dw);
   }
@@ -130,6 +158,8 @@ export function tyreGuide(track, laps, wearMult) {
     `Fast sweepers (${share(fast)}% of the lap) load and heat the tyres; softer compounds overheat there first.`,
     `Long straights (${share(straight)}%) let the tyres cool, so hard compounds can drop below their window.`,
     TRACK_PROFILE.abrasion > 1.05 ? 'Abrasive asphalt: high wear.' : TRACK_PROFILE.abrasion < 0.95 ? 'Smooth asphalt: low wear.' : 'Medium-abrasive asphalt.',
+    TRACK_PROFILE.ambient >= 36 ? `Hot track (${TRACK_PROFILE.ambient} °C): softer compounds overheat, hard ones come in quickly.` : TRACK_PROFILE.ambient <= 24 ? `Cold mountain air (${TRACK_PROFILE.ambient} °C): hard compounds struggle to reach their window; the track dries slowly.` : `Mild conditions (${TRACK_PROFILE.ambient} °C).`,
+    'Rain: intermediates for a damp track, full wets for standing water; slicks lose up to 60 % grip.',
   ];
   return { track: TRACK_PROFILE.name, rows, reasons, laps };
 }

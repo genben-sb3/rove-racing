@@ -39,12 +39,16 @@ bool inTrouble(const Car& o) { return o.troubleTimer > 0 || troubleNow(o); }
 
 int compoundsUsed(const Car& car) {
   std::set<int> s;
-  for (Compound c : car.pit.history) s.insert((int)c);
+  for (Compound c : car.pit.history) if (!isRainTyre(c)) s.insert((int)c);
   return (int)s.size();
+}
+bool usedRainTyres(const Car& car) {
+  for (Compound c : car.pit.history) if (isRainTyre(c)) return true;
+  return false;
 }
 
 void initRules(Race& race) {
-  race.rules.mandatoryCompounds = !race.trial && race.wearMult > 0 && race.laps >= 2;
+  race.rules.mandatoryCompounds = !race.trial && race.wearMult > 0 && race.laps >= 2 && !(race.weather.mode == "wet" || race.weather.mode == "rain");
   for (Car* c : race.cars) {
     c->penalty = 0; c->tlCount = 0; c->tlOut = false; c->lapInvalid = false; c->blue = false;
     c->giveBack.clear(); c->noPenaltyUntil = 0; c->troubleTimer = 0;
@@ -138,7 +142,7 @@ void updateRules(Race& race, double dt, size_t evStart) {
 }
 
 void onFinish(Race& race, Car& car) {
-  if (race.rules.mandatoryCompounds && compoundsUsed(car) < 2) penalise(race, car, MANDATORY_PENALTY, "Did not use two tyre compounds");
+  if (race.rules.mandatoryCompounds && compoundsUsed(car) < 2 && !usedRainTyres(car)) penalise(race, car, MANDATORY_PENALTY, "Did not use two tyre compounds");
 }
 
 }  // namespace rove

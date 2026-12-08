@@ -25,6 +25,7 @@ const Difficulty& findDifficulty(const std::string& id) {
 Race::Race(const Track& tr, const RaceSettings& s)
     : track(tr), settings(s), rand((s.seed ? s.seed : 1337u) + 99u) {
   setTrackProfile(track.profile);
+  ambient = track.profile.ambient;
   trial = s.mode == "trial";
   laps = trial ? std::numeric_limits<double>::infinity() : s.laps;
   cpLen = track.length / CHECKPOINT_COUNT;
@@ -50,6 +51,10 @@ Race::Race(const Track& tr, const RaceSettings& s)
   for (int i = 0; i < (int)TEAMS.size(); i++) if (i != playerTeam) aiTeams.push_back(i);
   std::vector<int> slots;
   for (int k = 0; k < GRID_SIZE; k++) if (k != PLAYER_GRID_SLOT) slots.push_back(k);
+  // weather first: the grid may start on rain tyres
+  initWeather(*this, s.weather);
+  const double wetStart = weather.wetAvg;
+  auto rainStart = [&](Compound slick) { return wetStart > 0.65 ? Compound::Wet : wetStart > 0.28 ? Compound::Inter : slick; };
 
   if (!trial) {
     for (int i = 0; i < (int)slots.size(); i++) {
@@ -62,7 +67,7 @@ Race::Race(const Track& tr, const RaceSettings& s)
       const double aggression = std::min(1.0, std::max(0.1, diff.aggression + (rnd() - 0.5) * 0.4));
       const double phase = rnd() * 6.28;
       car->ai = std::make_unique<AIDriver>(*car, track, skill, aggression, phase);
-      setup(*car, wearMult > 0 && rnd() < 0.4 ? Compound::Soft : Compound::Medium);
+      setup(*car, rainStart(wearMult > 0 && rnd() < 0.4 ? Compound::Soft : Compound::Medium));
       cars.push_back(car.get());
       carStore.push_back(std::move(car));
     }
@@ -75,7 +80,7 @@ Race::Race(const Track& tr, const RaceSettings& s)
   pl->assist = {s.tc, s.abs, s.stab};
   pl->manual = s.gearbox == "manual";
   pl->manualGear = 1;
-  setup(*pl, compoundFromId(s.startTyre));
+  setup(*pl, compoundFromId(s.startTyre, rainStart(Compound::Medium)));
   pl->pit.plan = pl->tyres.compound == Compound::Medium ? Compound::Hard : Compound::Medium;
   player = pl.get();
   cars.push_back(pl.get());
@@ -124,6 +129,8 @@ void Race::step(double dt, const Controls& playerCtl) {
   simTime += dt;
   const size_t evStart = events.size();
   const std::vector<Car*> traf = traffic();
+  this->dt = dt;
+  updateWeather(*this, dt);
 
   for (Car* car : cars) {
     if (car->recovered) continue;

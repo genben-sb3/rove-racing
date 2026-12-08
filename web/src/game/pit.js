@@ -3,7 +3,8 @@ import { TEAMS } from './config.js';
 import { PIT } from './track.js';
 import { COMPOUNDS, COMPOUND_ORDER, freshTyres, MEDIUM_LIFE_1X } from './tyres.js';
 import { needsRepair, repairTime, repairInPits, severity } from './damage.js';
-import { compoundsUsed } from './rules.js';
+import { compoundsUsed, usedRainTyres } from './rules.js';
+import { isRainTyre } from './tyres.js';
 import { dcos, dsin } from './detmath.js';
 
 const WEAR_PER_LAP_1X = 0.7 / MEDIUM_LIFE_1X;  // medium wear per lap at 1x (cliff at 30 % left)
@@ -11,7 +12,7 @@ const CLIFF = 0.3;
 const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 
 export function initPit(car) {
-  car.pit = { state: 'none', plan: 'medium', want: false, decided: false, servedAt: -1e9, stops: 0, t: 0, total: 0, history: [car.tyres.compound] };
+  car.pit = { state: 'none', plan: 'medium', want: false, decided: false, servedAt: -1e9, stops: 0, t: 0, total: 0, history: [car.tyres.compound], wxTimer: 0 };
 }
 
 /** Pit box of the car's team (painted boxes in front of the garages). */
@@ -107,6 +108,25 @@ export function aiStrategy(race, car) {
   // puncture or broken wing: box as soon as the pit entry comes up
   const dmUrgent = car.dmg && (car.dmg.punct.some((x) => x > 0) || car.dmg.wingL > 0.4 || car.dmg.wingR > 0.4 || car.dmg.rear > 0.4);
   if (dmUrgent && !p.want && race.laps - car.lapsDone >= 1 && (u < -350 || u > 0)) { p.want = true; p.plan = p.plan || car.tyres.compound; return; }
+  // ---- weather: slicks on a wet road, or rain tyres on a drying one, get swapped at the next entry
+  const wx = race.weather, w = car.wet || 0, rain = wx ? wx.rain : 0, onRain = isRainTyre(car.tyres.compound);
+  const wantRain = !onRain && (w > 0.35 || (rain > 0.5 && w > 0.2));
+  const wantSlick = onRain && w < 0.2 && rain < 0.1;
+  const wantWet = car.tyres.compound === 'inter' && w > 0.8 && rain > 0.6;
+  const wantInter = !wantSlick && car.tyres.compound === 'wet' && w < 0.45 && rain < 0.2;
+  const bestSlick = () => { let plan = 'medium'; for (const c of COMPOUND_ORDER) { if (stintLaps(c, car.wearMult) >= race.laps - car.lapsDone + 0.6) { plan = c; break; } } return plan; };
+  const wxPlan = wantRain ? ((w > 0.75 && rain > 0.4) ? 'wet' : 'inter') : wantWet ? 'wet' : wantInter ? 'inter' : wantSlick ? bestSlick() : null;
+  p.wxTimer = wxPlan ? p.wxTimer + (race.dt || 0) : 0;
+  if (p.want) {
+    // a stop is already on the way: fit the tyres the weather asks for
+    if (wxPlan && p.plan !== wxPlan && (isRainTyre(wxPlan) || isRainTyre(p.plan))) p.plan = wxPlan;
+    return;
+  }
+  if (p.wxTimer > 5 && race.laps - car.lapsDone >= 1) {
+    p.plan = wxPlan; p.want = true; p.wxTimer = 0;
+    return;
+  }
+  if (onRain) return;   // on rain tyres: no dry-compound strategy
   if (u < -950 || u > -430) { if (u > 0) p.decided = false; return; }
   if (p.decided) return;
   p.decided = true;
@@ -117,7 +137,7 @@ export function aiStrategy(race, car) {
   const left = wm > 0 ? (wMin - CLIFF) / (COMPOUNDS[car.tyres.compound].wear * wm * WEAR_PER_LAP_1X) : Infinity;
   const damaged = car.damage > 0.35 && needsRepair(car.dmg);
   // FIA: two different dry compounds - make the mandatory stop by half distance at the latest
-  if (race.rules && race.rules.mandatoryCompounds && compoundsUsed(car) < 2 && lapsAfter <= Math.max(1, Math.floor(race.laps / 2))) {
+  if (race.rules && race.rules.mandatoryCompounds && compoundsUsed(car) < 2 && !usedRainTyres(car) && lapsAfter <= Math.max(1, Math.floor(race.laps / 2))) {
     let mplan = null;
     for (const c of COMPOUND_ORDER) { if (c !== car.tyres.compound && stintLaps(c, wm) >= lapsAfter + 0.6) { mplan = c; break; } }
     if (!mplan) mplan = car.tyres.compound === 'hard' ? 'medium' : 'hard';

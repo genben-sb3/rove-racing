@@ -35,6 +35,7 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|Sim") FString Physics = TEXT("sim");
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|Sim") FString Wear = TEXT("race");
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|Sim") FString StartTyre = TEXT("medium");
+	UPROPERTY(Config, EditAnywhere, Category = "Rove|Sim") FString Weather = TEXT("dry");   // dry | dynamic | rain | wet
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|Sim") bool bTractionControl = true;
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|Sim") bool bABS = true;
 	UPROPERTY(Config, EditAnywhere, Category = "Rove|Sim") bool bStability = true;

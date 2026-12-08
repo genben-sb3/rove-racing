@@ -38,6 +38,7 @@ const TEMPLATE = `
   <div class="hud-tc">
     <div class="timer">0:00.000</div>
     <div class="lapinfo"><span>LAST <b class="t-last">--:--.---</b></span><span>BEST <b class="t-best">--:--.---</b></span></div>
+    <div class="wx" hidden><span class="wx-ico">☔</span><span class="wx-text">Rain</span><span class="wx-wet">track 40 % wet</span></div>
   </div>
   <div class="hud-tr">
     <canvas class="minimap" width="200" height="200" aria-label="Track map"></canvas>
@@ -164,10 +165,16 @@ const TEMPLATE = `
         <label>Medals</label>
         <div class="medals"></div>
       </div>
+      <div class="field">
+        <label id="lbl-weather">Weather</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-weather" data-seg="weather">
+          <button role="radio" data-v="dry">Dry</button><button role="radio" data-v="dynamic">Changeable</button><button role="radio" data-v="rain">Rain</button><button role="radio" data-v="wet">Wet track</button>
+        </div>
+      </div>
       <div class="field race-only">
         <label id="lbl-startTyre">Start tyres</label>
         <div class="seg" role="radiogroup" aria-labelledby="lbl-startTyre" data-seg="startTyre">
-          <button role="radio" data-v="soft"><span class="cmp c-soft">S</span>Soft</button><button role="radio" data-v="medium"><span class="cmp c-medium">M</span>Med</button><button role="radio" data-v="hard"><span class="cmp c-hard">H</span>Hard</button>
+          <button role="radio" data-v="soft"><span class="cmp c-soft">S</span>Soft</button><button role="radio" data-v="medium"><span class="cmp c-medium">M</span>Med</button><button role="radio" data-v="hard"><span class="cmp c-hard">H</span>Hard</button><button role="radio" data-v="inter"><span class="cmp c-inter">I</span>Int</button><button role="radio" data-v="wet"><span class="cmp c-wet">W</span>Wet</button>
         </div>
       </div>
       <div class="field race-only tyre-guide-field">
@@ -391,7 +398,7 @@ export class UI {
       ppCmp: q('.pp-cmp'), pitplan: q('.pitplan'), aidTc: q('.aid-tc'), aidAbs: q('.aid-abs'), aidDrs: q('.aid-drs'),
       dmgParts: Object.fromEntries(qa('.dmgcar [data-p]').map((r) => [r.dataset.p, r])),
       pitstop: q('.pitstop'), psTime: q('.ps-time'), psBar: q('.ps-bar i'), psInfo: q('.ps-info'),
-      trialbox: q('.trialbox'), tbGhost: q('.tb-ghost'), tbNext: q('.tb-next'), speedfx: q('.speedfx'),
+      trialbox: q('.trialbox'), tbGhost: q('.tb-ghost'), tbNext: q('.tb-next'), speedfx: q('.speedfx'), wx: q('.wx'), wxIco: q('.wx-ico'), wxText: q('.wx-text'), wxWet: q('.wx-wet'),
       trialVal: q('.trial-val'), trialMedal: q('.trial-medal'), stats: q('.stats'), options: q('.options'), rotate: q('.rotate'), wheel: q('.t-wheel'),
       pad: q('.t-steerpad'), knobBase: q('.t-knob-base'), knob: q('.t-knob'),
       resPos: q('.res-pos'), resMsg: q('.res-msg'), resBody: q('.res-table tbody'), corners: q('.corners'), cornerList: q('.corner-list'),
@@ -774,6 +781,16 @@ export class UI {
     this.setText(e.gapUp, d.ahead ? `▲ ${d.ahead.code}  ${formatGap(-d.ahead.t)}` : '');
     this.setText(e.gapDown, d.behind ? `▼ ${d.behind.code}  ${formatGap(d.behind.t)}` : '');
     e.bPit.hidden = !d.limiter; e.bTow.hidden = !d.tow;
+    if (d.wx) {
+      const show = d.wx.rain > 0.02 || d.wx.wet > 0.05 || d.wx.mode !== 'dry';
+      e.wx.hidden = !show;
+      if (show) {
+        this.setText(e.wxIco, d.wx.rain > 0.02 ? '☔' : d.wx.wet > 0.3 ? '💧' : '☀');
+        this.setText(e.wxText, d.wx.text);
+        this.setText(e.wxWet, `track ${Math.round(d.wx.wetHere * 100)} % wet · ${COMPOUNDS[d.wx.tyre] ? COMPOUNDS[d.wx.tyre].label : ''}`);
+        e.wx.classList.toggle('bad', d.wx.rain > 0.3 && !d.wx.rainTyre);
+      }
+    }
     this.setText(e.bCam, d.camName.toUpperCase());
     // rev lights
     const lit = Math.round(d.rpm * 16);

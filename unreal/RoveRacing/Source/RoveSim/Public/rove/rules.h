@@ -23,6 +23,7 @@ ROVESIM_API void initRules(Race& race);
 ROVESIM_API void updateRules(Race& race, double dt, size_t evStart);
 ROVESIM_API void onFinish(Race& race, Car& car);
 ROVESIM_API int compoundsUsed(const Car& car);
+ROVESIM_API bool usedRainTyres(const Car& car);
 /**
  * A car that is clearly in trouble: off the track, on the grass or gravel, sliding or spinning (or was,
  * a moment ago). Passing it under yellow is no offence, hitting it is a racing incident, the AI may go round it.

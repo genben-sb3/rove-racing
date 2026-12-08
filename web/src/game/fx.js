@@ -129,6 +129,7 @@ const DUST_GRASS = new THREE.Color('#6d8a45');
 const DUST_GRAVEL = new THREE.Color('#c9b07a');
 const SPARK = new THREE.Color('#ffb347');
 const SPARK2 = new THREE.Color('#fff2c4');
+const SPRAY = new THREE.Color('#cfd8e0');
 
 /** Spawns effects for cars each frame, with per-car distance culling. */
 export class CarEffects {
@@ -161,6 +162,16 @@ export class CarEffects {
           }
         }
       } else { this.skids.release(car.id + 'L'); this.skids.release(car.id + 'R'); }
+      // spray on a wet road
+      if (near && (car.wet || 0) > 0.2 && onTarmac && car.speed > 14) {
+        const a = (this.acc.get(car.id + 'w') || 0) + dt * Math.min(70, car.speed * 0.9) * (car.wet || 0);
+        let n = Math.floor(a);
+        this.acc.set(car.id + 'w', a - n);
+        while (n-- > 0) {
+          const side = Math.random() < 0.5 ? 1 : -1;
+          this.particles.emit(rearX + rx * 0.9 * side, 0.2, rearZ + rz * 0.9 * side, car.vx * 0.35 + (Math.random() - 0.5) * 2, 1.2 + Math.random() * 2.2, car.vz * 0.35 + (Math.random() - 0.5) * 2, SPRAY, 1.3, 0.55 + Math.random() * 0.4, 2.4, 0.3, 1.5, car.y || 0);
+        }
+      }
       // dust / grass / gravel spray
       if (near && (car.surface === 'grass' || car.surface === 'gravel') && car.speed > 9) {
         const a = (this.acc.get(car.id + 'd') || 0) + dt * Math.min(60, car.speed * 1.2);

@@ -515,6 +515,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
 
   // asphalt
   const asphaltMat = mat({ map: T.asphalt });
+  const asphaltBase = { roughness: asphaltMat.roughness, color: asphaltMat.color.clone() };
   addMesh(makeRibbon(track, 0, N, (i) => -hw[i], (i) => hw[i], 0.02, 8, 8), asphaltMat);
   // rubbered-in racing line
   const rubberMat = mat({ map: T.rubber, transparent: true, depthWrite: false });
@@ -996,7 +997,27 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   return {
     root, sun, sunDir, startLights, stands, groundAt, fogZones,
     /** 'day' | 'sunset': re-tints sun, sky, fog and clouds. */
+    /** rain 0..1, wet 0..1 (average track wetness): grey sky, dim light, closer fog, glossy dark asphalt. */
+    setRain(rain, wet) {
+      const P = theme.tod[this.todName] || theme.tod.day;
+      const g = Math.max(rain, wet * 0.6);
+      sun.intensity = P.sunI * (1 - 0.55 * rain);
+      hemi.intensity = P.hemiI * (1 - 0.3 * rain);
+      const grey = new THREE.Color('#8e959d');
+      horizon.set(P.horizon).lerp(grey, 0.7 * rain);
+      scene.background.copy(horizon); scene.fog.color.copy(horizon);
+      skyMat.uniforms.uHor.value.copy(horizon);
+      skyMat.uniforms.uTop.value.set(P.top).lerp(new THREE.Color('#5a626b'), 0.85 * rain);
+      skyMat.uniforms.uMid.value.set(P.mid).lerp(new THREE.Color('#7f878f'), 0.85 * rain);
+      this.fogRain = rain;
+      scene.fog.near = P.fog[0] * (1 - 0.6 * rain); scene.fog.far = P.fog[1] * (1 - 0.65 * rain);
+      asphaltMat.roughness = asphaltBase.roughness - 0.6 * wet;
+      asphaltMat.color.copy(asphaltBase.color).multiplyScalar(1 - 0.35 * wet);
+      cloudMat.opacity = 0.85 * (1 - 0.5 * rain);
+      void g;
+    },
     setTimeOfDay(name) {
+      this.todName = name;
       const P = theme.tod[name] || theme.tod.day;
       sunDir.set(...P.sunDir).normalize();
       sun.color.set(P.sun); sun.intensity = P.sunI;
