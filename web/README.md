@@ -5,6 +5,8 @@ All team names, liveries, emblems, sponsors and drivers are original/fictional.
 
 **Play online:** https://genben-sb3.github.io/rove-racing/ (every push to `main` goes live; the title screen shows the version).
 
+**Take it with you:** on the title screen, *Download* saves the whole game as one HTML file (open it in any browser, no internet needed); *Install app* (Chrome / Edge / Android) puts it on the home screen. The online version also works offline after the first visit and picks up a new version on the next start, never during a race. Multiplayer needs internet.
+
 ## Multiplayer
 
 Title screen → **Multiplayer**. One player creates a room and passes on the 5-letter code, the others join with it (2–8 drivers, the AI fills the grid). Works over the internet and in the same Wi-Fi.

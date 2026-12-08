@@ -127,6 +127,8 @@ export function createGame(container) {
     start: () => startRace(),
     restart: () => { audio.init(); if (netGame || (lobby && lobby.status === 'lobby')) { netBackToLobby(); return; } startRace(); },
     lobby: (act, v) => lobbyAction(act, v),
+    download: () => downloadGame(),
+    install: () => installApp(),
     quit: () => quitToTitle(),
     pause: () => togglePause(),
     camera: () => cycleCamera(),
@@ -875,6 +877,37 @@ export function createGame(container) {
     const worn = race.wearMult > 0 && Math.min(p.tyres.wearF, p.tyres.wearR) < 0.38;
     if (!worn && p.damage < 0.35) return '';
     return `BOX THIS LAP${worn ? '' : ' — WING DAMAGE'}  •  PIT ENTRY ON THE RIGHT ▸`;
+  }
+
+  // ------------------------------------------------------------------ download / install
+  // The build is one self-contained HTML file, so the page itself is the whole game.
+  const online = location.protocol === 'https:' || location.protocol === 'http:';
+  if (!online) ui.root.querySelectorAll('.dl-only').forEach((b) => { b.hidden = true; });   // already a local copy
+  async function downloadGame() {
+    try {
+      const res = await fetch(location.href.split('#')[0], { cache: 'no-cache' });
+      const blob = new Blob([await res.text()], { type: 'text/html' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'rove-racing.html';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      ui.toast('Saved rove-racing.html  •  open it in a browser to play offline', 'good', 4000);
+    } catch (e) { ui.toast('Download failed - try again online', 'bad', 3000); }
+  }
+  let installEvent = null;
+  const installBtn = ui.root.querySelector('[data-act="install"]');
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; installBtn.hidden = false; });
+  window.addEventListener('appinstalled', () => { installBtn.hidden = true; ui.toast('Installed  •  start it from your home screen', 'good', 3000); });
+  async function installApp() {
+    if (!installEvent) return;
+    installEvent.prompt();
+    await installEvent.userChoice.catch(() => null);
+    installEvent = null; installBtn.hidden = true;
+  }
+  // offline app: the service worker serves the cached game and fetches updates for the next start
+  if (online && 'serviceWorker' in navigator && location.hostname !== 'localhost') {
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* no offline mode */ });
   }
 
   // ------------------------------------------------------------------ multiplayer

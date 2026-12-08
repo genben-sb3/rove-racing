@@ -316,6 +316,8 @@ const TEMPLATE = `
       <button class="btn primary" data-act="start">Start race</button>
       <button class="btn" data-act="lbOpen">Multiplayer</button>
       <button class="btn" data-act="options" aria-expanded="false">Options</button>
+      <button class="btn dl-only" data-act="download" title="Save the whole game as one HTML file (plays offline)">Download</button>
+      <button class="btn" data-act="install" hidden title="Install as an app (home screen, offline)">Install app</button>
       <button class="btn" data-act="howto" aria-expanded="false">Controls</button>
       <div class="record">
         <span class="race-only">Lap record <b class="rec-val">--:--.---</b></span>
@@ -501,6 +503,8 @@ export class UI {
       case 'pmTyre': case 'pmFix': case 'pmBox': cb.pitMenuAction(act, b.dataset.v); break;
       case 'pmDone': cb.pitMenuClose(true); break;
       case 'lbOpen': cb.lobby('open'); break;
+      case 'download': cb.download && cb.download(); break;
+      case 'install': cb.install && cb.install(); break;
       case 'lbHost': cb.lobby('host', { name: this.root.querySelector('.lb-name').value }); break;
       case 'lbJoin': cb.lobby('join', { name: this.root.querySelector('.lb-name').value, code: this.root.querySelector('.lb-code').value }); break;
       case 'lbStart': cb.lobby('start'); break;
