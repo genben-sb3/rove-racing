@@ -178,7 +178,8 @@ export class AIDriver {
     const wob = 1 + 0.012 * dsin(this.time * 0.35 + this.phase);
     // worn / cold tyres and a damaged wing lower the pace
     const gripK = car.gripFactor !== undefined ? car.gripFactor * (1 - 0.18 * (car.damage || 0)) : 1;
-    let vt = line.speed[iSpd] * this.skill * wob * Math.sqrt(gripK);
+    // a car with its own setup can get its own speed profile (auto-setup test laps); everyone else the line's
+    let vt = (this.profile || line.speed)[iSpd] * this.skill * wob * Math.sqrt(gripK);
     // cautious when away from the racing line (e.g. while overtaking)
     const offLine = Math.abs(q.d - line.off[q.i]);
     vt *= 1 - clamp((offLine - 1.0) * 0.05, 0, 0.3);
@@ -186,7 +187,8 @@ export class AIDriver {
     if (car.lapsDone === 0 && this.time < 30) vt *= 0.95;
     // grip-aware limit from the curvature we are actually commanding
     const sg = (SURFACES[car.surface] ? SURFACES[car.surface].grip : 1) * gripK;
-    const dn = kappa - 0.84 * PHYS.gripAero * sg;
+    const gAero = this.profile && car.su ? PHYS.gripAero * car.su.down : PHYS.gripAero;
+    const dn = kappa - 0.84 * gAero * sg;
     if (dn > 1e-6) vt = Math.min(vt, Math.sqrt((0.84 * PHYS.gripBase * sg) / dn));
     if (car.surface === 'grass' || car.surface === 'gravel') vt = Math.min(vt, 38);
     if (mode === 'cooldown') vt = Math.min(vt, 42);

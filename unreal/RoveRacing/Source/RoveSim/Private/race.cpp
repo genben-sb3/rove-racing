@@ -79,6 +79,7 @@ Race::Race(const Track& tr, const RaceSettings& s)
   pl->ai = std::make_unique<AIDriver>(*pl, track, 0.8, 0.3, 0);  // autopilot after finishing
   pl->assist = {s.tc, s.abs, s.stab};
   pl->manual = s.gearbox == "manual";
+  pl->su = setupFactors(s.setup);
   pl->manualGear = 1;
   setup(*pl, compoundFromId(s.startTyre, rainStart(Compound::Medium)));
   pl->pit.plan = pl->tyres.compound == Compound::Medium ? Compound::Hard : Compound::Medium;

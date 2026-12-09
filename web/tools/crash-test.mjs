@@ -7,9 +7,10 @@ const laps = +(process.argv[2] || 5), crashAt = +(process.argv[3] || 30), crashS
 const manual = process.argv[6] === 'manual';   // player drives a manual gearbox (fixed shift policy)
 const trackId = process.argv[7] || 'park';
 const weather = process.argv[8] || 'dry';
+const setupArg = process.argv[9] ? process.argv[9].split(',').map(Number) : null;
 const { trackById } = await import('../src/game/tracks.js');
 const track = buildTrack(trackById(trackId));
-const race = new Race(track, { laps, difficulty: 'normal', teamId: 'vortex', seed, wear: 'race', gearbox: manual ? 'manual' : 'auto', weather });
+const race = new Race(track, { laps, difficulty: 'normal', teamId: 'vortex', seed, wear: 'race', gearbox: manual ? 'manual' : 'auto', weather, setup: setupArg ? { wing: setupArg[0], brakeBias: setupArg[1], gearing: setupArg[2], ride: setupArg[3] } : undefined });
 race.start();
 const dt = 1 / 120;
 let t = 0;

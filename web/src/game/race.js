@@ -8,6 +8,7 @@ import { initPit, updatePit, aiStrategy } from './pit.js';
 import { initRaceControl, handleIncidents, updateRaceControl, trafficCars } from './raceControl.js';
 import { initRules, updateRules, onFinish, POINTS } from './rules.js';
 import { initWeather, updateWeather } from './weather.js';
+import { setupFactors } from './setup.js';
 import { dhypot } from './detmath.js';
 
 const STUCK_AI_RESPAWN = 3.5;
@@ -50,7 +51,7 @@ export class Race {
     const humans = settings.humans && settings.humans.length
       ? settings.humans
       : [{ id: 'player', name: PLAYER.name, code: PLAYER.code, num: PLAYER.num, teamId: settings.teamId, slot: this.trial ? 0 : PLAYER_GRID_SLOT,
-        tc: settings.tc, abs: settings.abs, stab: settings.stab, gearbox: settings.gearbox, startTyre: settings.startTyre }];
+        tc: settings.tc, abs: settings.abs, stab: settings.stab, gearbox: settings.gearbox, startTyre: settings.startTyre, setup: settings.setup }];
     const humanTeams = humans.map((h) => TEAMS.find((t) => t.id === h.teamId) || TEAMS[0]);
     const freeTeams = TEAMS.filter((t) => !humanTeams.includes(t));
     const aiTeams = freeTeams.length ? freeTeams : TEAMS;
@@ -95,6 +96,7 @@ export class Race {
       car.assist = { tc: h.tc !== false, abs: h.abs !== false, stab: h.stab !== false };
       car.manual = h.gearbox === 'manual';
       car.manualGear = 1;
+      car.su = setupFactors(h.setup);
       setup(car, COMPOUNDS[h.startTyre] ? h.startTyre : rainStart('medium'));
       car.pit.plan = car.tyres.compound === 'medium' ? 'hard' : 'medium';
       this.cars.push(car);

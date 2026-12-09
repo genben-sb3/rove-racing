@@ -21,6 +21,13 @@ struct Controls {
   bool shiftUp = false, shiftDown = false;  // manual gearbox paddles (held state; the car edge-detects)
 };
 
+/** Car setup (see web/src/game/setup.js); defaults = baseline physics. */
+struct CarSetup { int wing = 5, brakeBias = 60, gearing = 0, ride = 5; };
+/** Physics factors of a non-default setup. */
+struct SetupFactors { bool on = false; double down = 1, drag = 1, bias = 0.6, gearLo = 1, gearHi = 1, rough = 1, crest = 1; };
+ROVESIM_API SetupFactors setupFactors(const CarSetup& s);
+ROVESIM_API double setupPull(const SetupFactors& su, double u);
+
 struct Assists {
   bool tc = true, abs = true, stab = true;
 };
@@ -75,6 +82,7 @@ class ROVESIM_API Car {
   double y = 0;   // road height under the car (hills; derived, for rendering / cameras)
   double wind = 0;   // crosswind acting on the car (m/s^2, track-right)
   double wet = 0, rain = 0;   // road wetness under the car, rain intensity
+  SetupFactors su;            // setup (su.on = false: baseline physics)
   double vx = 0, vz = 0;
   double yawRate = 0, spin = 0;
   double steer = 0, throttle = 0, brake = 0, hb = 0;

@@ -10,6 +10,25 @@
 
 namespace rove {
 
+SetupFactors setupFactors(const CarSetup& s) {
+  SetupFactors f;
+  if (s.wing == 5 && s.brakeBias == 60 && s.gearing == 0 && s.ride == 5) return f;
+  const double w = s.wing - 5, g = s.gearing, r = s.ride - 5;
+  f.on = true;
+  f.down = (1 + 0.03 * w) * (1 + 0.008 * r);
+  f.drag = 1 + 0.05 * w;
+  f.bias = s.brakeBias / 100.0;
+  f.gearLo = 1 + 0.035 * g;
+  f.gearHi = 1 - 0.03 * g;
+  f.rough = 1 + 0.25 * r;
+  f.crest = 1 + 0.05 * r;
+  return f;
+}
+double setupPull(const SetupFactors& su, double u) {
+  const double t = u <= 40 ? 0 : u >= 70 ? 1 : (u - 40) / 30;
+  return su.gearLo + (su.gearHi - su.gearLo) * t;
+}
+
 namespace {
 /** Manual gearbox: share of the engine's pull available in the chosen gear (1 in automatic mode). */
 double gearPower(const Car& car, double v) {
@@ -84,13 +103,15 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   const double aR = betaR;
 
   // loads
-  const double down = SIM.baseMass * SIM.down * speed * speed;  // N  (SIM.down is m/s^2 per (m/s)^2)
+  const SetupFactors& su = car.su;
+  double down = SIM.baseMass * SIM.down * speed * speed;  // N  (SIM.down is m/s^2 per (m/s)^2)
+  if (su.on) down *= su.down;
   const AeroFactors af = aeroFactors(dm);
   const double downF = down * SIM.aeroF * af.front, downR = down * (1 - SIM.aeroF) * af.rear * (1 - 0.35 * car.drs);
   const double dz = (m * car.axF * SIM.h) / SIM.L;
   // hills: a crest lightens the car, a compression presses it down; a slope pulls along the road
   const double slope = car.q.slope;
-  const double loadK = clampd(1 + (u * u * car.q.vk) / G, 0.55, 1.45);
+  const double loadK = su.on ? clampd(1 + ((u * u * car.q.vk) / G) * su.crest, 0.55, 1.45) : clampd(1 + (u * u * car.q.vk) / G, 0.55, 1.45);
   const double FzF = std::max(0.15 * m * G, ((m * G * SIM.b) / SIM.L) * loadK + downF - dz);
   const double FzR = std::max(0.15 * m * G, ((m * G * SIM.a) / SIM.L) * loadK + downR + dz);
   car.tyreClock += dt;
@@ -107,6 +128,7 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   const double sgnU = u >= 0 ? 1 : -1;
   double drive = 0;
   if (thr > 0.02 && u > -0.8) drive = thr * std::min(m * 15, (SIM.baseMass * PHYS::power) / std::max(u, 3.0)) * surf.power * gearPower(car, u);
+  if (su.on) drive *= setupPull(su, u);
   double cap = car.limiter ? std::min(PHYS::pitLimit, car.speedCap) : car.speedCap;
   if (car.manual) cap = std::min(cap, GEAR_LIMITS[car.manualGear - 1]);   // rev limiter
   if (u > cap - 1.5) drive *= u > cap ? 0 : 0.25;
@@ -117,8 +139,9 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   if (u > cap + 0.5) brakeTotal += m * std::min(10.0, (u - cap) * 4);
   if (brk > 0.02 && u <= 0.8 && thr < 0.02)
     drive = -brk * 7.5 * m * std::max(0.0, 1 - std::max(0.0, -u) / PHYS::reverseMax) * surf.power;
-  const double bF = brakeTotal * SIM.brakeBias;
-  const double bR = brakeTotal * (1 - SIM.brakeBias) + (car.hb > 0.05 && std::abs(u) > 1 ? car.hb * m * 30 : 0);
+  const double bias = su.on ? su.bias : SIM.brakeBias;
+  const double bF = brakeTotal * bias;
+  const double bR = brakeTotal * (1 - bias) + (car.hb > 0.05 && std::abs(u) > 1 ? car.hb * m * 30 : 0);
 
   Combined CF = combine(-sgnU * bF, FyF0, FmF, car.assist.abs);
   const double rearReq = drive - sgnU * bR;
@@ -168,7 +191,8 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   if (brakeTotal > 0 && nu * u < 0) nu = 0;
   const double rd = (roll / m) * dt;
   nu = std::abs(nu) <= rd ? 0 : nu - sgn(nu) * rd;
-  const double dragK = std::max(0.0, 1 - (PHYS::drag * (1 - 0.45 * car.tow) * af.drag * (1 - 0.2 * car.drs) * (SIM.baseMass / m) * speed + surf.drag) * dt);
+  const double dragC = su.on ? PHYS::drag * su.drag : PHYS::drag;
+  const double dragK = std::max(0.0, 1 - (dragC * (1 - 0.45 * car.tow) * af.drag * (1 - 0.2 * car.drs) * (SIM.baseMass / m) * speed + surf.drag) * dt);
   nu *= dragK; nv *= dragK;
   const double vx = nfx * nu + nrx * nv, vz = nfz * nu + nrz * nv;
 
@@ -206,12 +230,13 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   const double gf = car.gripFactor() * (1 - 0.12 * car.damage) * (1 - 0.3 * maxPunct);
   const double slopeA = car.q.slope;
   const double loadKA = clampd(1 + (vf * vf * car.q.vk) / G, 0.55, 1.45);
-  const double gripMax = (PHYS::gripBase * loadKA + PHYS::gripAero * speed * speed) * surf.grip * gf;
+  const double gripMax = (PHYS::gripBase * loadKA + (car.su.on ? PHYS::gripAero * car.su.down : PHYS::gripAero) * speed * speed) * surf.grip * gf;
 
   double engineA = 0, brakeA = 0;
   if (thr > 0.02) {
     if (vf < -0.8) brakeA = thr * gripMax * 0.6;
     else engineA = thr * std::min(PHYS::accelMax, PHYS::power / std::max(vf, 3.0)) * surf.power * gearPower(car, vf);
+    if (car.su.on) engineA *= setupPull(car.su, vf);
   }
   if (brk > 0.02) {
     if (vf > 0.8) brakeA = std::max(brakeA, brk * (PHYS::brakeBase + PHYS::brakeAero * speed * speed) * surf.grip);
@@ -260,7 +285,7 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   vf2 = vf2 > 0 ? std::max(0.0, vf2 - scrub) : std::min(0.0, vf2 + scrub);
 
   double vx = nfx * vf2 + nrx * vl2 + car.q.nx * car.wind * dt, vz = nfz * vf2 + nrz * vl2 + car.q.nz * car.wind * dt;
-  const double dragK = std::max(0.0, 1 - (PHYS::drag * (1 - 0.45 * car.tow) * (1 - 0.2 * car.drs) * speed + surf.drag) * dt);
+  const double dragK = std::max(0.0, 1 - ((car.su.on ? PHYS::drag * car.su.drag : PHYS::drag) * (1 - 0.45 * car.tow) * (1 - 0.2 * car.drs) * speed + surf.drag) * dt);
   vx *= dragK; vz *= dragK;
 
   car.accelLong += ((vf2 - vf) / dt - car.accelLong) * std::min(1.0, 8 * dt);
@@ -352,8 +377,14 @@ void stepCar(Car& car, double dt, const Track& track, const Controls& ctl, std::
   car.y = car.q.h;
   // surface hazards (oil, dirt, bumps) scale the grip; crosswind zones push sideways
   const double hzGrip = track.hazardGrip(car.q);
-  SurfaceInfo surf = surfaceInfo(car.surface);
+  const SurfaceInfo surf0 = surfaceInfo(car.surface);
+  SurfaceInfo surf = surf0;
   if (hzGrip != 1) surf.grip *= hzGrip;
+  if (car.su.on && (hzGrip == 0.9 || car.surface == Surface::Curb)) {
+    // bumps and curbs: a stiff car loses more grip there, a soft one less
+    const double loss = (car.surface == Surface::Curb ? 1 - surf0.grip : 0) + (hzGrip == 0.9 ? 0.1 : 0);
+    surf.grip = std::max(0.3, surf.grip - loss * (car.su.rough - 1));
+  }
   car.wind = track.windAt(car.q.s);
   car.wet = wetAt(track, car.q); car.rain = track.rainNow;
   car.limiter = (car.isPlayer || car.limitPit) ? track.inPitLane(car.q) : false;

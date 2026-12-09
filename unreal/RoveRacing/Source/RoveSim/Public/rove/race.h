@@ -28,6 +28,7 @@ struct RaceSettings {
   std::string startTyre = "";          // soft | medium | hard | inter | wet; empty = medium, or rain tyres on a wet track
   std::string gearbox = "auto";        // auto | manual (player only)
   std::string weather = "dry";         // dry | dynamic | rain | wet
+  CarSetup setup;                      // player car setup
 };
 
 struct RaceResult {

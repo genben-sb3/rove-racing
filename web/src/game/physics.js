@@ -9,6 +9,7 @@ import { CAR, PHYS, SURFACES, GEAR_LIMITS } from './config.js';
 import { PIT } from './track.js';
 import { freshTyres, axleGrip, updateAxle, wobble, tri } from './tyres.js';
 import { wetAt } from './weather.js';
+import { setupPull } from './setup.js';
 import { freshDamage, aeroFactors, severity, applyImpact, updateDamage } from './damage.js';
 import { datan, datan2, dcos, dhypot, dsin, dtan } from './detmath.js';
 
@@ -51,6 +52,7 @@ export class Car {
     this.y = 0;                                 // road height under the car (hills)
     this.wind = 0;                              // crosswind acting on the car (m/s^2, track-right)
     this.wet = 0; this.rain = 0;                // road wetness under the car, rain intensity
+    this.su = null;                             // setup factors (setup.js); null = baseline physics
     this.surface = 'asphalt';
     this.slide = 0; this.yawCap = 1; this.latFactor = 1;
     this.tow = 0; this.limiter = false;
@@ -102,7 +104,12 @@ export function stepCar(car, dt, track, ctl, events) {
   // surface hazards (oil, dirt, bumps) scale the grip; crosswind zones push sideways
   const hzGrip = track.hazardGrip ? track.hazardGrip(q) : 1;
   const surf0 = SURFACES[car.surface];
-  const surf = hzGrip === 1 ? surf0 : { grip: surf0.grip * hzGrip, drag: surf0.drag, power: surf0.power };
+  let surf = hzGrip === 1 ? surf0 : { grip: surf0.grip * hzGrip, drag: surf0.drag, power: surf0.power };
+  if (car.su && (hzGrip === 0.9 || car.surface === 'curb')) {
+    // bumps and curbs: a stiff car loses more grip there, a soft one less
+    const loss = (car.surface === 'curb' ? 1 - surf0.grip : 0) + (hzGrip === 0.9 ? 0.1 : 0);
+    surf = { grip: Math.max(0.3, surf.grip - loss * (car.su.rough - 1)), drag: surf0.drag, power: surf0.power };
+  }
   car.wind = track.windAt ? track.windAt(q.s) : 0;
   car.wet = wetAt(track, q); car.rain = track.rainNow || 0;
   car.limiter = car.human || car.limitPit ? track.inPitLane(q) : false;
@@ -200,13 +207,15 @@ function stepSim(car, dt, surf) {
   const aR = betaR;
 
   // ---- loads: static + downforce + longitudinal transfer
-  const down = SIM.baseMass * SIM.down * speed * speed;  // N  (SIM.down is m/s^2 per (m/s)^2)
+  const su = car.su;
+  let down = SIM.baseMass * SIM.down * speed * speed;  // N  (SIM.down is m/s^2 per (m/s)^2)
+  if (su) down *= su.down;
   const af = aeroFactors(dm);
   const downF = down * SIM.aeroF * af.front, downR = down * (1 - SIM.aeroF) * af.rear * (1 - 0.35 * car.drs);
   const dz = (m * car.axF * SIM.h) / SIM.L;
   // hills: a crest lightens the car, a compression presses it down; a slope pulls along the road
   const slope = car.q.slope || 0;
-  const loadK = clamp(1 + (u * u * (car.q.vk || 0)) / G, 0.55, 1.45);
+  const loadK = su ? clamp(1 + ((u * u * (car.q.vk || 0)) / G) * su.crest, 0.55, 1.45) : clamp(1 + (u * u * (car.q.vk || 0)) / G, 0.55, 1.45);
   const FzF = Math.max(0.15 * m * G, ((m * G * SIM.b) / SIM.L) * loadK + downF - dz);
   const FzR = Math.max(0.15 * m * G, ((m * G * SIM.a) / SIM.L) * loadK + downR + dz);
   // worn-out tyres: grip flickers and the car twitches
@@ -227,6 +236,7 @@ function stepSim(car, dt, surf) {
   const sgnU = u >= 0 ? 1 : -1;
   let drive = 0;
   if (thr > 0.02 && u > -0.8) drive = thr * Math.min(m * 15, (SIM.baseMass * PHYS.power) / Math.max(u, 3)) * surf.power * gearPower(car, u);
+  if (su) drive *= setupPull(su, u);
   let cap = car.limiter ? Math.min(PHYS.pitLimit, car.speedCap) : car.speedCap;
   if (car.manual) cap = Math.min(cap, GEAR_LIMITS[car.manualGear - 1]);   // rev limiter
   if (u > cap - 1.5) drive *= u > cap ? 0 : 0.25;
@@ -236,8 +246,9 @@ function stepSim(car, dt, surf) {
   if (thr > 0.02 && u < -0.3) brakeTotal = Math.max(brakeTotal, thr * m * 8);
   if (u > cap + 0.5) brakeTotal += m * Math.min(10, (u - cap) * 4);
   if (brk > 0.02 && u <= 0.8 && thr < 0.02) drive = -brk * 7.5 * m * Math.max(0, 1 - Math.max(0, -u) / PHYS.reverseMax) * surf.power;
-  const bF = brakeTotal * SIM.brakeBias;
-  const bR = brakeTotal * (1 - SIM.brakeBias) + (car.hb > 0.05 && Math.abs(u) > 1 ? car.hb * m * 30 : 0);
+  const bias = su ? su.bias : SIM.brakeBias;
+  const bF = brakeTotal * bias;
+  const bR = brakeTotal * (1 - bias) + (car.hb > 0.05 && Math.abs(u) > 1 ? car.hb * m * 30 : 0);
 
   combine(-sgnU * bF, FyF0, FmF, car.assist.abs, CF);
   const rearReq = drive - sgnU * bR;
@@ -295,7 +306,8 @@ function stepSim(car, dt, surf) {
   const rd = (roll / m) * dt;
   nu = Math.abs(nu) <= rd ? 0 : nu - Math.sign(nu) * rd;
   // aero drag (slipstream reduces it, a broken wing adds a little) + surface drag
-  const dragK = Math.max(0, 1 - (PHYS.drag * (1 - 0.45 * car.tow) * af.drag * (1 - 0.2 * car.drs) * (SIM.baseMass / m) * speed + surf.drag) * dt);
+  const dragC = su ? PHYS.drag * su.drag : PHYS.drag;
+  const dragK = Math.max(0, 1 - (dragC * (1 - 0.45 * car.tow) * af.drag * (1 - 0.2 * car.drs) * (SIM.baseMass / m) * speed + surf.drag) * dt);
   nu *= dragK; nv *= dragK;
   const vx = nfx * nu + nrx * nv, vz = nfz * nu + nrz * nv;
 
@@ -337,13 +349,15 @@ function stepArcade(car, dt, surf) {
   const gf = car.gripFactor * (1 - 0.12 * car.damage) * (1 - 0.3 * Math.max(...dmA.punct));
   const slopeA = car.q.slope || 0;
   const loadKA = clamp(1 + (vf * vf * (car.q.vk || 0)) / G, 0.55, 1.45);
-  const gripMax = (PHYS.gripBase * loadKA + PHYS.gripAero * speed * speed) * surf.grip * gf;
+  const suA = car.su;
+  const gripMax = (PHYS.gripBase * loadKA + (suA ? PHYS.gripAero * suA.down : PHYS.gripAero) * speed * speed) * surf.grip * gf;
 
   // ---- longitudinal
   let engineA = 0, brakeA = 0;
   if (thr > 0.02) {
     if (vf < -0.8) brakeA = thr * gripMax * 0.6;
     else engineA = thr * Math.min(PHYS.accelMax, PHYS.power / Math.max(vf, 3)) * surf.power * gearPower(car, vf);
+    if (suA) engineA *= setupPull(suA, vf);
   }
   if (brk > 0.02) {
     if (vf > 0.8) brakeA = Math.max(brakeA, brk * (PHYS.brakeBase + PHYS.brakeAero * speed * speed) * surf.grip);
@@ -399,7 +413,7 @@ function stepArcade(car, dt, surf) {
 
   let vx = nfx * vf2 + nrx * vl2 + car.q.nx * car.wind * dt;
   let vz = nfz * vf2 + nrz * vl2 + car.q.nz * car.wind * dt;
-  const dragK = Math.max(0, 1 - (PHYS.drag * (1 - 0.45 * car.tow) * (1 - 0.2 * car.drs) * speed + surf.drag) * dt);
+  const dragK = Math.max(0, 1 - ((suA ? PHYS.drag * suA.drag : PHYS.drag) * (1 - 0.45 * car.tow) * (1 - 0.2 * car.drs) * speed + surf.drag) * dt);
   vx *= dragK; vz *= dragK;
 
   // accelerations for visuals

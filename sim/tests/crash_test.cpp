@@ -25,10 +25,12 @@ int main(int argc, char** argv) {
   const bool manual = argc > 5 && std::string(argv[5]) == "manual";   // player drives a manual gearbox (fixed shift policy)
   const std::string trackId = argc > 6 ? argv[6] : "park";
   const std::string weather = argc > 7 ? argv[7] : "dry";
+  const std::string setupArg = argc > 8 ? argv[8] : "";   // "wing,bias,gearing,ride"
   RaceSettings s;
   s.laps = laps; s.difficulty = "normal"; s.teamId = "vortex"; s.seed = seed; s.wear = "race";
   s.gearbox = manual ? "manual" : "auto";
   s.weather = weather;
+  if (!setupArg.empty()) sscanf(setupArg.c_str(), "%d,%d,%d,%d", &s.setup.wing, &s.setup.brakeBias, &s.setup.gearing, &s.setup.ride);
   Track track(trackId);
   Race race(track, s);
   race.start();
