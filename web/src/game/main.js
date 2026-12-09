@@ -28,6 +28,9 @@ import { hashRace } from './net/snapshot.js';
 import { repairTime } from './damage.js';
 import { formatTime } from './util.js';
 import { initAdmin } from './admin.js';
+import { DEFAULT_SETUP, clampSetup } from './setup.js';
+import { autoSetup, aiQualifying, conditionsFor } from './autosetup.js';
+import { loadChamp, newChamp, clearChamp, recordRound, driverTable, teamTable, roundTrack } from './champ.js';
 
 // Saved data from before the rename (apexline.*) is carried over once.
 try {
@@ -55,7 +58,7 @@ function loadSettings() {
     laps: 3, difficulty: 'normal', teamId: TEAMS[0].id, quality: 'auto', sound: true, controls: 'swipe', autoGas: true,
     mode: 'race', line: true, tod: 'day', tiltSens: 'normal', music: true, track: DEFAULT_TRACK,
     physics: 'sim', tc: true, abs: true, stab: true, wear: 'race', damage: true, startTyre: 'medium', gearbox: 'auto',
-    padRange: 'full', pad: null, weather: 'dry',
+    padRange: 'full', pad: null, weather: 'dry', setups: {}, autoSetup: false, quali: 'off',
   };
   try {
     const s = JSON.parse(localStorage.getItem(STORE_SETTINGS) || '{}');
@@ -65,7 +68,9 @@ function loadSettings() {
       controls: CONTROL_MODES.includes(s.controls) ? s.controls : def.controls,
       autoGas: typeof s.autoGas === 'boolean' ? s.autoGas : def.autoGas,
       line: typeof s.line === 'boolean' ? s.line : def.line,
-      mode: s.mode === 'trial' ? 'trial' : 'race',
+      mode: ['trial', 'champ'].includes(s.mode) ? s.mode : 'race',
+      setups: s.setups && typeof s.setups === 'object' ? s.setups : {},
+      autoSetup: s.autoSetup === true, quali: s.quali === 'on' ? 'on' : 'off',
       track: TRACKS.some((t) => t.id === s.track) ? s.track : DEFAULT_TRACK,
       tod: s.tod === 'sunset' ? 'sunset' : 'day',
       tiltSens: TILT_DEG[s.tiltSens] ? s.tiltSens : def.tiltSens,
@@ -90,6 +95,10 @@ function loadStats() {
   const def = { races: 0, wins: 0, podiums: 0, bestPos: {} };
   try { return { ...def, ...JSON.parse(localStorage.getItem(STORE_STATS) || '{}') }; } catch (e) { return def; }
 }
+// auto-setup results per circuit and conditions (track|weather|tyre|physics|aids)
+const STORE_AUTOSETUP = 'rove.autosetup.v1';
+const loadAutoCache = () => { try { return JSON.parse(localStorage.getItem(STORE_AUTOSETUP) || '{}') || {}; } catch (e) { return {}; } };
+const saveAutoCache = (c) => { try { localStorage.setItem(STORE_AUTOSETUP, JSON.stringify(c)); } catch (e) { /* ignore */ } };
 const saveStats = (st) => { try { localStorage.setItem(STORE_STATS, JSON.stringify(st)); } catch (e) { /* ignore */ } };
 
 export function createGame(container) {
@@ -126,8 +135,11 @@ export function createGame(container) {
   let booted = false;
 
   const cb = {
-    start: () => startRace(),
-    restart: () => { audio.init(); if (netGame || (lobby && lobby.status === 'lobby')) { netBackToLobby(); return; } startRace(); },
+    start: () => beginRace(),
+    restart: () => { audio.init(); if (netGame || (lobby && lobby.status === 'lobby')) { netBackToLobby(); return; } beginRace(); },
+    setup: (act, v) => setupAction(act, v),
+    quali: (act) => qualiAction(act),
+    champ: (act) => { if (act === 'new') { clearChamp(); syncChamp(); ui.toast('New season: round 1', 'good', 1800); } },
     lobby: (act, v) => lobbyAction(act, v),
     download: () => downloadGame(),
     install: () => installApp(),
@@ -165,6 +177,7 @@ export function createGame(container) {
       if ((key === 'tc' || key === 'abs' || key === 'stab') && race) race.player.assist[key] = s[key];
       if (key === 'padRange') applyPad();
       if (key === 'gearbox' && race) { race.player.manual = s.gearbox === 'manual'; race.player.manualGear = Math.max(1, race.player.gear); }
+      if (key === 'mode') syncChamp();
       if ((key === 'team' || key === 'mode') && state === 'title') setupRace();
       if (key === 'track' && state === 'title') { loadTrack(s.track); setupRace(); rig.updateOrbit(0.016, gridCenter, 40); }
       if (key === 'laps' || key === 'wear') refreshGuide();
@@ -401,9 +414,19 @@ export function createGame(container) {
     return '';
   }
 
-  function setupRace(raceSettings = null) {
+  /** The settings a single-player race starts with: title screen + car setup for this circuit + season. */
+  function raceSettings(extra = {}) {
+    const s = { ...settings, setup: settings.setups[track.id], seed: (Math.random() * 1e9) | 0, ...extra };
+    if (s.mode === 'champ') {
+      const c = loadChamp();
+      s.mode = 'race';
+      if (c && !c.done) { s.teamId = c.teamId; s.difficulty = c.difficulty; s.laps = c.laps; }
+    }
+    return s;
+  }
+  function setupRace(rs = null) {
     disposeModels();
-    race = new Race(track, raceSettings || { ...settings, seed: (Math.random() * 1e9) | 0 });
+    race = new Race(track, rs || raceSettings());
     race.cars.forEach((car) => {
       const m = createCarModel(car.team, car.num, { isPlayer: car.isPlayer });
       scene.add(m.root);
@@ -423,12 +446,13 @@ export function createGame(container) {
     if (state === 'title') rig.pos.set(0, 0, 0);
   }
 
-  function startRace() {
+  function startRace(rs = null) {
     audio.init();
     audio.setMuted(!settings.sound);
     saveSettings(settings);
     if (ui.touchMode && settings.controls === 'tilt') { enableTilt(false); checkTiltAlive(); }
-    setupRace();
+    quali = null;
+    setupRace(rs);
     state = 'countdown';
     cd = { t: 0, hold: 0.8 + Math.random() * 1.0, lights: 0, out: false };
     ui.show(null);
@@ -456,6 +480,7 @@ export function createGame(container) {
     if (lobby && lobby.status !== 'closed' && lobby.status !== 'idle') { ui.show('lobby'); ui.renderLobby(lobbyView(lobby)); }
   }
   function quitToTitle() {
+    quali = null; qView = null;
     if (netGame) { endNetRace(); if (lobby) { lobby.close(); lobby = null; } }
     state = 'title';
     input.capture = false; input.clear();
@@ -670,6 +695,7 @@ export function createGame(container) {
           }
           break;
         case 'lap':
+          if (me(e.car) && quali) { onQualiLap(e); break; }
           if (me(e.car) && race.trial) { onTrialLap(e); break; }
           if (me(e.car) && e.lap < race.laps) {
             audio.lap();
@@ -734,6 +760,144 @@ export function createGame(container) {
     }
   }
 
+  // ------------------------------------------------------------------ car setup, auto setup
+  let suView = { running: false, progress: null, result: null };
+  let suStop = false;
+  const condOf = () => conditionsFor(settings.weather, settings.startTyre);
+  const autoKey = () => [track.id, settings.weather, settings.startTyre, settings.physics, settings.tc, settings.abs, settings.stab].join('|');
+  const curSetup = () => clampSetup(settings.setups[track.id] || DEFAULT_SETUP);
+  function renderSetup() {
+    ui.renderSetup({ ...suView, setup: curSetup(), trackName: track.profile.name, conditions: `${condOf().label}, ${condOf().tyre} tyres`, autoRace: settings.autoSetup });
+  }
+  function storeSetup(s) { settings.setups = { ...settings.setups, [track.id]: clampSetup(s) }; saveSettings(settings); cb.settingsChanged(settings, 'setup'); }
+  /** Runs the auto setup for the current circuit and conditions; resolves with the result (null if stopped). */
+  async function runAutoSetup() {
+    if (suView.running) return null;
+    const cond = condOf();
+    suView = { running: true, progress: { done: 0, total: 26 }, result: null };
+    suStop = false;
+    renderSetup();
+    const opts = { trackId: track.id, tyre: cond.tyre, wet: cond.wet, rain: cond.rain, teamId: settings.teamId, physics: settings.physics,
+      aids: { tc: settings.tc, abs: settings.abs, stab: settings.stab }, seed: 7 };
+    const r = await autoSetup(opts, (p) => { suView.progress = p; if (!ui.el.setup.hidden) renderSetup(); }, () => suStop || disposed);
+    suView.running = false;
+    if (disposed) return null;
+    r.conditions = `${cond.label}, ${cond.tyre}`;
+    storeSetup(r.setup);
+    const cache = loadAutoCache(); cache[autoKey()] = r; saveAutoCache(cache);
+    suView.result = r;
+    renderSetup();
+    return r;
+  }
+  function setupAction(act, v) {
+    audio.init();
+    if (act === 'open') { if (state !== 'title') return; suView = { running: false, progress: null, result: loadAutoCache()[autoKey()] || null }; renderSetup(); ui.show('setup'); return; }
+    if (act === 'close') { if (suView.running) suStop = true; ui.show(state === 'results' ? 'results' : state === 'paused' ? 'pause' : 'title'); return; }
+    if (act === 'stop') { suStop = true; return; }
+    if (suView.running) return;
+    if (act === 'auto') runAutoSetup();
+    if (act === 'reset') { storeSetup(DEFAULT_SETUP); suView.result = null; }
+    if (act === 'toggleAuto') { settings.autoSetup = !settings.autoSetup; saveSettings(settings); }
+    if (act === 'step') {
+      const s = curSetup();
+      s[v.field] += v.dir;
+      storeSetup(s); suView.result = null;
+    }
+    renderSetup();
+  }
+
+  // ------------------------------------------------------------------ championship
+  function renderChamp(c) {
+    if (!c) { ui.renderChamp(null); return; }
+    const name = (id) => (TRACKS.find((t) => t.id === id) || {}).name || id;
+    ui.renderChamp({ round: c.round, rounds: c.calendar.length, done: c.done, nextTrack: c.done ? '' : name(c.calendar[c.round]), drivers: driverTable(c), teams: teamTable(c) });
+  }
+  /** Championship mode on the title screen: show the standings and put the next round's circuit up. */
+  function syncChamp() {
+    if (settings.mode !== 'champ') { ui.renderChamp(null); ui.el.champTable.hidden = true; return; }
+    const c = loadChamp();
+    renderChamp(c);
+    ui.el.champTable.hidden = true;
+    const tid = c ? roundTrack(c) : TRACKS[0].id;
+    if (tid && tid !== track.id && state === 'title') { settings.track = tid; saveSettings(settings); ui.syncSettings(); loadTrack(tid); setupRace(); }
+  }
+
+  // ------------------------------------------------------------------ race start: auto setup -> qualifying -> race
+  let quali = null;      // { laps, best, max, seed, setup } while the player's qualifying session runs
+  async function beginRace() {
+    audio.init();
+    if (netGame) return;
+    if (settings.mode === 'champ') {
+      let c = loadChamp();
+      if (!c || c.done) c = newChamp(settings);
+      const tid = roundTrack(c);
+      if (tid !== track.id) { if (state !== 'title') quitToTitle(); settings.track = tid; saveSettings(settings); ui.syncSettings(); loadTrack(tid); }
+    }
+    if (settings.autoSetup && settings.mode !== 'trial') {
+      const cached = loadAutoCache()[autoKey()];
+      if (cached) storeSetup(cached.setup);
+      else {
+        ui.show('setup');
+        const r = await runAutoSetup();
+        if (!r || ui.el.setup.hidden) return;   // stopped or the screen was closed
+      }
+    }
+    if (settings.quali === 'on' && settings.mode !== 'trial') { startQuali(); return; }
+    startRace();
+  }
+  function startQuali() {
+    const cond = conditionsFor(settings.weather, 'soft');
+    const rs = raceSettings();
+    startRace({ ...rs, mode: 'trial', startTyre: cond.tyre });
+    quali = { laps: 0, best: Infinity, max: 3, rs };
+    disposeGhostCar(); ghost = null;
+    ui.setTrial(true, Infinity, Infinity);
+    setTimeout(() => quali && ui.banner('QUALIFYING  •  3 LAPS  •  BEST VALID LAP COUNTS', 'info'), 600);
+    setTimeout(() => quali && ui.banner(''), 3600);
+  }
+  function onQualiLap(e) {
+    recorder.reset();
+    audio.lap();
+    quali.laps++;
+    if (e.invalid) ui.toast(`LAP ${quali.laps}/${quali.max}  ${formatTime(e.time)}  •  DELETED (track limits)`, 'bad', 2600);
+    else {
+      const pb = e.time < quali.best;
+      if (pb) quali.best = e.time;
+      ui.toast(`LAP ${quali.laps}/${quali.max}  ${formatTime(e.time)}${pb ? '  •  BEST' : ''}`, pb ? 'good' : '', 2600);
+    }
+    ui.setTrial(true, Infinity, quali.best);
+    if (quali.laps >= quali.max) setTimeout(() => quali && endQuali(), 1200);
+  }
+  let qView = null;
+  async function endQuali() {
+    const q = quali;
+    quali = null;
+    state = 'quali';
+    input.capture = false; input.clear();
+    audio.setActive(false);
+    ui.showHUD(false); ui.hideLights(); ui.banner('');
+    const grid = new Race(track, q.rs);        // the race that will be run: same seed, same AI line-up
+    const cond = conditionsFor(settings.weather, 'soft');
+    const total = grid.cars.filter((c) => !c.human).length;
+    qView = { running: true, myTime: q.best, done: 0, total };
+    ui.renderQuali(qView); ui.show('quali');
+    const ai = await aiQualifying(grid, { trackId: track.id, tyre: cond.tyre, wet: cond.wet, rain: cond.rain, seed: q.rs.seed }, (done) => { qView.done = done; if (state === 'quali') ui.renderQuali(qView); });
+    if (disposed || state !== 'quali') return;
+    const times = [...ai, { id: grid.player.id, code: grid.player.code, time: q.best }]
+      .sort((a, b) => a.time - b.time);
+    const rows = times.map((t) => { const c = grid.cars.find((x) => x.id === t.id); return { ...t, name: c.name, color: c.team.color, me: c.human }; });
+    qView = { running: false, grid: rows, myPos: rows.findIndex((r) => r.me) + 1, rs: { ...q.rs, gridOrder: times.map((t) => t.id) } };
+    ui.renderQuali(qView);
+  }
+  function qualiAction(act) {
+    if (act === 'start' && qView && !qView.running) {
+      const rs = qView.rs, pole = qView.grid[0].code;
+      qView = null;
+      startRace(rs);
+      race.gridPole = pole;
+    }
+  }
+
   function onTrialLap(e) {
     const prevBest = loadTrialBest();
     const rec = recorder.finish(e.time, race.player.team.id);
@@ -790,6 +954,7 @@ export function createGame(container) {
     if (netGame) { ui.banner(''); netGame.lobby.racing = false; }
     const results = race.results();
     const p = race.player;
+    const champRace = !netGame && settings.mode === 'champ' && !race.trial;
     const prev = loadRecord();
     let newRecord = false;
     if (!flags.cheated && isFinite(p.bestLap) && p.bestLap < prev) { saveRecord(p.bestLap); newRecord = true; }
@@ -803,6 +968,14 @@ export function createGame(container) {
     if (me.finished && (!prevPos || me.pos < prevPos)) st.bestPos[settings.difficulty] = me.pos;
     if (!flags.cheated) saveStats(st);
     ui.showResults(results, p, race.laps, newRecord);
+    let champ = champRace ? loadChamp() : null;
+    if (champ && !champ.done && champ.calendar[champ.round] === track.id && !flags.cheated) {
+      champ = recordRound(champ, track.id, results, race.gridPole || null);
+      ui.toast(champ.done ? 'Season complete!' : `Championship: round ${champ.round} of ${champ.calendar.length} done`, 'good', 3000);
+    }
+    renderChamp(champRace ? champ : null);
+    ui.el.champTable.hidden = !(champRace && champ);
+    ui.setText(ui.el.againBtn, champRace ? (champ && champ.done ? 'New season' : 'Next round') : 'Race again');
     const rows = cornerRows();
     ui.showCorners(rows);
     try { localStorage.setItem('rove.telemetry.v1' + storeSuffix, JSON.stringify({ date: Date.now(), track: track.id, laps: race.laps, best: p.bestLap, corners: rows })); } catch (e) { /* ignore */ }
@@ -917,7 +1090,7 @@ export function createGame(container) {
   let netMenu = false;     // pause / pit menu open over a running multiplayer race
   let netAccum = 0;
   let lobby = null;
-  const netProfile = () => ({ teamId: settings.teamId, tc: settings.tc, abs: settings.abs, stab: settings.stab, gearbox: settings.gearbox, startTyre: settings.startTyre });
+  const netProfile = () => ({ teamId: settings.teamId, tc: settings.tc, abs: settings.abs, stab: settings.stab, gearbox: settings.gearbox, startTyre: settings.startTyre, setups: settings.setups });
   const netRaceSettings = () => ({ track: settings.track, laps: settings.laps, difficulty: settings.difficulty, weather: settings.weather, wear: settings.wear, damage: settings.damage, physics: settings.physics });
   const ICE = (() => {
     const list = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
@@ -1197,6 +1370,7 @@ export function createGame(container) {
   setupRace();
   ui.show('title');
   booted = true;
+  syncChamp();
   rig.updateOrbit(0.016, gridCenter, 40);
   raf = requestAnimationFrame(frame);
 

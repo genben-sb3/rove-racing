@@ -104,6 +104,12 @@ export class Race {
       if (car.isPlayer) this.player = car;
     });
 
+    // qualifying result: settings.gridOrder lists car ids from pole backwards (cars not listed keep their place)
+    if (settings.gridOrder && settings.gridOrder.length) {
+      const order = settings.gridOrder.filter((id) => this.cars.some((c) => c.id === id));
+      const rest = this.cars.filter((c) => !order.includes(c.id)).sort((a, b) => a.slot - b.slot);
+      [...order.map((id) => this.cars.find((c) => c.id === id)), ...rest].forEach((c, k) => { c.slot = k; });
+    }
     this.cars.sort((a, b) => a.slot - b.slot);
     this.cars.forEach((c) => this.placeOnGrid(c));
     this.updatePositions();

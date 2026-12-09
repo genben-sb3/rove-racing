@@ -43,6 +43,22 @@ _Avoid_: Tyre type
 The three Compounds chosen for a circuit and presented to the player as Soft, Medium and Hard.
 _Avoid_: Allocation
 
+**Setup**:
+The player's car adjustments for one circuit: wing level, brake bias, gearing and suspension. The default Setup drives exactly like the car without one.
+_Avoid_: Tuning, configuration
+
+**Auto Setup**:
+Finding the fastest Setup for a circuit, weather and tyre by simulating test laps with each candidate.
+_Avoid_: Optimiser
+
+**Qualifying**:
+A short session of timed laps before a race; the best valid lap of each driver decides the grid order.
+_Avoid_: Quali session, practice
+
+**Championship**:
+A season of one race per circuit with driver and team standings from the race points.
+_Avoid_: Career, season mode
+
 ### Diagnostics
 
 **Problem Report**:

@@ -495,3 +495,28 @@
 .report-prompt[hidden] { display: none; }
 .report-prompt button { border: 0; border-radius: 8px; padding: 6px 10px; font: inherit; font-weight: 700; cursor: pointer; background: #ff9a3c; color: #111; }
 .report-prompt button[data-r="no"] { background: transparent; color: #cfd6e0; }
+
+/* ------------------------------------------------------------ setup, qualifying, championship */
+.gx:not(.mode-champ) .champ-only { display: none !important; }
+.champ-mini { display: grid; gap: 4px; font-size: 12px; }
+.champ-mini .btn { margin-top: 4px; padding: 6px 10px; font-size: 12px; }
+.ch-row { display: flex; gap: 6px; align-items: center; } .ch-row span { width: 16px; color: #9aa3b2; } .ch-row i, .champ-table i { display: inline-block; width: 4px; height: 12px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+.ch-row em { margin-left: auto; font-style: normal; font-weight: 800; } .ch-row.me b { color: #ffd21f; }
+.champ-table h3 { margin: 12px 0 6px; font-size: 14px; } .ch-teams { margin-top: 8px; }
+.su-panel { width: min(100%, 720px); } .su-panel h2 small { font-size: 12px; font-weight: 600; color: #9aa3b2; margin-left: 8px; }
+.su-auto { display: grid; gap: 6px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.04); margin-bottom: 10px; }
+.su-auto.done { border-color: #2bd96a; } .su-auto.running { border-color: #ffd21f; }
+.su-auto small { color: #cfd6e0; } .su-auto .btn { justify-self: start; }
+.su-prog { height: 8px; border-radius: 4px; background: rgba(255,255,255,.1); overflow: hidden; } .su-prog i { display: block; height: 100%; background: #ffd21f; transition: width .2s; }
+.su-rows { display: grid; gap: 8px; }
+.su-row { display: grid; grid-template-columns: 1fr 1.1fr; gap: 10px; align-items: center; }
+.su-lab b { display: block; } .su-lab small { color: #9aa3b2; font-size: 11px; }
+.su-ctl { display: flex; gap: 6px; align-items: center; } .su-ctl .btn { min-width: 38px; padding: 6px 0; }
+.su-bar { position: relative; flex: 1; height: 28px; border-radius: 8px; background: rgba(255,255,255,.07); overflow: hidden; }
+.su-bar i { position: absolute; inset: 0 auto 0 0; background: rgba(255,59,48,.45); } .su-bar span { position: relative; display: block; text-align: center; line-height: 28px; font-weight: 800; }
+.su-actions .btn.on { border-color: #2bd96a; color: #2bd96a; }
+.q-panel { width: min(100%, 560px); }
+.touch-on .su-row { grid-template-columns: 1fr 1fr; } .touch-on .su-lab small { display: none; }
+.su-panel, .q-panel { max-height: calc(100% - 24px); overflow-y: auto; }
+.su-panel h2 { margin-bottom: 10px; } .su-auto { padding: 10px 12px; } .su-row { gap: 6px; } .su-lab small { line-height: 1.25; display: block; }
+.su-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .su-actions .btn { flex: 1 1 auto; }

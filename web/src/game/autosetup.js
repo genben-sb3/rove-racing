@@ -106,7 +106,7 @@ function lapOnce(opts) {
   const su = car.su;
   // driver: the AI, flat out on a profile made for this setup and these tyres
   const gripK = car.gripFactor;
-  const prof = setupProfile(track, opts.fixedProfile ? null : su, Math.min(1.1, gripK), opts.margin || 0.95);
+  const prof = opts.aiLine ? track.line.speed : setupProfile(track, opts.fixedProfile ? null : su, Math.min(1.1, gripK), opts.margin || 0.95);
   const drv = new AIDriver(car, track, { skill: opts.skill || 1, aggression: 0.5 });
   drv.profile = prof; drv.time = 10;
   // flying start 150 m before the line, at the profile's speed there
@@ -185,4 +185,23 @@ export async function autoSetup(opts, onProgress = () => {}, shouldStop = () => 
   const result = { setup: best, lap: bestTime, baseLap: baseTime, laps: done };
   onProgress({ done, total: done, best, bestTime, baseTime, finished: true });
   return result;
+}
+
+/**
+ * AI qualifying: each AI car does a flying lap on its own (default setup, the line's speed profile, its own
+ * skill and a little day-to-day form from the seed). Returns [{ id, time }].
+ */
+export async function aiQualifying(race, opts, onProgress = () => {}) {
+  const out = [];
+  const ais = race.cars.filter((c) => !c.human);
+  let k = 0;
+  for (const c of ais) {
+    await new Promise((r) => setTimeout(r, 0));
+    const form = 1 + (((opts.seed * 9301 + k * 49297) % 233280) / 233280 - 0.5) * 0.012;
+    const r = simulateLap({ trackId: opts.trackId, tyre: opts.tyre, wet: opts.wet, rain: opts.rain, teamId: c.team.id, skill: Math.min(1, c.ai.skill * 1.035), margins: false, margin: 0.94, aiLine: true });
+    out.push({ id: c.id, code: c.code, time: r.time * form + (r.ok ? 0 : 0.8) });
+    k++;
+    onProgress(k, ais.length);
+  }
+  return out;
 }

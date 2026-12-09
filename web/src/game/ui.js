@@ -1,6 +1,7 @@
 // DOM user interface: title, HUD, minimap, countdown lights, pause, results, touch controls.
 import { TEAMS, DIFFICULTY, GAME_TITLE, GRID_SIZE } from './config.js';
 import { TRACKS } from './tracks.js';
+import { SETUP_FIELDS } from './setup.js';
 import { badgeURL } from './emblems.js';
 import { formatTime, formatGap } from './util.js';
 import { COMPOUNDS, COMPOUND_ORDER } from './tyres.js';
@@ -144,7 +145,7 @@ const TEMPLATE = `
       <div class="field">
         <label id="lbl-mode">Mode</label>
         <div class="seg" role="radiogroup" aria-labelledby="lbl-mode" data-seg="mode">
-          <button role="radio" data-v="race">Race</button><button role="radio" data-v="trial">Time trial</button>
+          <button role="radio" data-v="race">Race</button><button role="radio" data-v="champ">Championship</button><button role="radio" data-v="trial">Time trial</button>
         </div>
       </div>
       <div class="field race-only">
@@ -165,6 +166,13 @@ const TEMPLATE = `
       <div class="field trial-only trial-card">
         <label>Medals</label>
         <div class="medals"></div>
+      </div>
+      <div class="field champ-only champ-card"><label>Championship</label><div class="champ-mini"></div></div>
+      <div class="field race-only">
+        <label id="lbl-quali">Qualifying</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-quali" data-seg="quali">
+          <button role="radio" data-v="off">Off</button><button role="radio" data-v="on">3 laps</button>
+        </div>
       </div>
       <div class="field">
         <label id="lbl-weather">Weather</label>
@@ -314,6 +322,7 @@ const TEMPLATE = `
 
     <div class="title-actions">
       <button class="btn primary" data-act="start">Start race</button>
+      <button class="btn" data-act="setupOpen">Car setup</button>
       <button class="btn" data-act="lbOpen">Multiplayer</button>
       <button class="btn" data-act="options" aria-expanded="false">Options</button>
       <button class="btn dl-only" data-act="download" title="Save the whole game as one HTML file (plays offline)">Download</button>
@@ -332,6 +341,20 @@ const TEMPLATE = `
       <div class="keys">${KEYS.map(([k, d]) => `<div class="keyrow"><span>${keycaps(k)}</span><em>${d}</em></div>`).join('')}</div>
       <p class="hint">Touch devices get on-screen buttons. Gamepads: left stick steer, RT gas, LT brake, A handbrake, RB / LB shift up / down with the manual gearbox. DRS opens by itself when it is allowed. Lift off before corners, brake in a straight line, and use slipstreams to overtake.</p>
     </div>
+  </div>
+</section>
+
+<section class="screen setup" hidden role="dialog" aria-modal="true" aria-labelledby="suttl">
+  <div class="panel menu-panel su-panel">
+    <h2 id="suttl">Car setup <small class="su-track"></small></h2>
+    <div class="su-body"></div>
+  </div>
+</section>
+
+<section class="screen quali" hidden role="dialog" aria-modal="true" aria-labelledby="qttl">
+  <div class="panel menu-panel q-panel">
+    <h2 id="qttl">Qualifying</h2>
+    <div class="q-body"></div>
   </div>
 </section>
 
@@ -387,6 +410,7 @@ const TEMPLATE = `
         <thead><tr><th>Pos</th><th>Driver</th><th class="c-team">Team</th><th>Time</th><th>Gap</th><th>Best lap</th><th class="c-stops">Tyres</th><th>Pts</th></tr></thead>
         <tbody></tbody>
       </table>
+      <div class="champ-table" hidden></div>
       <div class="corners" hidden>
         <h3>Corner analysis <small>your best apex speed vs. the racing line</small></h3>
         <div class="corner-list"></div>
@@ -415,7 +439,7 @@ export class UI {
       minimap: q('.minimap'), tower: q('.tower'), revs: q('.revs'), gear: q('.gear'), speed: q('.speed b'),
       bPit: q('.b-pit'), bTow: q('.b-tow'), bCam: q('.b-cam'), banner: q('.banner'), toast: q('.toast'), cp: q('.cp'),
       lights: q('.lights'), lamps: qa('.lamps i'), lightsMsg: q('.lights-msg'),
-      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'), lobby: q('.lobby'), lbBody: q('.lb-body'),
+      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'), lobby: q('.lobby'), lbBody: q('.lb-body'), setup: q('.setup'), suBody: q('.su-body'), suTrack: q('.su-track'), quali: q('.quali'), qBody: q('.q-body'), champMini: q('.champ-mini'), champTable: q('.champ-table'), againBtn: q('[data-act="again"]'),
       lapsVal: q('.laps-val'), recVal: q('.rec-val'), camName: q('.cam-name'), sndName: q('.snd-name'),
       ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'), sensName: q('.sens-name'), padStatus: q('.pad-status'), padMaps: Object.fromEntries(qa('.pad-map').map((el) => [el.dataset.map, el])), musName: q('.mus-name'), musicFile: q('.music-file'), musicPick: q('.music-pick'),
       tyrebox: q('.tyrebox'), tyCmp: q('.tyrebox .cmp'), axF: q('.ax-f'), axR: q('.ax-r'), ttF: q('.tt-f'), ttR: q('.tt-r'),
@@ -504,6 +528,16 @@ export class UI {
       case 'pmDone': cb.pitMenuClose(true); break;
       case 'lbOpen': cb.lobby('open'); break;
       case 'download': cb.download && cb.download(); break;
+      case 'setupOpen': cb.setup('open'); break;
+      case 'suStep': cb.setup('step', { field: b.dataset.f, dir: +b.dataset.v }); break;
+      case 'suAuto': cb.setup('auto'); break;
+      case 'suStop': cb.setup('stop'); break;
+      case 'suReset': cb.setup('reset'); break;
+      case 'suAutoRace': cb.setup('toggleAuto'); break;
+      case 'suDone': cb.setup('close'); break;
+      case 'qStart': cb.quali('start'); break;
+      case 'qEnd': cb.quali('end'); break;
+      case 'champNew': cb.champ('new'); break;
       case 'install': cb.install && cb.install(); break;
       case 'lbHost': cb.lobby('host', { name: this.root.querySelector('.lb-name').value }); break;
       case 'lbJoin': cb.lobby('join', { name: this.root.querySelector('.lb-name').value, code: this.root.querySelector('.lb-code').value }); break;
@@ -687,6 +721,63 @@ export class UI {
     if (t > 0) this.setText(e.firstElementChild, String(Math.ceil(t)));
   }
 
+  /** Car setup screen. v: { setup, track, conditions, running, progress, result, autoRace } */
+  renderSetup(v) {
+    const fmt = (t) => (isFinite(t) ? formatTime(t) : '--');
+    this.setText(this.el.suTrack, `${v.trackName} · ${v.conditions}`);
+    const rows = Object.entries(SETUP_FIELDS).map(([k, f]) => {
+      const val = v.setup[k], frac = (val - f.min) / (f.max - f.min);
+      const shown = k === 'brakeBias' ? `${val} %` : k === 'gearing' ? (val > 0 ? `short +${val}` : val < 0 ? `long ${val}` : 'standard') : String(val);
+      return `<div class="su-row"><div class="su-lab"><b>${f.label}</b><small>${f.lo} ↔ ${f.hi}</small></div>
+        <div class="su-ctl"><button class="btn" data-act="suStep" data-f="${k}" data-v="-1" ${v.running ? 'disabled' : ''}>−</button>
+        <div class="su-bar"><i style="width:${Math.round(frac * 100)}%"></i><span>${shown}</span></div>
+        <button class="btn" data-act="suStep" data-f="${k}" data-v="1" ${v.running ? 'disabled' : ''}>+</button></div></div>`;
+    }).join('');
+    let auto;
+    if (v.running) {
+      const p = v.progress || {};
+      const pct = p.total ? Math.round((p.done / p.total) * 100) : 0;
+      auto = `<div class="su-auto running"><b>Testing setups on track…</b><div class="su-prog"><i style="width:${pct}%"></i></div>
+        <small>${p.done || 0} test laps · best ${fmt(p.bestTime)}${p.baseTime ? ` (${(p.bestTime - p.baseTime).toFixed(2)} s vs. default)` : ''}</small>
+        <button class="btn" data-act="suStop">Stop</button></div>`;
+    } else if (v.result) {
+      const r = v.result;
+      auto = `<div class="su-auto done"><b>Auto setup: ${fmt(r.lap)}</b><small>${(r.baseLap - r.lap).toFixed(2)} s faster than the default setup (${fmt(r.baseLap)}) · ${r.laps} simulated laps · ${r.conditions}</small>
+        <button class="btn primary" data-act="suAuto">Run again</button></div>`;
+    } else {
+      auto = `<div class="su-auto"><b>Auto setup</b><small>Drives simulated laps on this circuit with these conditions and tyres, and keeps the fastest setup (a few seconds).</small>
+        <button class="btn primary" data-act="suAuto">Find the best setup</button></div>`;
+    }
+    this.el.suBody.innerHTML = `${auto}<div class="su-rows">${rows}</div>
+      <div class="menu su-actions">
+        <button class="btn${v.autoRace ? ' on' : ''}" data-act="suAutoRace" aria-pressed="${v.autoRace}">Auto setup before every race: ${v.autoRace ? 'On' : 'Off'}</button>
+        <button class="btn" data-act="suReset" ${v.running ? 'disabled' : ''}>Reset to default</button>
+        <button class="btn primary" data-act="suDone">Done</button>
+      </div>`;
+  }
+
+  /** Qualifying screen: AI laps in progress, then the grid. */
+  renderQuali(v) {
+    if (v.running) { this.el.qBody.innerHTML = `<p class="lb-wait">Your best lap: <b>${isFinite(v.myTime) ? formatTime(v.myTime) : 'no valid lap'}</b></p><p class="lb-wait">The other drivers are qualifying… ${v.done}/${v.total}</p>`; return; }
+    const rows = v.grid.map((g, k) => `<div class="lb-player${g.me ? ' me' : ''}"><b>P${k + 1}</b><i style="background:${g.color}"></i><span>${g.code} ${g.name}</span><small>${isFinite(g.time) ? formatTime(g.time) : 'no time'}${k ? ` · +${(g.time - v.grid[0].time).toFixed(3)}` : ' · POLE'}</small></div>`).join('');
+    this.el.qBody.innerHTML = `<div class="lb-players">${rows}</div><div class="menu"><button class="btn primary" data-act="qStart">Start the race from P${v.myPos}</button></div>`;
+  }
+
+  /** Championship: mini table on the title screen, full table on the results screen. */
+  renderChamp(v) {
+    const name = (d) => `<i style="background:${d.color}"></i><b>${d.code}</b> ${d.name}`;
+    if (!v) { this.el.champMini.innerHTML = '<small>A season over every circuit. Points 25-18-15-12-10-8-6-4-2-1.</small>'; this.el.champTable.hidden = true; return; }
+    const top = v.drivers.slice(0, 5).map((d, k) => `<div class="ch-row${d.player ? ' me' : ''}"><span>${k + 1}</span>${name(d)}<em>${d.pts}</em></div>`).join('');
+    this.el.champMini.innerHTML = v.done
+      ? `<b>Season over: ${v.drivers[0].name} is champion</b>${top}<button class="btn" data-act="champNew">New season</button>`
+      : `<b>Round ${v.round + 1}/${v.rounds} · ${v.nextTrack}</b>${top}<button class="btn" data-act="champNew">Restart season</button>`;
+    const full = v.drivers.map((d, k) => `<tr class="${d.player ? 'me' : ''}"><td>${k + 1}</td><td class="c-drv">${name(d)}</td><td>${d.wins}</td><td>${d.podiums}</td><td class="c-pts">${d.pts}</td></tr>`).join('');
+    const teams = v.teams.map((t, k) => `<tr><td>${k + 1}</td><td class="c-drv"><i style="background:${t.color}"></i>${t.name}</td><td class="c-pts">${t.pts}</td></tr>`).join('');
+    this.el.champTable.innerHTML = `<h3>Championship after round ${v.round}/${v.rounds}${v.done ? ` · ${v.drivers[0].name} is champion!` : ` · next: ${v.nextTrack}`}</h3>
+      <table class="res-table"><thead><tr><th>Pos</th><th>Driver</th><th>Wins</th><th>Podiums</th><th>Pts</th></tr></thead><tbody>${full}</tbody></table>
+      <table class="res-table ch-teams"><thead><tr><th>Pos</th><th>Team</th><th>Pts</th></tr></thead><tbody>${teams}</tbody></table>`;
+  }
+
   /** Multiplayer lobby screen. */
   renderLobby(v) {
     const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -769,6 +860,7 @@ export class UI {
     this.el.sensName.textContent = { low: 'Low', normal: 'Normal', high: 'High' }[s.tiltSens] || 'Normal';
     this.el.lineName.textContent = s.line ? 'On' : 'Off';
     this.root.classList.toggle('mode-trial', s.mode === 'trial');
+    this.root.classList.toggle('mode-champ', s.mode === 'champ');
     this.root.querySelectorAll('[data-tog]').forEach((b) => b.setAttribute('aria-pressed', String(!!s[b.dataset.tog])));
     this.root.classList.toggle('phys-arcade', s.physics === 'arcade');
     ['tilt', 'swipe', 'buttons'].forEach((m) => this.root.classList.toggle(`ctl-${m}`, s.controls === m));
@@ -808,10 +900,10 @@ export class UI {
 
   // ------------------------------------------------------------- screens
   show(name) {
-    ['title', 'pause', 'results', 'pitmenu', 'lobby'].forEach((n) => { this.el[n].hidden = n !== name; });
+    ['title', 'pause', 'results', 'pitmenu', 'lobby', 'setup', 'quali'].forEach((n) => { this.el[n].hidden = n !== name; });
     const target = name && this.el[name];
     if (target) {
-      const first = target.querySelector('[data-act="start"], [data-act="resume"], [data-act="again"], [data-act="pmDone"]');
+      const first = target.querySelector('[data-act="start"], [data-act="resume"], [data-act="again"], [data-act="pmDone"], [data-act="qStart"], [data-act="suDone"]');
       requestAnimationFrame(() => first && first.focus({ preventScroll: true }));
     } else if (document.activeElement && this.root.contains(document.activeElement)) document.activeElement.blur();
   }

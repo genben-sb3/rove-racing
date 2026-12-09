@@ -166,7 +166,7 @@ export class Lobby {
     const seed = (Math.random() * 1e9) | 0;
     const humans = this.players.map((p, k) => ({
       id: p.id, name: p.name, code: p.code, num: 3 + k * 7, teamId: p.teamId || (p.profile && p.profile.teamId), slot: HUMAN_SLOTS[k],
-      tc: p.profile.tc, abs: p.profile.abs, stab: p.profile.stab, gearbox: p.profile.gearbox, startTyre: p.profile.startTyre,
+      tc: p.profile.tc, abs: p.profile.abs, stab: p.profile.stab, gearbox: p.profile.gearbox, startTyre: p.profile.startTyre, setup: p.profile.setups ? p.profile.setups[this.settings.track] : undefined,
     }));
     const startTick = Math.round((1.2 + 4 * 0.9 + 0.8 + (seed % 1000) / 1000) * 120);   // lights out
     const msg = { t: 'start', settings: { ...this.settings, mode: 'race', seed, humans }, startTick };
