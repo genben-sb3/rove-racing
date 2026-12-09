@@ -488,3 +488,10 @@
 .lb-player.me { border-color: #ffd21f; } .lb-player.left { opacity: .45; }
 
 .app-version { display: block; opacity: .45; font-size: 10px; letter-spacing: .04em; }
+
+/* ------------------------------------------------------------ problem report */
+.lb-report { margin-top: 10px; width: 100%; opacity: .8; }
+.report-prompt { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 40; display: flex; gap: 8px; align-items: center; padding: 8px 10px 8px 14px; border-radius: 12px; background: rgba(20,22,28,.92); border: 1px solid #ff9a3c; color: #fff; font-size: 13px; pointer-events: auto; }
+.report-prompt[hidden] { display: none; }
+.report-prompt button { border: 0; border-radius: 8px; padding: 6px 10px; font: inherit; font-weight: 700; cursor: pointer; background: #ff9a3c; color: #111; }
+.report-prompt button[data-r="no"] { background: transparent; color: #cfd6e0; }

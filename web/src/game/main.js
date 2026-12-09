@@ -1,4 +1,6 @@
 // Rove Racing — game controller: renderer, loop, state machine, glue.
+// first import: starts collecting errors before anything else runs
+import { initReport } from './report.js';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildTrack, wrapAngle } from './track.js';
@@ -1231,6 +1233,7 @@ export function createGame(container) {
   };
   void GRID_SIZE;
   initAdmin(api);
+  api.report = initReport(api);
   if (typeof window !== 'undefined') window.__rove = api;
   return api;
 }
