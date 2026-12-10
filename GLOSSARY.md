@@ -55,6 +55,14 @@ _Avoid_: Optimiser
 A short session of timed laps before a race; the best valid lap of each driver decides the grid order.
 _Avoid_: Quali session, practice
 
+**Career**:
+The player's own driver going through seasons in three series, with team targets per race, a reputation and team offers between seasons.
+_Avoid_: Story mode, campaign
+
+**Skin**:
+The player's visual paint job for car, driver (helmet, suit) and wheels; never affects the simulation.
+_Avoid_: Livery (that is the team's own design), cosmetics
+
 **Championship**:
 A season of one race per circuit with driver and team standings from the race points.
 _Avoid_: Career, season mode

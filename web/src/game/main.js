@@ -32,6 +32,7 @@ import { initOwner, isOwner } from './owner.js';
 import { SKIN_PRESETS, SIGNATURE_SKIN, cleanSkin } from './skins.js';
 import { DEFAULT_SETUP, clampSetup } from './setup.js';
 import { autoSetup, aiQualifying, conditionsFor } from './autosetup.js';
+import { loadCareer, newCareer, clearCareer, careerRaceSettings, recordCareerRace, careerView, nextSeason, SERIES } from './career.js';
 import { loadChamp, newChamp, clearChamp, recordRound, driverTable, teamTable, roundTrack } from './champ.js';
 
 // Saved data from before the rename (apexline.*) is carried over once.
@@ -139,7 +140,8 @@ export function createGame(container) {
 
   const cb = {
     start: () => beginRace(),
-    restart: () => { audio.init(); if (netGame || (lobby && lobby.status === 'lobby')) { netBackToLobby(); return; } beginRace(); },
+    restart: () => { audio.init(); if (netGame || (lobby && lobby.status === 'lobby')) { netBackToLobby(); return; } if (careerRun) { careerAction('open'); return; } beginRace(); },
+    career: (act, v) => careerAction(act, v),
     setup: (act, v) => setupAction(act, v),
     skin: (act, v) => skinAction(act, v),
     quali: (act) => qualiAction(act),
@@ -421,7 +423,9 @@ export function createGame(container) {
   /** The settings a single-player race starts with: title screen + car setup for this circuit + season. */
   function raceSettings(extra = {}) {
     const s = { ...settings, setup: settings.setups[track.id], seed: (Math.random() * 1e9) | 0, ...extra };
-    if (s.mode === 'champ') {
+    const cr = careerRun ? loadCareer() : null;
+    if (cr && !cr.champ.done) Object.assign(s, careerRaceSettings(cr), extra.mode ? { mode: extra.mode } : {});
+    else if (s.mode === 'champ') {
       const c = loadChamp();
       s.mode = 'race';
       if (c && !c.done) { s.teamId = c.teamId; s.difficulty = c.difficulty; s.laps = c.laps; }
@@ -483,8 +487,9 @@ export function createGame(container) {
     quitToTitle();
     if (lobby && lobby.status !== 'closed' && lobby.status !== 'idle') { ui.show('lobby'); ui.renderLobby(lobbyView(lobby)); }
   }
-  function quitToTitle() {
+  function quitToTitle(keepCareer = false) {
     quali = null; qView = null;
+    if (!keepCareer) careerRun = false;
     if (netGame) { endNetRace(); if (lobby) { lobby.close(); lobby = null; } }
     state = 'title';
     input.capture = false; input.clear();
@@ -769,8 +774,10 @@ export function createGame(container) {
   // ------------------------------------------------------------------ car setup, auto setup
   let suView = { running: false, progress: null, result: null };
   let suStop = false;
-  const condOf = () => conditionsFor(settings.weather, settings.startTyre);
-  const autoKey = () => [track.id, settings.weather, settings.startTyre, settings.physics, settings.tc, settings.abs, settings.stab].join('|');
+  // the weather this race will have: the title screen's, or the career round's
+  const raceWeather = () => { const cr = careerRun && loadCareer(); const e = cr && !cr.champ.done && cr.champ.calendar[cr.champ.round]; return e ? e.weather : settings.weather; };
+  const condOf = () => conditionsFor(raceWeather(), settings.startTyre);
+  const autoKey = () => [track.id, raceWeather(), settings.startTyre, settings.physics, settings.tc, settings.abs, settings.stab].join('|');
   const curSetup = () => clampSetup(settings.setups[track.id] || DEFAULT_SETUP);
   function renderSetup() {
     ui.renderSetup({ ...suView, setup: curSetup(), trackName: track.profile.name, conditions: `${condOf().label}, ${condOf().tyre} tyres`, autoRace: settings.autoSetup });
@@ -838,6 +845,27 @@ export function createGame(container) {
     renderSkin();
   }
 
+  // ------------------------------------------------------------------ career
+  let careerRun = false;       // the current / next race is a career round
+  let retireArmed = false;
+  function renderCareer() { const c = loadCareer(); ui.renderCareer(c ? { ...careerView(c), confirmRetire: retireArmed } : null); }
+  function careerAction(act, v = {}) {
+    audio.init();
+    if (act === 'open') { retireArmed = false; renderCareer(); ui.show('career'); return; }
+    if (act === 'back') { retireArmed = false; careerRun = false; if (state === 'results') quitToTitle(); else ui.show('title'); return; }
+    if (act === 'start') { newCareer({ name: v.name || settings.netName, num: v.num }); renderCareer(); return; }
+    if (act === 'race') { careerRun = true; beginRace(); return; }
+    if (act === 'sign') { const c = loadCareer(); if (c && c.champ.done) { nextSeasonFor(c, v.team); renderCareer(); } return; }
+    if (act === 'retire') {
+      if (!retireArmed) { retireArmed = true; renderCareer(); return; }
+      clearCareer(); retireArmed = false; careerRun = false; renderCareer();
+    }
+  }
+  function nextSeasonFor(c, teamId) {
+    nextSeason(c, teamId);
+    ui.toast(`Season ${c.year}: ${SERIES[c.tier].name}`, 'good', 2600);
+  }
+
   // ------------------------------------------------------------------ championship
   function renderChamp(c) {
     if (!c) { ui.renderChamp(null); return; }
@@ -859,13 +887,19 @@ export function createGame(container) {
   async function beginRace() {
     audio.init();
     if (netGame) return;
-    if (settings.mode === 'champ') {
+    const mode = careerRun ? 'race' : settings.mode;
+    if (careerRun) {
+      const cr = loadCareer();
+      if (!cr || cr.champ.done) { careerAction('open'); return; }
+      const tid = cr.champ.calendar[cr.champ.round].track;
+      if (tid !== track.id) { if (state !== 'title') quitToTitle(true); loadTrack(tid); }
+    } else if (settings.mode === 'champ') {
       let c = loadChamp();
       if (!c || c.done) c = newChamp(settings);
       const tid = roundTrack(c);
       if (tid !== track.id) { if (state !== 'title') quitToTitle(); settings.track = tid; saveSettings(settings); ui.syncSettings(); loadTrack(tid); }
     }
-    if (settings.autoSetup && settings.mode !== 'trial') {
+    if (settings.autoSetup && mode !== 'trial') {
       const cached = loadAutoCache()[autoKey()];
       if (cached) storeSetup(cached.setup);
       else {
@@ -874,11 +908,11 @@ export function createGame(container) {
         if (!r || ui.el.setup.hidden) return;   // stopped or the screen was closed
       }
     }
-    if (settings.quali === 'on' && settings.mode !== 'trial') { startQuali(); return; }
+    if (settings.quali === 'on' && mode !== 'trial') { startQuali(); return; }
     startRace();
   }
   function startQuali() {
-    const cond = conditionsFor(settings.weather, 'soft');
+    const cond = conditionsFor(raceWeather(), 'soft');
     const rs = raceSettings();
     startRace({ ...rs, mode: 'trial', startTyre: cond.tyre });
     quali = { laps: 0, best: Infinity, max: 3, rs };
@@ -907,7 +941,7 @@ export function createGame(container) {
     audio.setActive(false);
     ui.showHUD(false); ui.hideLights(); ui.banner('');
     const grid = new Race(track, q.rs);        // the race that will be run: same seed, same AI line-up
-    const cond = conditionsFor(settings.weather, 'soft');
+    const cond = conditionsFor(raceWeather(), 'soft');
     const total = grid.cars.filter((c) => !c.human).length;
     qView = { running: true, myTime: q.best, done: 0, total };
     ui.renderQuali(qView); ui.show('quali');
@@ -984,7 +1018,8 @@ export function createGame(container) {
     if (netGame) { ui.banner(''); netGame.lobby.racing = false; }
     const results = race.results();
     const p = race.player;
-    const champRace = !netGame && settings.mode === 'champ' && !race.trial;
+    const careerRace = !netGame && careerRun && !race.trial;
+    const champRace = !netGame && !careerRun && settings.mode === 'champ' && !race.trial;
     const prev = loadRecord();
     let newRecord = false;
     if (!flags.cheated && isFinite(p.bestLap) && p.bestLap < prev) { saveRecord(p.bestLap); newRecord = true; }
@@ -1006,6 +1041,17 @@ export function createGame(container) {
     renderChamp(champRace ? champ : null);
     ui.el.champTable.hidden = !(champRace && champ);
     ui.setText(ui.el.againBtn, champRace ? (champ && champ.done ? 'New season' : 'Next round') : 'Race again');
+    if (careerRace) {
+      let cr = loadCareer();
+      if (cr && !cr.champ.done && cr.champ.calendar[cr.champ.round].track === track.id && !flags.cheated) {
+        const info = recordCareerRace(cr, track.id, results, race.gridPole || null);
+        cr = loadCareer();
+        ui.el.resMsg.textContent += ` Team target P${info.goal}: ${info.pos <= info.goal ? 'beaten' : 'missed'} (reputation ${info.delta >= 0 ? '+' : ''}${info.delta}).`;
+        if (info.seasonOver) ui.toast(`Season over: championship P${info.champPos}`, 'good', 3500);
+      }
+      if (cr) { renderChamp(cr.champ); ui.el.champTable.hidden = false; }
+      ui.setText(ui.el.againBtn, 'Career');
+    }
     const rows = cornerRows();
     ui.showCorners(rows);
     try { localStorage.setItem('rove.telemetry.v1' + storeSuffix, JSON.stringify({ date: Date.now(), track: track.id, laps: race.laps, best: p.bestLap, corners: rows })); } catch (e) { /* ignore */ }

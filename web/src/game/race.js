@@ -50,7 +50,7 @@ export class Race {
     // { id, name, code, num, teamId, slot, tc, abs, stab, gearbox, startTyre }; settings.localId = this client)
     const humans = settings.humans && settings.humans.length
       ? settings.humans
-      : [{ id: 'player', name: PLAYER.name, code: PLAYER.code, num: PLAYER.num, teamId: settings.teamId, slot: this.trial ? 0 : PLAYER_GRID_SLOT,
+      : [{ id: 'player', name: settings.playerName || PLAYER.name, code: settings.playerCode || PLAYER.code, num: settings.playerNum || PLAYER.num, teamId: settings.teamId, slot: this.trial ? 0 : PLAYER_GRID_SLOT,
         tc: settings.tc, abs: settings.abs, stab: settings.stab, gearbox: settings.gearbox, startTyre: settings.startTyre, setup: settings.setup, skin: settings.skin }];
     const humanTeams = humans.map((h) => TEAMS.find((t) => t.id === h.teamId) || TEAMS[0]);
     const freeTeams = TEAMS.filter((t) => !humanTeams.includes(t));
@@ -74,7 +74,8 @@ export class Race {
         id: `ai${i}`, name: drv.name, code: drv.code, num: drv.num,
         team: aiTeams[i % aiTeams.length], isPlayer: false, slot,
       });
-      const skill = diff.skill + (3.5 - slot) * 0.004 + (rand() - 0.5) * 2 * diff.spread;
+      // career: settings.aiPace gives each team's drivers a little more or less pace (no rand() drawn)
+      const skill = diff.skill + (3.5 - slot) * 0.004 + (rand() - 0.5) * 2 * diff.spread + ((settings.aiPace && settings.aiPace[car.team.id]) || 0);
       const aggression = Math.min(1, Math.max(0.1, diff.aggression + (rand() - 0.5) * 0.4));
       const ai = new AIDriver(car, track, { skill, aggression, phase: rand() * 6.28 });
       car.ai = ai;

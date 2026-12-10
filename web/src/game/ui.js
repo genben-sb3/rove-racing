@@ -323,6 +323,7 @@ const TEMPLATE = `
 
     <div class="title-actions">
       <button class="btn primary" data-act="start">Start race</button>
+      <button class="btn" data-act="careerOpen">Career</button>
       <button class="btn" data-act="setupOpen">Car setup</button>
       <button class="btn" data-act="skinOpen">Skins</button>
       <button class="btn" data-act="lbOpen">Multiplayer</button>
@@ -350,6 +351,13 @@ const TEMPLATE = `
   <div class="panel menu-panel su-panel">
     <h2 id="suttl">Car setup <small class="su-track"></small></h2>
     <div class="su-body"></div>
+  </div>
+</section>
+
+<section class="screen career" hidden role="dialog" aria-modal="true" aria-labelledby="crttl">
+  <div class="panel menu-panel cr-panel">
+    <h2 id="crttl">Career</h2>
+    <div class="cr-body"></div>
   </div>
 </section>
 
@@ -448,7 +456,7 @@ export class UI {
       minimap: q('.minimap'), tower: q('.tower'), revs: q('.revs'), gear: q('.gear'), speed: q('.speed b'),
       bPit: q('.b-pit'), bTow: q('.b-tow'), bCam: q('.b-cam'), banner: q('.banner'), toast: q('.toast'), cp: q('.cp'),
       lights: q('.lights'), lamps: qa('.lamps i'), lightsMsg: q('.lights-msg'),
-      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'), lobby: q('.lobby'), lbBody: q('.lb-body'), setup: q('.setup'), skin: q('.skinscr'), skBody: q('.sk-body'), suBody: q('.su-body'), suTrack: q('.su-track'), quali: q('.quali'), qBody: q('.q-body'), champMini: q('.champ-mini'), champTable: q('.champ-table'), againBtn: q('[data-act="again"]'),
+      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'), lobby: q('.lobby'), lbBody: q('.lb-body'), setup: q('.setup'), career: q('.career'), crBody: q('.cr-body'), skin: q('.skinscr'), skBody: q('.sk-body'), suBody: q('.su-body'), suTrack: q('.su-track'), quali: q('.quali'), qBody: q('.q-body'), champMini: q('.champ-mini'), champTable: q('.champ-table'), againBtn: q('[data-act="again"]'),
       lapsVal: q('.laps-val'), recVal: q('.rec-val'), camName: q('.cam-name'), sndName: q('.snd-name'),
       ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'), sensName: q('.sens-name'), padStatus: q('.pad-status'), padMaps: Object.fromEntries(qa('.pad-map').map((el) => [el.dataset.map, el])), musName: q('.mus-name'), musicFile: q('.music-file'), musicPick: q('.music-pick'),
       tyrebox: q('.tyrebox'), tyCmp: q('.tyrebox .cmp'), axF: q('.ax-f'), axR: q('.ax-r'), ttF: q('.tt-f'), ttR: q('.tt-r'),
@@ -539,6 +547,12 @@ export class UI {
       case 'download': cb.download && cb.download(); break;
       case 'setupOpen': cb.setup('open'); break;
       case 'skinOpen': cb.skin('open'); break;
+      case 'careerOpen': cb.career('open'); break;
+      case 'crStart': cb.career('start', { name: (this.root.querySelector('.cr-name') || {}).value, num: (this.root.querySelector('.cr-num') || {}).value }); break;
+      case 'crRace': cb.career('race'); break;
+      case 'crSign': cb.career('sign', { team: b.dataset.v }); break;
+      case 'crBack': cb.career('back'); break;
+      case 'crRetire': cb.career('retire'); break;
       case 'skSet': cb.skin('set', { k: b.dataset.k, v: b.dataset.v }); break;
       case 'skDone': cb.skin('close'); break;
       case 'suStep': cb.setup('step', { field: b.dataset.f, dir: +b.dataset.v }); break;
@@ -768,6 +782,41 @@ export class UI {
       </div>`;
   }
 
+  /** Career screen: a new driver form, or the hub (driver card, next race, standings, season end, offers). */
+  renderCareer(v) {
+    const W = { dry: 'Dry', dynamic: 'Changeable', rain: 'Rain' };
+    if (!v) {
+      this.el.crBody.innerHTML = `<p class="cr-intro">Your own driver, three series: <b>Junior</b> → <b>Formula 2</b> → <b>Grand Prix</b>. Start in a back-of-the-grid team, beat the team's target in every race to build your reputation, finish top 3 to move up, and sign for a better team.</p>
+        <div class="cr-form"><label>Driver name<input class="cr-name lb-name" maxlength="16" value="${v === null ? '' : ''}" placeholder="Your name"></label>
+        <label>Race number<input class="cr-num" type="number" min="2" max="99" value="21"></label></div>
+        <div class="menu"><button class="btn primary" data-act="crStart">Start career</button><button class="btn" data-act="crBack">Back</button></div>`;
+      return;
+    }
+    const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+    const card = `<div class="cr-card" style="--tc:${v.team.color}">
+        <div class="cr-num-big">${v.num}</div>
+        <div class="cr-who"><b>${esc(v.name)}</b><span>${v.team.name} · team #${v.teamRank} of 8</span><span>${v.series} · season ${v.year}</span></div>
+        <div class="cr-rep"><small>REPUTATION</small><div class="cr-bar"><i style="width:${v.rep}%"></i></div><b>${v.rep}</b></div>
+      </div>
+      <div class="cr-stats"><span><b>${v.races}</b> races</span><span><b>${v.wins}</b> wins</span><span><b>${v.podiums}</b> podiums</span><span><b>${v.titles}</b> titles</span></div>`;
+    const last = v.last ? `<p class="cr-last">Last race: <b>P${v.last.pos > 8 ? '—' : v.last.pos}</b> (target P${v.last.goal}) · reputation ${v.last.delta >= 0 ? '+' : ''}${v.last.delta}</p>` : '';
+    const cal = `<div class="cr-cal">${v.calendar.map((r, k) => `<div class="${r.done ? 'done' : k === v.round ? 'next' : ''}"><small>R${k + 1}</small><b>${r.track}</b><span>${W[r.weather] || r.weather}</span>${r.podium ? `<em>${r.podium[0]}</em>` : ''}</div>`).join('')}</div>`;
+    const table = `<table class="res-table cr-table"><thead><tr><th>Pos</th><th>Driver</th><th>Wins</th><th>Pts</th></tr></thead><tbody>${v.drivers.map((d, k) => `<tr class="${d.player ? 'me' : ''}"><td>${k + 1}</td><td class="c-drv"><i style="background:${d.color}"></i>${d.code} <span>${esc(d.name)}</span></td><td>${d.wins}</td><td>${d.pts}</td></tr>`).join('') || '<tr><td colspan="4">No races yet</td></tr>'}</tbody></table>`;
+    let main;
+    if (!v.done) {
+      main = `<div class="cr-next"><small>ROUND ${v.round + 1} / ${v.rounds}</small><b>${v.next.track}</b><span>${W[v.next.weather] || v.next.weather} · ${v.seriesShort} · team target <b>P${v.goal}</b></span></div>${last}
+        <div class="menu cr-actions"><button class="btn primary" data-act="crRace">Race</button><button class="btn" data-act="crBack">Back</button></div>`;
+    } else {
+      const me = v.drivers.findIndex((d) => d.player) + 1;
+      main = `<div class="cr-next cr-end"><small>SEASON ${v.year} COMPLETE</small><b>Championship P${me}${me === 1 ? ' — CHAMPION' : ''}</b><span>${v.promoted ? 'Promoted to the next series!' : v.tier === 2 && me <= 3 ? 'Top of the sport.' : 'Finish top 3 to move up a series.'}</span></div>${last}
+        <h3>Offers for season ${v.year + 1}</h3>
+        <div class="cr-offers">${v.offers.map((o) => `<button class="cr-offer" data-act="crSign" data-v="${o.team.id}" style="--tc:${o.team.color}"><b>${o.team.name}</b><span>team #${o.rank} · target P${o.goal}</span><em>${o.current ? 'Stay' : 'Sign'}</em></button>`).join('')}</div>
+        <div class="menu cr-actions"><button class="btn" data-act="crBack">Back</button></div>`;
+    }
+    const hist = v.history.length ? `<h3>History</h3><div class="cr-hist">${v.history.map((h) => `<div><small>S${h.year}</small> ${h.series} · ${h.team} · <b>P${h.pos}</b> (${h.pts} pts)</div>`).join('')}</div>` : '';
+    this.el.crBody.innerHTML = `${card}${main}${cal}${table}${hist}<button class="btn danger cr-retire" data-act="crRetire">${v.confirmRetire ? 'Really delete this career?' : 'Retire (delete career)'}</button>`;
+  }
+
   /** Skins screen: car paint, driver (helmet, suit) and wheels. v: { skin (null = team livery), team, owner } */
   renderSkin(v) {
     const s = v.skin;
@@ -934,10 +983,10 @@ export class UI {
 
   // ------------------------------------------------------------- screens
   show(name) {
-    ['title', 'pause', 'results', 'pitmenu', 'lobby', 'setup', 'quali', 'skin'].forEach((n) => { this.el[n].hidden = n !== name; });
+    ['title', 'pause', 'results', 'pitmenu', 'lobby', 'setup', 'quali', 'skin', 'career'].forEach((n) => { this.el[n].hidden = n !== name; });
     const target = name && this.el[name];
     if (target) {
-      const first = target.querySelector('[data-act="start"], [data-act="resume"], [data-act="again"], [data-act="pmDone"], [data-act="qStart"], [data-act="suDone"], [data-act="skDone"]');
+      const first = target.querySelector('[data-act="start"], [data-act="resume"], [data-act="again"], [data-act="pmDone"], [data-act="qStart"], [data-act="suDone"], [data-act="skDone"], [data-act="crRace"], [data-act="crStart"]');
       requestAnimationFrame(() => first && first.focus({ preventScroll: true }));
     } else if (document.activeElement && this.root.contains(document.activeElement)) document.activeElement.blur();
   }

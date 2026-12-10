@@ -14,20 +14,30 @@ export function clearChamp() { try { localStorage.removeItem(STORE); } catch (e)
 
 /** A new season with the current title-screen settings. */
 export function newChamp(settings) {
-  const c = {
+  const c = seasonState(settings);
+  save(c);
+  return c;
+}
+/** A season object (not saved): calendar = track ids, or [{ track, weather }] for the career. */
+export function seasonState(settings, calendar = TRACKS.map((t) => t.id)) {
+  return {
     round: 0, done: false,
-    calendar: TRACKS.map((t) => t.id),
+    calendar,
     teamId: settings.teamId, difficulty: settings.difficulty, laps: settings.laps,
     drivers: {},        // code -> { name, team, color, pts, wins, podiums, best }
     teams: {},          // team name -> { color, pts }
     rounds: [],         // { track, podium: [code], pole, fastest }
   };
-  save(c);
-  return c;
 }
 
 /** Book a finished race: results from Race.results(), grid pole (code) if there was a qualifying. */
 export function recordRound(c, trackId, results, pole) {
+  bookRound(c, trackId, results, pole);
+  save(c);
+  return c;
+}
+/** Book a round into a season object without saving it (the career saves its own). */
+export function bookRound(c, trackId, results, pole) {
   const fastest = results.filter((r) => isFinite(r.bestLap)).sort((a, b) => a.bestLap - b.bestLap)[0];
   results.forEach((r, k) => {
     const car = r.car;
@@ -42,7 +52,6 @@ export function recordRound(c, trackId, results, pole) {
   c.rounds.push({ track: trackId, podium: results.slice(0, 3).map((r) => r.car.code), pole: pole || null, fastest: fastest ? fastest.car.code : null });
   c.round++;
   c.done = c.round >= c.calendar.length;
-  save(c);
   return c;
 }
 
@@ -53,4 +62,5 @@ export function driverTable(c) {
 export function teamTable(c) {
   return Object.entries(c.teams).map(([name, t]) => ({ name, ...t })).sort((a, b) => b.pts - a.pts);
 }
-export const roundTrack = (c) => (c && !c.done ? c.calendar[c.round] : null);
+const trackOf = (e) => (typeof e === 'string' ? e : e.track);
+export const roundTrack = (c) => (c && !c.done ? trackOf(c.calendar[c.round]) : null);
