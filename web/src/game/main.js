@@ -209,6 +209,8 @@ export function createGame(container) {
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // the shadow map is drawn once per frame for the main view only (the cockpit mirrors reuse it)
+  renderer.shadowMap.autoUpdate = false;
   const scene = new THREE.Scene();
   // studio-style environment reflections for paint, carbon and metal (built once)
   try {
@@ -269,12 +271,23 @@ export function createGame(container) {
   let shadowsOn = true;
   loadTrack(settings.track);
   const dpr = () => window.devicePixelRatio || 1;
+  /**
+   * Auto quality: render at most ~2.3 million pixels (a 1080p screen at full density). Big and high-DPI
+   * monitors used to get 1.5x their native pixels, which is what made the game crawl on many PCs.
+   */
+  function autoPixelRatio() {
+    const css = Math.max(1, container.clientWidth * container.clientHeight);
+    const budget = Math.sqrt((IS_MOBILE ? 1.6e6 : 2.3e6) / css);
+    return Math.max(0.6, Math.min(dpr(), IS_MOBILE ? 1.25 : 1.5, budget));
+  }
+  let prMax = 0;   // highest pixel ratio the adaptive quality may return to
+  let mirrorsOff = false;   // cockpit mirrors switched off by the auto quality (it needed the frames)
   function applyQuality(reset) {
     const q = settings.quality;
     if (reset || !pixelRatio) {
       // phones have tiny pixels and small GPUs: render below native density
-      const autoPr = IS_MOBILE ? Math.min(dpr(), 1.25) : Math.min(dpr(), 1.5);
-      pixelRatio = q === 'high' ? Math.min(dpr(), 2) : q === 'low' ? Math.min(dpr(), 1) * 0.85 : autoPr;
+      pixelRatio = q === 'high' ? Math.min(dpr(), 2) : q === 'low' ? Math.min(dpr(), 1) * 0.85 : autoPixelRatio();
+      prMax = pixelRatio; mirrorsOff = false;
     }
     const wantShadows = q === 'low' ? false : q === 'high' ? true : (reset ? true : shadowsOn);
     if (wantShadows !== shadowsOn || reset) { shadowsOn = wantShadows; renderer.shadowMap.enabled = shadowsOn; world.setShadows(shadowsOn); }
@@ -558,9 +571,9 @@ export function createGame(container) {
     updateCockpitVisibility();
   }
   // live mirrors for the cockpit view: a small render target seen from behind the driver's head
-  const mirrorRT = new THREE.WebGLRenderTarget(384, 128, { depthBuffer: true });
+  const mirrorRT = new THREE.WebGLRenderTarget(320, 112, { depthBuffer: true });
   mirrorRT.texture.colorSpace = THREE.SRGBColorSpace;
-  const mirrorCam = new THREE.PerspectiveCamera(78, 3, 0.5, 900);
+  const mirrorCam = new THREE.PerspectiveCamera(78, 3, 0.5, 400);
   let mirrorsLive = false, mirrorFrame = 0;
   function updateCockpitVisibility() {
     const p = race && models.get(race.player.id);
@@ -568,11 +581,11 @@ export function createGame(container) {
     if (p) p.setCockpit(on);
     ui.root.classList.toggle('cockpit', on);
     // phones only get live mirrors on the High preset (an extra scene render per other frame)
-    const want = on && (!IS_MOBILE || settings.quality === 'high');
+    const want = on && !mirrorsOff && (!IS_MOBILE || settings.quality === 'high');
     if (want !== mirrorsLive) { mirrorsLive = want; if (p) p.setMirrorTexture(want ? mirrorRT.texture : null); }
   }
   function renderMirrors() {
-    if (!mirrorsLive || !race || (mirrorFrame++ & 1)) return;
+    if (!mirrorsLive || !race || (mirrorFrame++ % 3)) return;   // 20 updates a second are plenty for a mirror
     const p = race.player;
     const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
     // above the airbox, looking back over the rear wing: what the two mirrors share
@@ -1305,7 +1318,9 @@ export function createGame(container) {
   /** Advance the shared race in fixed ticks, sending this driver's input for each. */
   function netStep(dt) {
     const s = netGame.session;
-    netAccum = Math.min(netAccum + dt, 10 * TICK);
+    // real elapsed time (the frame dt is capped at 50 ms): a slow frame must not make this client fall behind
+    // the others, who would then have to wait for it. Up to a quarter second is caught up.
+    netAccum = Math.min(netAccum + Math.max(dt, frameReal), 30 * TICK);
     // time sync: if this client runs further ahead than its peers, let a tick of real time pass unused
     if (netAccum >= TICK && (netGame.syncCooldown = (netGame.syncCooldown || 0) - 1) <= 0) {
       const wait = s.syncWait();
@@ -1314,7 +1329,7 @@ export function createGame(container) {
     let n = 0, stalled = false;
     const out = [];   // this frame's inputs go out in one message (fewer, steadier packets)
     let first = -1, adv;
-    while (netAccum >= TICK && n < 10) {
+    while (netAccum >= TICK && n < 30) {
       const me = race.player;
       const ctl = netMenu || state === 'finishing' || me.finished ? NO_INPUT : input.read();
       if (!s.dropped.has(s.localId) && !s.inputs.get(s.localId).has(s.tick + s.delay)) {   // taken over by the AI: no more inputs
@@ -1326,7 +1341,16 @@ export function createGame(container) {
       if (!s.advance()) { stalled = true; break; }   // waiting for a slow peer
       netAccum -= TICK; n++;
     }
-    if (out.length) lobby.sendInput(s.localId, first, out, adv);
+    if (out.length) {
+      // repeat the last few ticks in every message: the input channel is unordered and may drop a packet,
+      // the next one then fills the gap (receivers ignore ticks they already have)
+      const mine = s.inputs.get(s.localId);
+      let from = first;
+      while (from > first - INPUT_REPEAT && mine.has(from - 1)) from--;
+      const list = [];
+      for (let k = from; k < first; k++) list.push(mine.get(k));
+      lobby.sendInput(s.localId, from, list.concat(out), adv);
+    }
     // waiting for someone: say who; the host hands a car that keeps everybody waiting to the AI
     const nowMs = performance.now();   // real time: a slow device's frames must not stretch the wait
     if (!stalled) netGame.stallStart = 0; else if (!netGame.stallStart) netGame.stallStart = nowMs;
@@ -1339,6 +1363,7 @@ export function createGame(container) {
     const h = s.confirmedHash();
     if (h) lobby.sendHash(h[0], h[1]);
   }
+  const INPUT_REPEAT = 10;
   const netHumans = () => race.cars.filter((c) => c.human);
   const netConfirmed = () => { const s = netGame.session; s.settle(); return s.minConfirmed() >= s.tick - 1; };
   const netAllDone = () => netHumans().every((c) => c.finished || c.retired || c.autopilot);
@@ -1350,19 +1375,22 @@ export function createGame(container) {
 
   // ------------------------------------------------------------------ main loop
   let raf = 0, last = performance.now();
+  let frameReal = 0;   // real seconds since the last frame (uncapped up to 0.25 s; for the netcode)
   let fpsAcc = 0, fpsFrames = 0, lowFpsTime = 0;
   const focus = { x: gridCenter.x, y: gridCenter.y || 0, z: gridCenter.z };
 
   function frame(now) {
     if (disposed) return;
     raf = requestAnimationFrame(frame);
+    frameReal = Math.min(0.25, Math.max(0, (now - last) / 1000));
     const dt = Math.min(0.05, Math.max(0.0001, (now - last) / 1000));
     last = now;
     timeAcc += dt;
     update(dt);
     renderMirrors();
+    renderer.shadowMap.needsUpdate = true;
     renderer.render(scene, camera);
-    monitor(dt);
+    monitor();
   }
 
   function update(dt) {
@@ -1495,19 +1523,28 @@ export function createGame(container) {
     focus.x = p.x; focus.y = p.y || 0; focus.z = p.z;
   }
 
-  // adaptive quality (Auto mode only)
-  function monitor(dt) {
+  // adaptive quality (Auto mode only): dynamic resolution in both directions, then shadows / mirrors
+  let goodTime = 0;
+  const perf = { fps: 0 };   // last measured frame rate (Problem Report, FPS display)
+  function monitor() {
     if (state === 'title' || state === 'paused') { fpsAcc = 0; fpsFrames = 0; return; }
-    fpsAcc += dt; fpsFrames++;
-    if (fpsAcc < 1.5) return;
+    fpsAcc += frameReal; fpsFrames++;
+    if (fpsAcc < 1) return;
     const fps = fpsFrames / fpsAcc;
+    perf.fps = fps;
     fpsAcc = 0; fpsFrames = 0;
+    if (settings.fps && ui.setFps) ui.setFps(fps);
     if (settings.quality !== 'auto') return;
-    if (fps < 40) lowFpsTime += 1.5; else lowFpsTime = Math.max(0, lowFpsTime - 1.5);
-    if (lowFpsTime >= 3) {
+    if (!prMax) prMax = pixelRatio;
+    if (fps < 50) { lowFpsTime += 1; goodTime = 0; } else { lowFpsTime = Math.max(0, lowFpsTime - 1); if (fps > 57) goodTime += 1; }
+    if (lowFpsTime >= 2) {
       lowFpsTime = 0;
-      if (pixelRatio > 0.7) { pixelRatio = Math.max(0.6, pixelRatio - 0.25); applyQuality(false); }
+      if (mirrorsLive && fps < 45) { mirrorsOff = true; updateCockpitVisibility(); }
+      else if (pixelRatio > 0.65) { pixelRatio = Math.max(0.6, pixelRatio - (fps < 35 ? 0.2 : 0.1)); applyQuality(false); }
       else if (shadowsOn) { shadowsOn = false; renderer.shadowMap.enabled = false; world.setShadows(false); }
+    } else if (goodTime >= 5 && pixelRatio < prMax - 0.01) {
+      goodTime = 0;
+      pixelRatio = Math.min(prMax, pixelRatio + 0.1); applyQuality(false);
     }
   }
 

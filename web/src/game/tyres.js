@@ -54,6 +54,7 @@ export function wetGripFactor(id, w, v) {
 export const COMPOUND_ORDER = ['soft', 'medium', 'hard'];
 
 export const BLANKET_TEMP = 78; // fresh tyres from the warmers
+const THERMAL_RATE = 2.5;       // how fast the tread temperature follows heating and cooling
 // Wear per second at 1x for a typical racing load. Medium lasts ~25 laps (~30 min) at 1x.
 const WEAR_BASE = 3.3e-4;
 
@@ -101,32 +102,36 @@ export function updateAxle(ty, front, usage, slide, speed, dt, wearMult, wet = 0
   const v = speed / 60;
   const um = Math.min(1.5, usage);
   const u2 = um * um;
-  // temperature: heated by tyre work, cooled by airflow; water on the road and rain cool the tread
+  // temperature: heated by tyre work (mostly cornering load and sliding, a little just from rolling), cooled
+  // by airflow; the tread reacts within seconds (THERMAL_RATE), so a long straight cools the tyres by 10-25
+  // deg C and the next corners bring them back. Water on the road and rain cool the tread
   // heat input fades out as the tread gets very hot (real tyres saturate around 140-160 deg C)
   const sat = Math.min(1, Math.max(0, (165 - ty[front ? 'tempF' : 'tempR']) / 45));
-  const heat = c.heat * (2.7 * u2 * v + 2.3 * v + 11 * slide) * sat * (1 - 0.35 * wet);
+  const heat = c.heat * (3.4 * u2 * v + 2.0 * v + 11 * slide) * sat * (1 - 0.35 * wet);
   const tKey = front ? 'tempF' : 'tempR';
   const T = ty[tKey];
   const ambient = TRACK_PROFILE.ambient - 10 * rain - 6 * wet;
   const cool = (T - ambient) * 0.022 * (1 + v * 0.8);
-  ty[tKey] = T + (heat - cool) * dt;
+  ty[tKey] = T + (heat - cool) * THERMAL_RATE * dt;
   // wear: rolling + load + sliding, faster when overheated; rain tyres shred on a dry road, slicks last
   // longer on a wet one
   if (wearMult > 0) {
-    const over = ty[tKey] > c.opt[1] ? 1 + (ty[tKey] - c.opt[1]) * 0.03 : 1;
+    const over = ty[tKey] > c.opt[1] ? 1 + (ty[tKey] - c.opt[1]) * 0.02 : 1;
     const dryK = ty.compound === 'inter' ? 1 + 2.5 * Math.max(0, 0.3 - wet) / 0.3 : ty.compound === 'wet' ? 1 + 3.5 * Math.max(0, 0.5 - wet) / 0.5 : 1 - 0.5 * wet;
-    const dw = WEAR_BASE * wearMult * c.wear * TRACK_PROFILE.abrasion * over * dryK * (0.35 * v + 2.4 * u2 * v + 5 * slide) * dt;
+    const dw = WEAR_BASE * wearMult * c.wear * TRACK_PROFILE.abrasion * over * dryK * (0.35 * v + 2.4 * u2 * v + 3.5 * slide) * dt;
     const wKey = front ? 'wearF' : 'wearR';
     ty[wKey] = Math.max(0, ty[wKey] - dw);
   }
 }
 
-/** Scaled wear so that a medium set lasts roughly 60 % of the race distance. */
+/**
+ * Scaled wear for short races. race: a medium set reaches the cliff at about 1.6 race distances (soft ~90 %,
+ * hard ~2.8x), capped at 5x so a slide or a lock-up in a 2-3 lap race does not eat a whole set.
+ */
 export function wearMultiplier(mode, laps) {
   if (mode === 'off') return 0;
   if (mode === 'real') return 1;
-  // race: a medium set reaches the cliff just after the flag (soft ~60 %, hard ~190 % of the race)
-  return Math.max(1, MEDIUM_LIFE_1X / (1.1 * Math.max(1, laps)));
+  return Math.min(5, Math.max(1, MEDIUM_LIFE_1X / (1.6 * Math.max(1, laps))));
 }
 
 export const FUEL_PER_LAP = 1.7; // kg

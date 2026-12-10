@@ -25,3 +25,7 @@ done
 for args in "12 30" "40 30 monte dynamic" "20 30 coast rain"; do
   if node web/tools/rollback-test.mjs $args | tail -1 | grep -q '^OK'; then echo "OK: rollback netcode $args"; else echo "FAIL: rollback netcode $args"; exit 1; fi
 done
+# browser-like delivery: frames of 1-3 ticks, every message repeats the last 10 ticks, unordered, 5 % lost
+for args in "12 30" "40 30 monte dynamic"; do
+  if BURST=1 DROP=0.05 node web/tools/rollback-test.mjs $args | tail -1 | grep -q '^OK'; then echo "OK: rollback netcode (bursts, loss) $args"; else echo "FAIL: rollback netcode (bursts, loss) $args"; exit 1; fi
+done

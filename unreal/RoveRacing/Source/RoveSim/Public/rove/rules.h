@@ -13,7 +13,7 @@ class Car;
 class Race;
 
 inline constexpr std::array<int, 10> POINTS = {{25, 18, 15, 12, 10, 8, 6, 4, 2, 1}};
-inline constexpr int TL_FREE = 3;           // track-limit warnings before the first penalty
+inline constexpr int TL_FREE = 5;           // track-limit warnings before the first penalty
 inline constexpr double GIVE_BACK_TIME = 8; // seconds to hand back a place gained under yellow
 
 struct Rules { bool mandatoryCompounds = false; };

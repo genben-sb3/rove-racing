@@ -35,6 +35,7 @@ export class RollbackSession {
     this.last = new Map(humanIds.map((id) => [id, packCtl(IDLE)])); // last confirmed input (prediction)
     this.confirmed = new Map(humanIds.map((id) => [id, -1]));       // highest tick with all inputs up to it known
     this.snaps = new Map();              // tick -> snapshot of the state before simulating that tick
+    this.hashes = new Map();             // tick (multiple of 120) -> hash of the state before that tick
     this.rollbackFrom = Infinity;
     this.events = [];                    // events of newly simulated ticks (re-simulated ticks do not repeat them)
     this.presented = 0;                  // ticks whose events were already handed out
@@ -57,7 +58,9 @@ export class RollbackSession {
   /** An input of any human for a tick (local or from the network). */
   receive(id, t, packed) {
     const m = this.inputs.get(id);
-    if (!m || m.has(t)) return;
+    // known already: in the map, or at / below the confirmed watermark (old ticks are pruned from the map,
+    // and repeated inputs in later messages must not bring them back as "new" and trigger a rollback)
+    if (!m || t <= this.confirmed.get(id) || m.has(t)) return;
     if (t > this.latest.get(id)) this.latest.set(id, t);
     m.set(t, packed);
     // advance the confirmed watermark
@@ -93,7 +96,14 @@ export class RollbackSession {
   canAdvance() { return this.tick - this.minConfirmed() < this.maxRollback; }
 
   simulateTick(t) {
-    if (t % SNAP_EVERY === 0) this.snaps.set(t, saveRace(this.race));   // (re-)simulated ticks refresh their snapshot
+    // (re-)simulated ticks refresh their snapshot. A tick at or below the confirmed watermark can never be
+    // rolled back to again (every input up to it is known), so a re-simulation skips those snapshots:
+    // after a late packet most of the replayed ticks are confirmed, and copying the race is the costly part.
+    if (t % SNAP_EVERY === 0) {
+      if (t > this.minConfirmed() - SNAP_EVERY) this.snaps.set(t, saveRace(this.race));
+      else this.snaps.delete(t);
+    }
+    if (t % 120 === 0) this.hashes.set(t, hashRace(this.race));
     if (this.onTick) this.onTick(this.race, t);
     const byId = {};
     for (const id of this.humanIds) {
@@ -129,6 +139,7 @@ export class RollbackSession {
     // forget what can no longer be rolled back to
     const keep = Math.min(this.minConfirmed(), this.tick - 1) - 2 - SNAP_EVERY;
     for (const k of this.snaps.keys()) if (k < keep) this.snaps.delete(k);
+    for (const k of this.hashes.keys()) if (k < keep - 600) this.hashes.delete(k);
     for (const id of this.humanIds) { const u = this.used.get(id); for (const k of u.keys()) if (k < keep) u.delete(k); const m = this.inputs.get(id); for (const k of m.keys()) if (k < keep - 1) m.delete(k); }
     return true;
   }
@@ -158,8 +169,8 @@ export class RollbackSession {
     const t = c - (c % 120);
     if (t <= 0 || t >= this.tick || t === this.lastHashTick) return null;
     this.lastHashTick = t;
-    const snap = this.snaps.get(t);
-    return snap ? [t, hashRace(snap.race)] : null;
+    const h = this.hashes.get(t);
+    return h === undefined ? null : [t, h];
   }
 
   drainEvents() { const e = this.events; this.events = []; return e; }

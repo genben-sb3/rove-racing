@@ -9,7 +9,7 @@
 namespace rove {
 
 namespace {
-constexpr double TL_MARGIN = 0.9;
+constexpr double TL_MARGIN = 1.8;   // clearly off: centre a car width beyond the line
 constexpr double MANDATORY_PENALTY = 30;
 constexpr double COLLISION_MIN = 4;        // m/s closing speed: softer contacts are racing incidents
 constexpr double COLLISION_BLAME = 1.5;    // m/s: the culprit must have closed in clearly faster than the victim

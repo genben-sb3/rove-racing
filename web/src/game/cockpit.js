@@ -96,7 +96,7 @@ export function createCockpit(team, { carbonMat, haloMat, paintMat, suit: suitCo
   const dc = document.createElement('canvas'); dc.width = 512; dc.height = 224;
   const dtex = own(new THREE.CanvasTexture(dc)); dtex.colorSpace = THREE.SRGBColorSpace;
   const display = add(new THREE.PlaneGeometry(0.148, 0.064), own(new THREE.MeshBasicMaterial({ map: dtex, toneMapped: false })), 0, 0.028, 0.0045);
-  const dash = { canvas: dc, ctx: dc.getContext('2d'), tex: dtex, last: '' };
+  const dash = { canvas: dc, ctx: dc.getContext('2d'), tex: dtex, last: '', at: 0 };
   // rev strip + flag LEDs above the display (canvas, so every LED can change colour cheaply)
   const lc = document.createElement('canvas'); lc.width = 512; lc.height = 48;
   const ltex = own(new THREE.CanvasTexture(lc)); ltex.colorSpace = THREE.SRGBColorSpace;
@@ -264,7 +264,11 @@ export function createCockpit(team, { carbonMat, haloMat, paintMat, suit: suitCo
     /** Per-frame: wheel angle, displays. */
     update(car) {
       rim.rotation.z = -car.steer * 1.3;   // steer right = wheel turns clockwise as the driver sees it
-      drawDash(car); drawLeds(car);
+      // the dash is a canvas texture: redrawing and re-uploading it every frame cost more than the whole
+      // cockpit model. 12 updates a second read the same; the shift lights stay per frame (they change rarely).
+      const now = performance.now();
+      if (now - dash.at >= 80) { dash.at = now; drawDash(car); }
+      drawLeds(car);
     },
     /** Live mirror image (render target texture, viewed from behind the driver); null restores the plain glass. */
     setMirrorTexture(tex) {

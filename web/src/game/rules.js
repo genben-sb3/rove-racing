@@ -4,9 +4,9 @@
 // Runs inside Race.step after progress / race control (deterministic).
 
 export const POINTS = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
-export const TL_FREE = 3;          // warnings before the first penalty
+export const TL_FREE = 5;          // warnings before the first penalty
 export const GIVE_BACK_TIME = 8;   // seconds to hand back a place gained under yellow before it is punished
-const TL_MARGIN = 0.9;             // all four wheels over the line: centre beyond line + half track
+const TL_MARGIN = 1.8;             // clearly off: centre a car width beyond the line (a wheel or two over is fine)
 const MANDATORY_PENALTY = 30;
 const COLLISION_MIN = 4;           // m/s closing speed: softer contacts are racing incidents
 const COLLISION_BLAME = 1.5;       // m/s: the culprit must have closed in clearly faster than the victim

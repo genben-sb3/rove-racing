@@ -45,10 +45,28 @@ const wire = [];   // { at, to, id, t, p }
 let jitter = 12345;
 const rnd = () => { jitter = (jitter * 1103515245 + 12345) >>> 0; return jitter / 4294967296; };
 let steps = 0;
+// browser-like mode (BURST=1): each client runs frames of 1-3 ticks, sends one message per frame repeating
+// the last 10 ticks, and the channel is unordered and drops 10 % of the messages
+const BURST = process.env.BURST === '1', DROP = +(process.env.DROP || 0);
 while ((A.tick < N || B.tick < N) && steps < N * 3) {
   steps++;
   for (const [s, other, id] of [[A, B, 'h0'], [B, A, 'h1']]) {
     if (s.tick >= N) continue;
+    if (BURST) {
+      const n = 1 + Math.floor(rnd() * 3);
+      let first = -1;
+      for (let j = 0; j < n && s.tick < N; j++) {
+        const t = s.tick + s.delay;
+        if (t < N && !s.inputs.get(id).has(t)) { s.receive(id, t, inputs[id][t]); if (first < 0) first = t; }
+        if (!s.advance()) break;
+      }
+      if (first >= 0) {
+        const m = s.inputs.get(id); let from = first; while (from > first - 10 && m.has(from - 1)) from--;
+        const list = []; for (let k = from; m.has(k); k++) list.push([k, m.get(k)]);
+        if (rnd() >= DROP) wire.push({ at: steps + latency + Math.floor(rnd() * 8), to: other, id, list });
+      }
+      continue;
+    }
     const t = s.tick + s.delay;
     if (t < N && !s.inputs.get(id).has(t)) {
       const p = inputs[id][t];
@@ -57,15 +75,20 @@ while ((A.tick < N || B.tick < N) && steps < N * 3) {
     }
     s.advance();
   }
-  for (let i = wire.length - 1; i >= 0; i--) if (wire[i].at <= steps) { const w = wire[i]; w.to.receive(w.id, w.t, w.p); wire.splice(i, 1); }
+  for (let i = wire.length - 1; i >= 0; i--) if (wire[i].at <= steps) { const w = wire[i]; if (w.list) { for (const [k, p] of w.list) w.to.receive(w.id, k, p); } else w.to.receive(w.id, w.t, w.p); wire.splice(i, 1); }
 }
 // flush: deliver everything still in flight and catch up
-for (const w of wire) w.to.receive(w.id, w.t, w.p);
+for (const w of wire) { if (w.list) { for (const [k, p] of w.list) w.to.receive(w.id, k, p); } else w.to.receive(w.id, w.t, w.p); }
+// (BURST: a dropped tail is never re-sent; fill it in from the reference inputs like a final redundant packet)
+if (BURST) for (const [s, id] of [[A, 'h1'], [B, 'h0']]) for (let k = 0; k < N; k++) s.receive(id, k, inputs[id][k]);
 for (const s of [A, B]) { s.settle(); }
 
 const hA = hashRace(A.race), hB = hashRace(B.race), hR = refHashes[A.tick - 1];
 console.log(`latency ${latency} ticks (${Math.round(latency * TICK * 1000)} ms), ${seconds} s, ${trackId}/${weather}`);
 console.log(`A tick ${A.tick} rollbacks ${A.stats.rollbacks} resim ${A.stats.resimTicks} stalls ${A.stats.stalls} lost ${A.stats.lostRollback || 0}`);
+// periodic hashes of both clients must agree with the reference wherever both have one
+let hashBad = 0; for (const [t, h] of (A.hashes || new Map())) if (B.hashes.has(t) && B.hashes.get(t) !== h) hashBad++;
+console.log(`hash mismatches A/B ${hashBad}`);
 console.log(`B tick ${B.tick} rollbacks ${B.stats.rollbacks} resim ${B.stats.resimTicks} stalls ${B.stats.stalls}`);
 const p0 = A.race.cars.find((c) => c.id === 'h0'), p1 = A.race.cars.find((c) => c.id === 'h1');
 console.log(`h0 progress ${p0.progress.toFixed(1)} h1 ${p1.progress.toFixed(1)}`);

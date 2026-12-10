@@ -31,6 +31,7 @@ CompoundInfo COMPOUNDS[5] = {
     {"wet", "Wet", 'W', 0x3d8bff, "WET", 0.78, 1.1, 45, 75, 0.9},
 };
 constexpr double WEAR_BASE = 3.3e-4;
+constexpr double THERMAL_RATE = 2.5;
 }  // namespace
 
 const CompoundInfo& compoundInfo(Compound c) { return COMPOUNDS[(int)c]; }
@@ -91,14 +92,14 @@ void updateAxle(Tyres& t, bool front, double usage, double slide, double speed, 
   const double u2 = um * um;
   double& T = front ? t.tempF : t.tempR;
   const double sat = std::min(1.0, std::max(0.0, (165 - T) / 45));
-  const double heat = c.heat * (2.7 * u2 * v + 2.3 * v + 11 * slide) * sat * (1 - 0.35 * wet);
+  const double heat = c.heat * (3.4 * u2 * v + 2.0 * v + 11 * slide) * sat * (1 - 0.35 * wet);
   const double ambient = g_profile.ambient - 10 * rain - 6 * wet;
   double cool = (T - ambient) * 0.022 * (1 + v * 0.8);
-  T = T + (heat - cool) * dt;
+  T = T + (heat - cool) * THERMAL_RATE * dt;   // the tread follows heating / cooling within seconds
   if (wearMult > 0) {
-    double over = T > c.optHi ? 1 + (T - c.optHi) * 0.03 : 1;
+    double over = T > c.optHi ? 1 + (T - c.optHi) * 0.02 : 1;
     const double dryK = t.compound == Compound::Inter ? 1 + 2.5 * std::max(0.0, 0.3 - wet) / 0.3 : t.compound == Compound::Wet ? 1 + 3.5 * std::max(0.0, 0.5 - wet) / 0.5 : 1 - 0.5 * wet;
-    double dw = WEAR_BASE * wearMult * c.wear * g_profile.abrasion * over * dryK * (0.35 * v + 2.4 * u2 * v + 5 * slide) * dt;
+    double dw = WEAR_BASE * wearMult * c.wear * g_profile.abrasion * over * dryK * (0.35 * v + 2.4 * u2 * v + 3.5 * slide) * dt;
     double& w = front ? t.wearF : t.wearR;
     w = std::max(0.0, w - dw);
   }
@@ -107,7 +108,7 @@ void updateAxle(Tyres& t, bool front, double usage, double slide, double speed, 
 double wearMultiplier(const std::string& mode, double laps) {
   if (mode == "off") return 0;
   if (mode == "real") return 1;
-  return std::max(1.0, MEDIUM_LIFE_1X / (1.1 * std::max(1.0, laps)));
+  return std::min(5.0, std::max(1.0, MEDIUM_LIFE_1X / (1.6 * std::max(1.0, laps))));   // cliff at ~1.6 race distances, capped
 }
 
 }  // namespace rove

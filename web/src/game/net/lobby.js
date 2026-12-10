@@ -1,6 +1,9 @@
 // Multiplayer rooms over WebRTC (PeerJS). The host creates a room with a short code; guests connect to the
 // host only (star). The host owns the lobby (player list, race settings, seed, grid) and relays every
-// driver's inputs to everybody. Messages are small JSON objects on a reliable data channel.
+// driver's inputs to everybody. Lobby and race-control messages are small objects on a reliable, ordered
+// data channel. Inputs travel on a second, unordered JSON channel per guest ('fast'): a late packet no longer
+// holds up the ones behind it (no head-of-line blocking), and every input message repeats the last few
+// ticks, so a lost one is filled in by the next.
 import { Peer } from 'peerjs';
 
 const PREFIX = 'rove-racing-';
@@ -31,6 +34,7 @@ export class Lobby {
     this.opts = opts;
     this.peer = null;
     this.conns = new Map();      // host: playerId -> DataConnection; guest: 'host' -> DataConnection
+    this.fast = new Map();       // the same keys -> unordered input channel (falls back to conns while not open)
     this.players = [];           // [{ id, name, code, teamId, host, profile }]
     this.settings = null;        // race settings chosen by the host
     this.code = '';
@@ -81,6 +85,17 @@ export class Lobby {
   }
 
   acceptGuest(conn) {
+    if (conn.label === 'fast') {
+      // a known guest's input channel (opened after the welcome, carries its id)
+      conn.on('data', (msg) => {
+        const id = conn.metadata && conn.metadata.id;
+        if (!id || !this.conns.has(id)) return;
+        if (this.fast.get(id) !== conn) { conn.playerId = id; this.fast.set(id, conn); }
+        if (msg && msg.t === 'in') this.hostReceive(conn, msg);
+      });
+      conn.on('close', () => { for (const [id, c] of this.fast) if (c === conn) this.fast.delete(id); });
+      return;
+    }
     conn.on('data', (msg) => this.hostReceive(conn, msg));
     conn.on('close', () => this.guestLeft(conn));
     conn.on('error', () => this.guestLeft(conn));
@@ -131,7 +146,7 @@ export class Lobby {
         if (msg.id !== conn.playerId) return;
         if ((this.players.find((x) => x.id === msg.id) || {}).left) return;   // taken over by the AI: inputs no longer count
         this.opts.onInput(msg.id, msg.k, msg.p, msg.a);
-        this.relay(msg, conn.playerId);
+        this.sendFast(msg, conn.playerId);
         break;
       case 'hash': {
         const mine = this.hashes.get(msg.k);
@@ -152,6 +167,7 @@ export class Lobby {
     const id = conn.playerId;
     if (!id || !this.conns.has(id)) return;
     this.conns.delete(id);
+    const f = this.fast.get(id); if (f) { this.fast.delete(id); try { f.close(); } catch (e) { /* ignore */ } }
     this.pings.delete(id);
     this.lastSeen.delete(id);
     if (this.racing) this.dropPlayer(id, 'left');
@@ -184,6 +200,14 @@ export class Lobby {
 
   sendAll(msg) { for (const c of this.conns.values()) if (c.open) c.send(msg); }
   relay(msg, exceptId) { for (const [id, c] of this.conns) if (id !== exceptId && c.open) c.send(msg); }
+  /** Inputs: over the unordered channel where it is open, else the reliable one. */
+  sendFast(msg, exceptId) {
+    for (const [id, c] of this.conns) {
+      if (id === exceptId) continue;
+      const f = this.fast.get(id);
+      if (f && f.open) f.send(msg); else if (c.open) c.send(msg);
+    }
+  }
 
   /** Host: start the race for everybody. */
   start() {
@@ -236,7 +260,7 @@ export class Lobby {
   guestReceive(msg) {
     this.lastSeen.set('host', performance.now());
     switch (msg.t) {
-      case 'welcome': this.localId = msg.id; this.status = 'lobby'; this.update(); break;
+      case 'welcome': this.localId = msg.id; this.status = 'lobby'; this.openFast(); this.update(); break;
       case 'refused': this.fail(`Cannot join: ${msg.reason}`); break;
       case 'lobby': this.players = msg.players; this.settings = msg.settings; this.status = this.racing ? 'racing' : 'lobby'; this.update(); break;
       case 'start': this.lastSeen.set('host', performance.now()); this.racing = true; this.status = 'racing'; this.opts.onStart({ ...msg, localId: this.localId }); this.update(); break;
@@ -250,6 +274,19 @@ export class Lobby {
     }
   }
 
+  /** Guest: the unordered input channel to the host (inputs use the reliable one until it is open). */
+  openFast() {
+    if (!this.peer || this.fast.has('host')) return;
+    try {
+      const f = this.peer.connect(PREFIX + this.code, { reliable: false, serialization: 'json', label: 'fast', metadata: { id: this.localId } });
+      this.fast.set('host', f);
+      f.on('data', (msg) => { if (msg && msg.t === 'in') this.guestReceive(msg); });
+      f.on('open', () => f.send({ t: 'hb' }));   // lets the host know the channel belongs to us
+      f.on('close', () => this.fast.delete('host'));
+      f.on('error', () => this.fast.delete('host'));
+    } catch (e) { /* stay on the reliable channel */ }
+  }
+
   /** Guest: tell the host about a changed team / aids before the start. */
   sendProfile(profile) { const c = this.conns.get('host'); if (!this.isHost && c && c.open) c.send({ t: 'profile', profile }); }
 
@@ -258,8 +295,7 @@ export class Lobby {
   sendInput(id, tick, list, adv) {
     const msg = { t: 'in', id, k: tick, p: list };
     if (adv !== undefined) msg.a = adv;
-    if (this.isHost) this.sendAll(msg);
-    else { const c = this.conns.get('host'); if (c && c.open) c.send(msg); }
+    this.sendFast(msg);
   }
 
   /** A pit-stop choice (tyres, repairs, box call) applied by everyone at tick cmd.k. */
@@ -288,8 +324,8 @@ export class Lobby {
   close() {
     if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
     if (this.watchdog) { clearInterval(this.watchdog); this.watchdog = null; }
-    for (const c of this.conns.values()) { try { c.close(); } catch (e) { /* ignore */ } }
-    this.conns.clear();
+    for (const c of [...this.conns.values(), ...this.fast.values()]) { try { c.close(); } catch (e) { /* ignore */ } }
+    this.conns.clear(); this.fast.clear();
     if (this.peer) { try { this.peer.destroy(); } catch (e) { /* ignore */ } this.peer = null; }
   }
 }
