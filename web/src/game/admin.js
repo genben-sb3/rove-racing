@@ -30,6 +30,7 @@ export function initAdmin(api) {
   };
   const fly = { x: 0, z: 0, heading: 0, v: 0, alt: 0 };
   const keys = new Set();
+  const flyTouch = { up: 0 };            // on-screen climb / sink buttons (touch)
   const baseSkill = new WeakMap();      // AI car -> skill before the pace factor
   const lightCars = new WeakMap();      // car -> original fuel while the light-car property is installed
   let race = null;                      // race the per-race bookkeeping belongs to
@@ -195,13 +196,14 @@ export function initAdmin(api) {
 
   // ------------------------------------------------------------------ per-frame hook
   function onNewRace(r) {
+    const first = race === null;   // the first race the panel sees: cheats chosen before it stay on
     race = r;
     watch = new Map();
     rcWatch = null;
     tele.length = 0;
     teleAcc = 0;
     addLog('race', null, `New session: ${api.track.profile ? api.track.profile.name : api.track.id}, ${r.trial ? 'time trial' : r.laps + ' laps'}`);
-    if (cheat.fly) { cheat.fly = false; syncControls(); }
+    if (cheat.fly && !first) { cheat.fly = false; syncControls(); }
   }
 
   function hook(dt) {
@@ -212,6 +214,8 @@ export function initAdmin(api) {
     if (r !== race) onNewRace(r);
     const p = r.player;
 
+    const showPad = cheat.fly && !!api.ui.touchMode;
+    if (flyPad.hidden === showPad) { flyPad.hidden = !showPad; if (!showPad) flyTouch.up = 0; }
     if (cheat.fly) stepFly(p, dt);
     else if (cheat.superSpeed > 1 && !p.limiter && !p.hold && p.throttle > 0.05 && p.vf > -1) {
       // extra drive along the heading on top of the engine
@@ -244,9 +248,12 @@ export function initAdmin(api) {
   }
 
   function stepFly(p, dt) {
-    const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
-    const turn = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-    const up = (keys.has('Space') || keys.has('PageUp') ? 1 : 0) - (keys.has('ShiftLeft') || keys.has('PageDown') ? 1 : 0);
+    // keyboard, or the normal driving controls (touch, gamepad): throttle / brake = forward / back, steer = turn
+    const c = api.controls || {};
+    const cl = (v) => Math.max(-1, Math.min(1, v));
+    const fwd = cl((keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) + (c.throttle || 0) - (c.brake || 0));
+    const turn = cl((keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) + (c.steer || 0));
+    const up = cl((keys.has('Space') || keys.has('PageUp') ? 1 : 0) - (keys.has('ShiftLeft') || keys.has('PageDown') ? 1 : 0) + flyTouch.up);
     const vmax = cheat.flySpeed;
     const target = fwd * vmax;
     fly.v += Math.max(-vmax * 1.5 * dt, Math.min(vmax * 1.5 * dt, target - fly.v));
@@ -443,6 +450,20 @@ export function initAdmin(api) {
   root.appendChild(panel);
   const $ = (s) => panel.querySelector(s);
   const $$ = (s) => Array.from(panel.querySelectorAll(s));
+
+  // climb / sink buttons for touch screens while flying (keyboard: Space / Shift)
+  const flyPad = document.createElement('div');
+  flyPad.className = 'adm-flypad';
+  flyPad.hidden = true;
+  flyPad.innerHTML = '<button type="button" data-fly="1" aria-label="Climb">▲</button><button type="button" data-fly="-1" aria-label="Sink">▼</button>';
+  for (const b of flyPad.querySelectorAll('button')) {
+    const dir = +b.dataset.fly;
+    const on = (e) => { e.preventDefault(); e.stopPropagation(); flyTouch.up = dir; b.classList.add('on'); };
+    const off = (e) => { e.stopPropagation(); if (flyTouch.up === dir) flyTouch.up = 0; b.classList.remove('on'); };
+    b.addEventListener('pointerdown', on);
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, off);
+  }
+  root.appendChild(flyPad);
 
   // pause-menu button (bottom right of the pause screen)
   const pauseBtn = document.createElement('button');

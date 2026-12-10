@@ -162,12 +162,13 @@ export function createCockpit(team, { carbonMat, haloMat, paintMat }) {
   // ------------------------------------------------------------------ cockpit surround
   // padded head surround (U shape) and the cockpit rim lip
   for (const sx of [-1, 1]) {
-    group.add(put(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.17, 0.46), foam), sx * 0.31, 0.9, -0.06));
+    // low and mostly behind the eyes: in view it only frames the edges, it must not hide the track
+    group.add(put(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.1, 0.4), foam), sx * 0.33, 0.83, -0.3));
     group.add(put(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.9), carbonMat), sx * 0.36, 0.78, 0.1));
   }
-  group.add(put(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.12), foam), 0, 0.9, -0.36));
+  group.add(put(new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 0.12), foam), 0, 0.85, -0.42));
   // dash cowl with a small wind deflector; the chassis top the eye looks over
-  const cowl = new THREE.Mesh(rounded(0.56, 0.1, 0.4, 0.04), carbonMat); cowl.rotation.set(0.28 + Math.PI / 2, 0, 0); cowl.position.set(0, 0.78, 0.76); group.add(cowl);
+  const cowl = new THREE.Mesh(rounded(0.56, 0.1, 0.4, 0.04), carbonMat); cowl.rotation.set(0.28, 0, 0); cowl.position.set(0, 0.8, 0.78);   // flat lid sloping down to the nose group.add(cowl);
   const deflector = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.07), own(new THREE.MeshPhysicalMaterial({ color: '#cfe0f0', transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.1, side: THREE.DoubleSide })));
   deflector.position.set(0, 0.885, 0.64); deflector.rotation.x = -0.5; group.add(deflector);
   group.add(put(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.02, 0.26), paintMat), 0, 0.845, 0.8, 0.28));
@@ -190,10 +191,10 @@ export function createCockpit(team, { carbonMat, haloMat, paintMat }) {
     mirrorGlass.push(glass);
   }
   // halo as seen from inside: centre pillar and the ring passing just above the eye line
-  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 0.4, 10), haloMat); pillar.position.set(0, 1.0, 0.58); pillar.rotation.x = 0.5; group.add(pillar);
+  const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 0.4, 10), haloMat); pillar.position.set(0, 1.06, 0.6); pillar.rotation.x = 0.5; group.add(pillar);
   const ringCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.36, 0.98, -0.5), new THREE.Vector3(-0.42, 1.1, -0.1), new THREE.Vector3(-0.28, 1.15, 0.3),
-    new THREE.Vector3(0, 1.17, 0.44), new THREE.Vector3(0.28, 1.15, 0.3), new THREE.Vector3(0.42, 1.1, -0.1), new THREE.Vector3(0.36, 0.98, -0.5),
+    new THREE.Vector3(-0.38, 1.0, -0.5), new THREE.Vector3(-0.45, 1.2, -0.1), new THREE.Vector3(-0.3, 1.27, 0.3),
+    new THREE.Vector3(0, 1.29, 0.46), new THREE.Vector3(0.3, 1.27, 0.3), new THREE.Vector3(0.45, 1.2, -0.1), new THREE.Vector3(0.38, 1.0, -0.5),
   ]);
   group.add(new THREE.Mesh(new THREE.TubeGeometry(ringCurve, 40, 0.034, 8, false), haloMat));
   // pitot tube on the nose, far ahead

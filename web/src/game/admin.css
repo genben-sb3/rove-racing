@@ -54,3 +54,9 @@
   padding: 7px 14px; cursor: pointer;
 }
 .adm-pausebtn:hover { color: var(--accent2); border-color: var(--accent2); }
+
+/* fly mode on touch screens: climb / sink */
+.adm-flypad { position: absolute; right: 132px; top: 62%; transform: translateY(-50%); display: grid; gap: 10px; z-index: 30; touch-action: none; }
+.adm-flypad[hidden], .gx:has(.pause:not([hidden])) .adm-flypad, .gx:has(.adm:not([hidden])) .adm-flypad { display: none; }
+.adm-flypad button { width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); background: rgba(10,12,18,.55); color: #fff; font-size: 24px; user-select: none; -webkit-user-select: none; }
+.adm-flypad button.on { background: rgba(255,210,31,.6); color: #111; }

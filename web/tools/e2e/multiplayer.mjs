@@ -39,6 +39,16 @@ await A.click('[data-act="lbStart"]');
 await Promise.all([A, B].map((p) => p.waitForFunction(() => window.__rove.net && window.__rove.state === 'racing', null, { timeout: 60000 })));
 await drive();
 await A.waitForTimeout(4000);
+// lag: the guest stays connected but its game stops (like a frozen / background tab)
+await B.evaluate(() => { const s = window.__rove.net.session; s._adv = s.advance; s.advance = () => false; });
+await A.waitForTimeout(3000);
+console.log('host while waiting:', await A.evaluate(() => document.querySelector('.banner') ? document.querySelector('.banner').textContent : ''));
+await A.waitForTimeout(6000);
+console.log('after lag drop:', JSON.stringify(await A.evaluate(() => { const g = window.__rove, c = g.race.cars.find((x) => x.id === 'h1'); return { state: g.state, h1auto: c && c.autopilot, running: g.net && g.net.session.tick, lobby: g.lobby.status }; })),
+  JSON.stringify(await B.evaluate(() => { const g = window.__rove; return { state: g.state, net: !!g.net, lobby: g.lobby && g.lobby.status, toast: document.querySelector('.toast') && document.querySelector('.toast').textContent }; })));
+await B.evaluate(() => { const s = window.__rove.net.session; s.advance = s._adv; });
+await A.waitForTimeout(8000);
+console.log('after the guest is back:', JSON.stringify(await A.evaluate(() => ({ desyncs: window.__rove.lobby.desyncs, checks: window.__rove.lobby.hashChecks, drops: window.__rove.lobby.dropLog }))), 'guest diverged:', await B.evaluate(() => !!window.__rove.net.diverged));
 await bB.close();
 console.log('guest closed its browser');
 await A.waitForTimeout(6000);

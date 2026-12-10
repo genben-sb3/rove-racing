@@ -164,6 +164,25 @@ export class RollbackSession {
 
   drainEvents() { const e = this.events; this.events = []; return e; }
 
+  /**
+   * Forget a human's inputs after tick c (the host never got them, so nobody else used them) and
+   * re-simulate the ticks they changed with the prediction everybody else used. Returns false if that
+   * reaches further back than the kept snapshots.
+   */
+  forgetAfter(id, c) {
+    const m = this.inputs.get(id);
+    if (!m) return true;
+    for (const k of [...m.keys()]) if (k > c) m.delete(k);
+    this.confirmed.set(id, Math.min(this.confirmed.get(id), c));
+    this.latest.set(id, Math.min(this.latest.get(id), c));
+    if (m.has(c)) this.last.set(id, m.get(c));
+    let from = Infinity;
+    for (const [t, u] of this.used.get(id)) if (t > c && t < from && !sameCtl(u, this.inputFor(id, t))) from = t;
+    if (from === Infinity) return true;
+    this.rollbackFrom = Math.min(this.rollbackFrom, from);
+    return this.snaps.has(from - (from % SNAP_EVERY));
+  }
+
   /** A human left: from now on its car is driven by the AI (deterministically from a given tick). */
   dropHuman(id) { this.dropped.add(id); }
 }

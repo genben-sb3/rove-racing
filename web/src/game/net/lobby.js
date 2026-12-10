@@ -20,7 +20,7 @@ const driverCode = (name, used) => {
 /**
  * @param opts.onUpdate(lobby)                players / settings / status changed
  * @param opts.onStart(startMsg)              the race starts ({ settings, humans, localId, startTick })
- * @param opts.onInput(id, tick, packed)      a driver's input
+ * @param opts.onInput(id, tick, list, adv)  a driver's inputs for ticks tick, tick+1, ... (one message per frame)
  * @param opts.onDrop(id, tick)               a driver left during the race (their car goes on autopilot)
  * @param opts.onDesync(tick)                 clients disagree about the race state
  * @param opts.onClosed(reason)               the room is gone (host left, network error)
@@ -84,16 +84,25 @@ export class Lobby {
     conn.on('error', () => this.guestLeft(conn));
   }
 
-  /** Heartbeat: a silent peer counts as gone after 3 s in a race (WebRTC notices a closed tab only late). */
+  /**
+   * Heartbeat: everybody sends a small message every second during a race (timers keep running in a
+   * background tab, unlike the game loop), and a peer that stays silent for 8 s counts as gone (WebRTC
+   * notices a closed tab only late). A peer that is connected but falls behind is handled by the game
+   * (dropPlayer), not here.
+   */
   checkAlive() {
     if (!this.racing) return;
     const now = performance.now();
     if (this.isHost) {
+      this.sendAll({ t: 'hb' });
       for (const [id, conn] of this.conns) {
         const seen = this.lastSeen.get(id) || now;
-        if (now - seen > 3000) { this.guestLeft(conn); try { conn.close(); } catch (e) { /* ignore */ } }
+        if (now - seen > 8000) { this.guestLeft(conn); try { conn.close(); } catch (e) { /* ignore */ } }
       }
-    } else if (now - (this.lastSeen.get('host') || now) > 5000) this.fail('Connection to the host lost');
+    } else {
+      const c = this.conns.get('host'); if (c && c.open) c.send({ t: 'hb' });
+      if (now - (this.lastSeen.get('host') || now) > 10000) this.fail('Connection to the host lost');
+    }
   }
 
   hostReceive(conn, msg) {
@@ -118,6 +127,7 @@ export class Lobby {
       }
       case 'in':
         if (msg.id !== conn.playerId) return;
+        if ((this.players.find((x) => x.id === msg.id) || {}).left) return;   // taken over by the AI: inputs no longer count
         this.opts.onInput(msg.id, msg.k, msg.p, msg.a);
         this.relay(msg, conn.playerId);
         break;
@@ -140,17 +150,30 @@ export class Lobby {
     const id = conn.playerId;
     if (!id || !this.conns.has(id)) return;
     this.conns.delete(id);
-    if (this.racing) {
-      // everyone switches that car to autopilot at the same tick
-      const tick = (this.opts.currentTick ? this.opts.currentTick() : 0) + 30;
-      this.sendAll({ t: 'drop', id, k: tick });
-      this.opts.onDrop && this.opts.onDrop(id, tick);
-      const p = this.players.find((x) => x.id === id); if (p) p.left = true;
-      this.update();
-    } else {
+    this.pings.delete(id);
+    this.lastSeen.delete(id);
+    if (this.racing) this.dropPlayer(id, 'left');
+    else {
       this.players = this.players.filter((p) => p.id !== id);
       this.broadcastLobby();
     }
+  }
+
+  /**
+   * Host: from a tick shortly ahead, everyone drives this player's car with the AI (it left, or it is
+   * connected but so far behind that the others would wait for it). reason: 'left' | 'lag'
+   */
+  dropPlayer(id, reason = 'left') {
+    if (!this.isHost || !this.racing) return;
+    const p = this.players.find((x) => x.id === id);
+    if (!p || p.left || p.host) return;
+    p.left = true;
+    const tick = (this.opts.currentTick ? this.opts.currentTick() : 0) + 30;
+    (this.dropLog = this.dropLog || []).push(`${p.code} ${reason} @${tick}`);   // diagnostics (Problem Report)
+    const c = this.opts.confirmedOf ? this.opts.confirmedOf(id) : null;   // their last input everyone has
+    this.sendAll({ t: 'drop', id, k: tick, why: reason, c });
+    this.opts.onDrop && this.opts.onDrop(id, tick, reason, c);
+    this.update();
   }
 
   lobbyMsg() { return { t: 'lobby', players: this.players.map(({ id, name, code, teamId, host }) => ({ id, name, code, teamId, host })), settings: this.settings, code: this.code }; }
@@ -214,7 +237,7 @@ export class Lobby {
       case 'lobby': this.players = msg.players; this.settings = msg.settings; this.status = this.racing ? 'racing' : 'lobby'; this.update(); break;
       case 'start': this.lastSeen.set('host', performance.now()); this.racing = true; this.status = 'racing'; this.opts.onStart({ ...msg, localId: this.localId }); this.update(); break;
       case 'in': this.opts.onInput(msg.id, msg.k, msg.p, msg.a); break;
-      case 'drop': this.opts.onDrop && this.opts.onDrop(msg.id, msg.k); { const p = this.players.find((x) => x.id === msg.id); if (p) p.left = true; } this.update(); break;
+      case 'drop': this.opts.onDrop && this.opts.onDrop(msg.id, msg.k, msg.why, msg.c); { const p = this.players.find((x) => x.id === msg.id); if (p) p.left = true; } this.update(); break;
       case 'desync': this.opts.onDesync && this.opts.onDesync(msg.k); break;
       case 'pit': this.onPitCmd && this.onPitCmd(msg.cmd); break;
       case 'end': this.racing = false; this.status = 'lobby'; this.opts.onEnd && this.opts.onEnd(); this.update(); break;
@@ -227,8 +250,9 @@ export class Lobby {
   sendProfile(profile) { const c = this.conns.get('host'); if (!this.isHost && c && c.open) c.send({ t: 'profile', profile }); }
 
   // ------------------------------------------------------------------ race traffic
-  sendInput(id, tick, packed, adv) {
-    const msg = { t: 'in', id, k: tick, p: packed };
+  /** Inputs for ticks tick, tick+1, ... (list of packed Control States), sent once per frame. */
+  sendInput(id, tick, list, adv) {
+    const msg = { t: 'in', id, k: tick, p: list };
     if (adv !== undefined) msg.a = adv;
     if (this.isHost) this.sendAll(msg);
     else { const c = this.conns.get('host'); if (c && c.open) c.send(msg); }

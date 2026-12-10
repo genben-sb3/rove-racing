@@ -88,6 +88,7 @@ export function initReport(api) {
       out.push(`- Room: ${l.status}${l.isHost ? ' (host)' : ' (guest)'} · drivers ${l.players.length}${l.error ? ` · last error: ${l.error}` : ''}`);
       const pings = [...l.pings.values()];
       if (pings.length) out.push(`- Ping to guests: ${pings.join(', ')} ms`);
+      if (l.dropLog && l.dropLog.length) out.push(`- Taken over by the AI: ${l.dropLog.join(', ')}`);
       if (l.isHost) out.push(`- State checks: ${l.hashChecks} · desyncs: ${l.desyncs}${l.desyncTicks && l.desyncTicks.length ? ` (ticks ${l.desyncTicks.slice(-5).join(', ')})` : ''}`);
     }
     if (g) {

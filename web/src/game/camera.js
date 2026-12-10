@@ -102,7 +102,7 @@ export class CameraRig {
     } else {
       // locked to the car: hood or driver's eyes
       const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-      const off = mode === 2 ? [1.12, 0.35] : [0.99, -0.1];   // driver's eyes: high enough to see the road over the wheel
+      const off = mode === 2 ? [1.12, 0.35] : [1.05, -0.12];   // driver's eyes: high enough to see the road over the wheel and cowl
       // slight yaw lead so the view looks into corners
       const lead = clamp(-(car.yawRate + car.spin) * 0.08, -0.12, 0.12);
       const ch = this.heading + lead;

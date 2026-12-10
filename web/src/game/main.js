@@ -665,12 +665,14 @@ export function createGame(container) {
   const SUB = 1 / 120;
   function simulate(dt) {
     const ctl = state === 'finishing' ? NO_INPUT : input.read();
+    lastCtl = ctl;
     const steps = Math.max(1, Math.ceil(dt / SUB));
     const h = dt / steps;
     for (let i = 0; i < steps; i++) race.step(h, ctl);
     handleEvents();
   }
   const NO_INPUT = { steer: 0, throttle: 0, brake: 0, handbrake: false };
+  let lastCtl = NO_INPUT;   // the player's controls this frame (admin fly mode steers with them on phones)
 
   function handleEvents() {
     const player = race.player;
@@ -852,19 +854,17 @@ export function createGame(container) {
     quali = { laps: 0, best: Infinity, max: 3, rs };
     disposeGhostCar(); ghost = null;
     ui.setTrial(true, Infinity, Infinity);
-    setTimeout(() => quali && ui.banner('QUALIFYING  •  3 LAPS  •  BEST VALID LAP COUNTS', 'info'), 600);
+    setTimeout(() => quali && ui.banner('QUALIFYING  •  3 LAPS  •  BEST LAP COUNTS', 'info'), 600);
     setTimeout(() => quali && ui.banner(''), 3600);
   }
   function onQualiLap(e) {
     recorder.reset();
     audio.lap();
     quali.laps++;
-    if (e.invalid) ui.toast(`LAP ${quali.laps}/${quali.max}  ${formatTime(e.time)}  •  DELETED (track limits)`, 'bad', 2600);
-    else {
-      const pb = e.time < quali.best;
-      if (pb) quali.best = e.time;
-      ui.toast(`LAP ${quali.laps}/${quali.max}  ${formatTime(e.time)}${pb ? '  •  BEST' : ''}`, pb ? 'good' : '', 2600);
-    }
+    // track limits do not count in qualifying: every lap stands
+    const pb = e.time < quali.best;
+    if (pb) quali.best = e.time;
+    ui.toast(`LAP ${quali.laps}/${quali.max}  ${formatTime(e.time)}${pb ? '  •  BEST' : ''}`, pb ? 'good' : '', 2600);
     ui.setTrial(true, Infinity, quali.best);
     if (quali.laps >= quali.max) setTimeout(() => quali && endQuali(), 1200);
   }
@@ -1030,7 +1030,8 @@ export function createGame(container) {
       else if (p.giveBack && p.giveBack.length) {
         const g = p.giveBack[0];
         ui.banner(`GIVE THE PLACE BACK TO ${g.car.code}  •  ${Math.max(0, Math.ceil(g.deadline - race.time))}s`, 'warn');
-      } else if (neutralBanner()) ui.banner(neutralBanner(), 'yellow');
+      } else if (netGame && netGame.waitText) ui.banner(netGame.waitText, 'info');
+      else if (neutralBanner()) ui.banner(neutralBanner(), 'yellow');
       else if (p.blue) ui.banner('BLUE FLAG  •  LET THE LEADERS PASS', 'blue');
       else if (p.stuckTimer > 4) ui.banner(ui.touchMode ? 'TAP ⟲ TO RESET ON TRACK' : 'PRESS R TO RESET ON TRACK', 'info');
       else if (pitHint(p)) ui.banner(pitHint(p), 'info');
@@ -1104,14 +1105,34 @@ export function createGame(container) {
       currentTick: () => (netGame ? netGame.session.tick : 0),
       onUpdate: (l) => ui.renderLobby(lobbyView(l)),
       onStart: (msg) => startNetRace(msg),
-      onInput: (id, k, p, a) => {
-        if (!netGame) { netEarly.push([id, k, p]); return; }
-        netGame.session.receive(id, k, p);
-        if (a !== undefined) netGame.session.remoteAdv.set(id, a);
+      onInput: (id, k, list, a) => {
+        if (!Array.isArray(list)) return;
+        if (!netGame) { list.forEach((p, j) => netEarly.push([id, k + j, p])); return; }
+        const s = netGame.session;
+        if (s.dropped.has(id)) return;   // the AI drives that car now
+        list.forEach((p, j) => s.receive(id, k + j, p));
+        if (a !== undefined) s.remoteAdv.set(id, a);
       },
-      onDrop: (id, k) => { if (netGame) { netGame.drops.push([id, k]); netGame.session.dropHuman(id); const c = race.cars.find((x) => x.id === id); ui.toast(`${c ? c.code : id} LEFT  •  AI TAKES OVER`, 'bad', 3000); } },
-      onDesync: () => { ui.toast('Out of sync with the other players', 'bad', 4000); },
-      onClosed: (reason) => { ui.toast(reason, 'bad', 5000); if (netGame) endNetRace(); ui.renderLobby(lobbyView(lobby)); },
+      confirmedOf: (id) => (netGame ? netGame.session.confirmed.get(id) : null),
+      onDrop: (id, k, why, conf) => {
+        if (!netGame) return;
+        const s = netGame.session;
+        netGame.drops.push([id, k]); s.dropHuman(id);
+        const c = race.cars.find((x) => x.id === id);
+        if (id === s.localId) {
+          // our inputs after `conf` never reached the host: drop them so this race matches everyone else's
+          if (conf != null && !s.forgetAfter(id, conf)) netGame.diverged = true;
+          ui.toast('YOUR CONNECTION WAS TOO SLOW  •  THE AI DRIVES YOUR CAR', 'bad', 6000);
+        }
+        else ui.toast(`${c ? c.code : id} ${why === 'lag' ? 'LAGGING' : 'LEFT'}  •  AI TAKES OVER`, 'bad', 3500);
+      },
+      onDesync: () => { if (netGame && netGame.diverged) return; ui.toast('Out of sync with the other players', 'bad', 4000); },
+      onClosed: (reason) => {
+        ui.toast(reason, 'bad', 5000);
+        // a race without the connection cannot go on (the other cars would stand still): back to the menu
+        if (netGame) { endNetRace(); quitToTitle(); ui.show('lobby'); }
+        ui.renderLobby(lobbyView(lobby));
+      },
       onEnd: () => { if (netGame && state !== 'results') { endNetRace(); quitToTitle(); ui.show('lobby'); } },
     };
   }
@@ -1183,17 +1204,30 @@ export function createGame(container) {
       const wait = s.syncWait();
       if (wait > 0) { netAccum -= TICK; s.stats.syncSkips = (s.stats.syncSkips || 0) + 1; netGame.syncCooldown = 2; }
     }
-    let n = 0;
+    let n = 0, stalled = false;
+    const out = [];   // this frame's inputs go out in one message (fewer, steadier packets)
+    let first = -1, adv;
     while (netAccum >= TICK && n < 10) {
       const me = race.player;
       const ctl = netMenu || state === 'finishing' || me.finished ? NO_INPUT : input.read();
-      if (!s.inputs.get(netGame.session.localId).has(s.tick + s.delay)) {
+      if (!s.dropped.has(s.localId) && !s.inputs.get(s.localId).has(s.tick + s.delay)) {   // taken over by the AI: no more inputs
         const [k, packed] = s.localInput(ctl);
-        lobby.sendInput(s.localId, k, packed, k % 15 === 0 ? s.advantage() : undefined);
+        if (first < 0) first = k;
+        out.push(packed);
+        if (k % 15 === 0) adv = s.advantage();
       }
-      if (!s.advance()) break;   // waiting for a slow peer
+      if (!s.advance()) { stalled = true; break; }   // waiting for a slow peer
       netAccum -= TICK; n++;
     }
+    if (out.length) lobby.sendInput(s.localId, first, out, adv);
+    // waiting for someone: say who; the host hands a car that keeps everybody waiting to the AI
+    const nowMs = performance.now();   // real time: a slow device's frames must not stretch the wait
+    if (!stalled) netGame.stallStart = 0; else if (!netGame.stallStart) netGame.stallStart = nowMs;
+    netGame.stallT = stalled ? (nowMs - netGame.stallStart) / 1000 : 0;
+    // (only drivers still racing: someone who finished may already be on the results screen)
+    const late = stalled && state === 'racing' ? s.humanIds.filter((id) => { const c = race.cars.find((x) => x.id === id); return id !== s.localId && !s.dropped.has(id) && s.confirmed.get(id) <= s.minConfirmed() && c && !c.finished && !c.retired && !c.autopilot; }) : [];
+    netGame.waitText = netGame.stallT > 1 && late.length ? `WAITING FOR ${late.map((id) => (race.cars.find((c) => c.id === id) || {}).code || id).join(', ')}` : '';   // shown by the HUD
+    if (lobby.isHost && netGame.stallT > 6 && late.length) { for (const id of late) lobby.dropPlayer(id, 'lag'); netGame.stallStart = 0; }
     race = s.race;
     const h = s.confirmedHash();
     if (h) lobby.sendHash(h[0], h[1]);
@@ -1381,7 +1415,7 @@ export function createGame(container) {
     get settings() { return settings; },
     get track() { return track; }, get world() { return world; }, ui, input, rig, scene, renderer,
     mirrorRT, mirrorCam, frameHooks, flags, models, audio,
-    get net() { return netGame; }, get lobby() { return lobby; },
+    get net() { return netGame; }, get lobby() { return lobby; }, get controls() { return lastCtl; },
     startRace, togglePause, quitToTitle, finalizeRace,
     dispose() {
       disposed = true;
