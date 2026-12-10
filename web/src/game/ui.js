@@ -129,10 +129,10 @@ const TEMPLATE = `
 <section class="screen title" aria-labelledby="ttl">
   <div class="panel title-panel">
     <header class="logo">
-      <div class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M6 46 L28 12 L34 12 L22 46 Z" fill="#ff3b30"/><path d="M26 46 L48 12 L54 12 L42 46 Z" fill="#fff"/><path d="M4 54h56" stroke="#fff" stroke-width="4" stroke-linecap="round"/></svg></div>
+      <div class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M0 0H50L64 14V64H0Z" fill="#f5d000"/><path d="M10 14h9v9h-9zM28 14h9v9h-9zM19 23h9v9h-9zM37 23h9v9h-9zM10 32h9v9h-9zM28 32h9v9h-9zM19 41h9v9h-9zM37 41h9v9h-9z" fill="#101113"/></svg></div>
       <div>
         <h1 id="ttl">${GAME_TITLE.split(' ')[0]}<span> ${GAME_TITLE.split(' ').slice(1).join(' ')}</span></h1>
-        <p class="tag">Open-wheel racing • 8 cars • one lap record to beat</p>
+        <p class="tag">Open-wheel racing — 8 cars, one lap record to beat</p>
       </div>
     </header>
 

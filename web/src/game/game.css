@@ -538,3 +538,130 @@
 .skinscr { justify-content: flex-start; align-items: stretch; background: linear-gradient(90deg, rgba(6,8,12,.75), rgba(6,8,12,0) 55%) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 .skinscr .sk-panel { width: min(46%, 470px); max-height: 100%; }
 .touch-on .skinscr .sk-panel { width: min(52%, 470px); }
+
+/* ============================================================================================
+   PIT WALL — the game's own look (overrides everything above).
+   Solid ink plates instead of frosted glass, hard edges with one cut corner, signal yellow as the
+   only accent, condensed DIN-style type, timing numbers in monospace, numbered section labels.
+   ============================================================================================ */
+.gx {
+  --ink: #efeadf; --muted: #8e9198; --paper: #efeadf; --coal: #101113; --plate: #16171a; --plate2: #1e2024;
+  --sig: #f5d000; --alert: #e5402a; --accent: #f5d000; --accent2: #f5d000;
+  --panel: rgba(16, 17, 19, 0.92); --line: rgba(239, 234, 223, 0.14);
+  --font: Bahnschrift, "DIN Alternate", "DIN Condensed", "Roboto Condensed", "Arial Narrow", "Segoe UI", sans-serif;
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, "Roboto Mono", "DejaVu Sans Mono", monospace;
+  --cut: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+  --cut-s: polygon(0 0, calc(100% - 7px) 0, 100% 7px, 100% 100%, 0 100%);
+  font-stretch: 87.5%;
+}
+/* nothing slanted, nothing frosted */
+.gx, .gx * { font-style: normal !important; }
+.gx .panel, .gx .screen, .gx .pos, .gx .timer, .gx .minimap, .gx .tower, .gx .t-knob-base { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+
+/* ---- screens and plates */
+.gx .screen { background: rgba(10, 11, 13, .62); }
+.gx .screen.title { background: linear-gradient(90deg, rgba(10,11,13,.94) 0%, rgba(10,11,13,.75) 48%, rgba(10,11,13,0) 78%); }
+.gx .panel { background: var(--coal); border: 0; border-left: 4px solid var(--sig); border-radius: 0; box-shadow: 0 0 0 1px var(--line), 18px 18px 0 -6px rgba(0,0,0,.35); clip-path: var(--cut); }
+.gx .menu-panel h2, .gx .results-panel h2, .gx .panel h2 { font-weight: 700; letter-spacing: .02em; font-size: 34px; text-transform: uppercase; display: flex; align-items: baseline; gap: 10px; }
+.gx .menu-panel h2::before, .gx .results-panel h2::before { content: ''; width: 18px; height: 18px; flex: none; align-self: center; background: var(--sig); clip-path: polygon(0 0, 60% 0, 100% 40%, 100% 100%, 0 100%); }
+.gx .panel h3 { font-family: var(--mono); font-weight: 600; letter-spacing: .08em; }
+
+/* ---- logo */
+.gx .logo-mark { width: 52px; height: 52px; }
+.gx .logo h1 { font-weight: 700; letter-spacing: -.01em; text-transform: uppercase; font-size: clamp(36px, 7.4vh, 62px); }
+.gx .logo h1 span { color: transparent; -webkit-text-stroke: 1.5px var(--paper); }
+.gx .tag { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+
+/* ---- numbered field labels: 01 TRACK, 02 MODE ... */
+.gx .title-panel { counter-reset: fld; }
+.gx .field > label { counter-increment: fld; font-family: var(--mono); font-weight: 600; font-size: 10.5px; letter-spacing: .12em; color: var(--muted); }
+.gx .field > label::before { content: counter(fld, decimal-leading-zero) ' '; color: var(--sig); }
+
+/* ---- segmented controls: flat cells, the chosen one is a yellow block */
+.gx .seg { border-radius: 0; border: 0; gap: 2px; background: transparent; overflow: visible; }
+.gx .seg button { background: var(--plate2); border: 0 !important; font-weight: 600; font-size: 14px; letter-spacing: .02em; padding: 10px 6px; transition: background .12s, color .12s; }
+.gx .seg button:hover { background: #2a2c31; }
+.gx .seg button[aria-checked="true"], .gx .seg button.on, .gx .sk-seg button.on { background: var(--sig); color: var(--coal); }
+.gx .seg button:first-child { clip-path: none; }
+.gx .seg button:last-child { clip-path: var(--cut-s); }
+
+/* ---- buttons: plates with a cut corner; the primary one is signal yellow with an arrow */
+.gx .btn { border-radius: 0; border: 1px solid var(--line); background: var(--plate2); font-weight: 700; font-size: 15px; letter-spacing: .06em; clip-path: var(--cut-s); padding: 12px 22px; }
+.gx .btn:hover { background: var(--paper); color: var(--coal); border-color: var(--paper); }
+.gx .btn.primary { background: var(--sig); color: var(--coal); border-color: var(--sig); box-shadow: none; clip-path: var(--cut); }
+.gx .btn.primary::after { content: ' \2192'; }
+.gx .btn.primary:hover { filter: none; background: var(--paper); border-color: var(--paper); }
+.gx .btn.danger { color: var(--alert); }
+.gx button:focus-visible, .gx .team:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; }
+.gx .menu .btn { text-align: left; }
+.gx .stepper button { border-radius: 0; background: var(--plate2); border: 0; clip-path: var(--cut-s); }
+.gx .stepper button:hover { background: var(--paper); color: var(--coal); }
+.gx .stepper output { font-family: var(--mono); font-weight: 600; }
+.gx .title-panel .title-actions { background: var(--coal); border-top: 1px solid var(--line); padding-top: 12px; }
+.gx .record { font-family: var(--mono); font-size: 11px; }
+.gx .record b { font-family: var(--mono); color: var(--sig); }
+
+/* ---- teams, tiles, tables */
+.gx .team { border-radius: 0; background: var(--plate2); border: 0; border-bottom: 3px solid transparent; }
+.gx .team[aria-checked="true"] { background: #26282d; box-shadow: none; border-bottom-color: var(--tc); }
+.gx .team img { border-radius: 0; }
+.gx .sk-tile, .gx .lb-player, .gx .su-auto { border-radius: 0; }
+.gx .sk-tile.on { border-color: var(--sig); box-shadow: inset 0 -3px 0 var(--sig); }
+.gx .sk-tile i { border-radius: 0; }
+.gx .res-scroll { border-radius: 0; border: 0; border-top: 2px solid var(--sig); }
+.gx .res-table { font-family: var(--mono); font-size: 13px; }
+.gx .res-table th { background: var(--plate); font-family: var(--mono); }
+.gx .res-table tr.me td { background: rgba(245, 208, 0, .14); }
+.gx .res-pos { border-radius: 0; font-family: var(--mono); font-weight: 700; background: var(--plate2); clip-path: var(--cut); }
+.gx .res-pos.p1 { background: var(--sig); color: var(--coal); }
+.gx .su-bar, .gx .su-prog { border-radius: 0; } .gx .su-bar i { background: rgba(245,208,0,.4); } .gx .su-prog i { background: var(--sig); }
+.gx .su-auto.done { border-color: var(--sig); }
+
+/* ---- HUD: timing-screen plates */
+.gx .pos, .gx .lapbox, .gx .timer, .gx .gear, .gx .speed, .gx .revs, .gx .tower, .gx .minimap, .gx .badge, .gx .icon-btn {
+  border-radius: 0; background: rgba(16, 17, 19, .88); border: 0; }
+.gx .pos { border-left: 4px solid var(--sig); clip-path: var(--cut); }
+.gx .pos-n { font-family: var(--mono); font-weight: 700; color: var(--paper); }
+.gx .lapbox, .gx .timer, .gx .speed, .gx .gear { clip-path: var(--cut-s); }
+.gx .lapbox { font-family: var(--mono); font-weight: 600; letter-spacing: .04em; }
+.gx .timer { font-family: var(--mono); font-weight: 600; letter-spacing: 0; border-bottom: 2px solid var(--sig); }
+.gx .lapinfo { font-family: var(--mono); }
+.gx .gear { font-family: var(--mono); font-weight: 700; border-bottom: 3px solid var(--sig); }
+.gx .speed { border-bottom: 3px solid var(--paper); }
+.gx .speed b { font-family: var(--mono); font-weight: 700; letter-spacing: -.03em; }
+.gx .revs i { border-radius: 0; transform: none; width: 10px; }
+.gx .revs i.on.g { background: #3ee07a; box-shadow: none; } .gx .revs i.on.r { background: var(--alert); box-shadow: none; } .gx .revs i.on.b { background: #4aa3ff; box-shadow: none; }
+.gx .tower { border-top: 2px solid var(--sig); }
+.gx .trow { border-radius: 0; font-family: var(--mono); font-weight: 600; font-size: 12.5px; }
+.gx .trow.me { background: var(--sig); } .gx .trow.me, .gx .trow.me .tc, .gx .trow.me .tp, .gx .trow.me .tg { color: var(--coal); }
+.gx .trow i { border-radius: 0; }
+.gx .minimap { border: 0; border-top: 2px solid var(--sig); }
+.gx .icon-btn { font-family: var(--mono); font-weight: 600; clip-path: var(--cut-s); }
+.gx .icon-btn:hover { background: var(--paper); color: var(--coal); }
+.gx .badge { font-family: var(--mono); font-weight: 600; }
+.gx .b-pit { background: var(--sig); color: var(--coal); }
+
+/* ---- messages: banners like marshal boards, toasts like timing pop-ups */
+.gx .banner { border-radius: 0; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; background: var(--coal); border-left: 6px solid var(--paper); clip-path: var(--cut); }
+.gx .banner.info { background: var(--paper); color: var(--coal); border-left-color: var(--sig); }
+.gx .banner.warn { background: var(--alert); color: #fff; border-left-color: var(--coal); animation: none; }
+.gx .banner.yellow { background: var(--sig); color: var(--coal); }
+.gx .toast { border-radius: 0; font-family: var(--mono); font-weight: 600; font-size: clamp(13px, 2.4vh, 20px); letter-spacing: .02em; background: var(--coal); border-left: 4px solid var(--sig); clip-path: var(--cut-s); }
+.gx .toast.good { border-left-color: #3ee07a; } .gx .toast.purple { border-left-color: #b46cff; color: #e0c4ff; } .gx .toast.bad { border-left-color: var(--alert); }
+.gx .cp { border-radius: 0; font-family: var(--mono); background: var(--coal); }
+.gx .lights-msg { font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.gx .lights.go .lights-msg { color: var(--sig); }
+.gx .lamps { border-radius: 0; background: var(--coal); border: 0; border-bottom: 3px solid var(--sig); }
+
+/* ---- touch controls: square pads with a cut corner */
+.gx .tbtn { border-radius: 0; clip-path: var(--cut); font-weight: 700; }
+.gx .tbtn.small { border-radius: 0; }
+.gx .t-knob-base { border-radius: 0; clip-path: var(--cut-s); }
+.gx .t-knob { border-radius: 0; background: var(--paper); clip-path: polygon(20% 0, 100% 0, 100% 80%, 80% 100%, 0 100%, 0 20%); }
+.gx kbd { border-radius: 0; background: var(--paper); box-shadow: 0 2px 0 #6f6b62; font-family: var(--mono); }
+/* the sticky action bar also covers the panel padding below it (no text peeking out) */
+.gx .title-panel .title-actions { box-shadow: 0 40px 0 0 var(--coal); }
+/* narrow segmented controls shrink instead of overflowing */
+.gx .seg button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.touch-on .seg button { padding: 8px 3px; font-size: 12.5px; }
+.gx .seg button { flex: 1 1 auto; }
