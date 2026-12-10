@@ -2,6 +2,7 @@
 import { TEAMS, DIFFICULTY, GAME_TITLE, GRID_SIZE } from './config.js';
 import { TRACKS } from './tracks.js';
 import { SETUP_FIELDS } from './setup.js';
+import { SKIN_PRESETS, SKIN_PATTERNS, SKIN_FINISHES, HELMET_DESIGNS, RIM_FINISHES } from './skins.js';
 import { badgeURL } from './emblems.js';
 import { formatTime, formatGap } from './util.js';
 import { COMPOUNDS, COMPOUND_ORDER } from './tyres.js';
@@ -323,6 +324,7 @@ const TEMPLATE = `
     <div class="title-actions">
       <button class="btn primary" data-act="start">Start race</button>
       <button class="btn" data-act="setupOpen">Car setup</button>
+      <button class="btn" data-act="skinOpen">Skins</button>
       <button class="btn" data-act="lbOpen">Multiplayer</button>
       <button class="btn" data-act="options" aria-expanded="false">Options</button>
       <button class="btn dl-only" data-act="download" title="Save the whole game as one HTML file (plays offline)">Download</button>
@@ -348,6 +350,13 @@ const TEMPLATE = `
   <div class="panel menu-panel su-panel">
     <h2 id="suttl">Car setup <small class="su-track"></small></h2>
     <div class="su-body"></div>
+  </div>
+</section>
+
+<section class="screen skinscr" hidden role="dialog" aria-modal="true" aria-labelledby="skttl">
+  <div class="panel menu-panel sk-panel">
+    <h2 id="skttl">Skins</h2>
+    <div class="sk-body"></div>
   </div>
 </section>
 
@@ -439,7 +448,7 @@ export class UI {
       minimap: q('.minimap'), tower: q('.tower'), revs: q('.revs'), gear: q('.gear'), speed: q('.speed b'),
       bPit: q('.b-pit'), bTow: q('.b-tow'), bCam: q('.b-cam'), banner: q('.banner'), toast: q('.toast'), cp: q('.cp'),
       lights: q('.lights'), lamps: qa('.lamps i'), lightsMsg: q('.lights-msg'),
-      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'), lobby: q('.lobby'), lbBody: q('.lb-body'), setup: q('.setup'), suBody: q('.su-body'), suTrack: q('.su-track'), quali: q('.quali'), qBody: q('.q-body'), champMini: q('.champ-mini'), champTable: q('.champ-table'), againBtn: q('[data-act="again"]'),
+      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'), lobby: q('.lobby'), lbBody: q('.lb-body'), setup: q('.setup'), skin: q('.skinscr'), skBody: q('.sk-body'), suBody: q('.su-body'), suTrack: q('.su-track'), quali: q('.quali'), qBody: q('.q-body'), champMini: q('.champ-mini'), champTable: q('.champ-table'), againBtn: q('[data-act="again"]'),
       lapsVal: q('.laps-val'), recVal: q('.rec-val'), camName: q('.cam-name'), sndName: q('.snd-name'),
       ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'), sensName: q('.sens-name'), padStatus: q('.pad-status'), padMaps: Object.fromEntries(qa('.pad-map').map((el) => [el.dataset.map, el])), musName: q('.mus-name'), musicFile: q('.music-file'), musicPick: q('.music-pick'),
       tyrebox: q('.tyrebox'), tyCmp: q('.tyrebox .cmp'), axF: q('.ax-f'), axR: q('.ax-r'), ttF: q('.tt-f'), ttR: q('.tt-r'),
@@ -529,6 +538,9 @@ export class UI {
       case 'lbOpen': cb.lobby('open'); break;
       case 'download': cb.download && cb.download(); break;
       case 'setupOpen': cb.setup('open'); break;
+      case 'skinOpen': cb.skin('open'); break;
+      case 'skSet': cb.skin('set', { k: b.dataset.k, v: b.dataset.v }); break;
+      case 'skDone': cb.skin('close'); break;
       case 'suStep': cb.setup('step', { field: b.dataset.f, dir: +b.dataset.v }); break;
       case 'suAuto': cb.setup('auto'); break;
       case 'suStop': cb.setup('stop'); break;
@@ -756,6 +768,28 @@ export class UI {
       </div>`;
   }
 
+  /** Skins screen: car paint, driver (helmet, suit) and wheels. v: { skin (null = team livery), team, owner } */
+  renderSkin(v) {
+    const s = v.skin;
+    const cur = s || { color: v.team.color, accent: v.team.accent, pattern: 'team', finish: 'gloss', helmet: v.team.accent, helmetAccent: v.team.color, helmetDesign: 'stripe', suit: v.team.color, rim: '#30343b', rimFinish: 'satin' };
+    const seg = (k, list) => `<div class="seg sk-seg">${list.filter((o) => !o.owner || v.owner).map((o) => `<button data-act="skSet" data-k="${k}" data-v="${o.id}" class="${cur[k] === o.id ? 'on' : ''}" aria-pressed="${cur[k] === o.id}">${o.label}</button>`).join('')}</div>`;
+    const col = (k, label) => `<label class="sk-col"><input type="color" data-skin-color="${k}" value="${cur[k]}"><span>${label}</span></label>`;
+    const tile = (id, name, a, b, on) => `<button class="sk-tile${on ? ' on' : ''}" data-act="skSet" data-k="preset" data-v="${id}"><i style="background:linear-gradient(135deg, ${a} 55%, ${b} 55%)"></i><span>${name}</span></button>`;
+    const presets = [tile('team', 'Team', v.team.color, v.team.accent, !s)]
+      .concat(SKIN_PRESETS.map((p) => tile(p.id, p.name, p.color, p.accent, s && s.color === p.color && s.accent === p.accent && s.pattern === p.pattern)))
+      .concat(v.owner ? [tile('signature', '★ Signature', '#14101f', '#ffcf3a', s && s.pattern === 'signature')] : []);
+    this.el.skBody.innerHTML = `<div class="sk-tiles">${presets.join('')}</div>
+      <h3>Car</h3><div class="sk-row">${col('color', 'Main')}${col('accent', 'Accent')}</div>
+      <div class="sk-lab">Pattern</div>${seg('pattern', SKIN_PATTERNS)}<div class="sk-lab">Paint</div>${seg('finish', SKIN_FINISHES)}
+      <h3>Driver</h3><div class="sk-row">${col('helmet', 'Helmet')}${col('helmetAccent', 'Helmet stripe')}${col('suit', 'Race suit')}</div>
+      <div class="sk-lab">Helmet design</div>${seg('helmetDesign', HELMET_DESIGNS)}
+      <h3>Wheels</h3><div class="sk-row">${col('rim', 'Rims')}</div>${seg('rimFinish', RIM_FINISHES)}
+      <p class="sk-note">Tyre sidewalls keep the compound colours (they tell everybody which tyre you are on). Other players see your skin in multiplayer.</p>
+      <div class="menu"><button class="btn primary" data-act="skDone">Done</button></div>`;
+    // colour pickers: the car repaints when a colour is chosen (not on every drag step)
+    this.el.skBody.onchange = (e) => { const k = e.target.dataset && e.target.dataset.skinColor; if (k) this.cb.skin('set', { k, v: e.target.value }); };
+  }
+
   /** Qualifying screen: AI laps in progress, then the grid. */
   renderQuali(v) {
     if (v.running) { this.el.qBody.innerHTML = `<p class="lb-wait">Your best lap: <b>${isFinite(v.myTime) ? formatTime(v.myTime) : 'no valid lap'}</b></p><p class="lb-wait">The other drivers are qualifying… ${v.done}/${v.total}</p>`; return; }
@@ -900,10 +934,10 @@ export class UI {
 
   // ------------------------------------------------------------- screens
   show(name) {
-    ['title', 'pause', 'results', 'pitmenu', 'lobby', 'setup', 'quali'].forEach((n) => { this.el[n].hidden = n !== name; });
+    ['title', 'pause', 'results', 'pitmenu', 'lobby', 'setup', 'quali', 'skin'].forEach((n) => { this.el[n].hidden = n !== name; });
     const target = name && this.el[name];
     if (target) {
-      const first = target.querySelector('[data-act="start"], [data-act="resume"], [data-act="again"], [data-act="pmDone"], [data-act="qStart"], [data-act="suDone"]');
+      const first = target.querySelector('[data-act="start"], [data-act="resume"], [data-act="again"], [data-act="pmDone"], [data-act="qStart"], [data-act="suDone"], [data-act="skDone"]');
       requestAnimationFrame(() => first && first.focus({ preventScroll: true }));
     } else if (document.activeElement && this.root.contains(document.activeElement)) document.activeElement.blur();
   }

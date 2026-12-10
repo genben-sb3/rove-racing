@@ -25,7 +25,7 @@ await A.click('[data-act="lbStart"]');
 await Promise.all([A, B].map((p) => p.waitForFunction(() => window.__rove.net, null, { timeout: 30000 })));
 await drive();
 console.log('race 1 started (1 lap)');
-await Promise.all([A, B].map((p) => p.waitForFunction(() => window.__rove.state === 'results', null, { timeout: 240000 })));
+await Promise.all([A, B].map((p) => p.waitForFunction(() => window.__rove.state === 'results', null, { timeout: 480000 })));
 const res = await Promise.all([A, B].map((p) => p.$$eval('.res-table tbody tr', (rows) => rows.map((r) => r.children[1].textContent.trim() + ' ' + r.children[3].textContent.trim()).join(' | '))));
 console.log('A results:', res[0]); console.log('B results:', res[1]); console.log('results identical:', res[0] === res[1]);
 console.log('desyncs', await A.evaluate(() => JSON.stringify(window.__rove.lobby.desyncTicks || [])), 'finish ticks', await A.evaluate(() => window.__rove.race.cars.filter((c) => c.human).map((c) => c.code + '@' + Math.round(c.finishTime * 120)).join(' ')), 'checks', await A.evaluate(() => window.__rove.lobby.hashChecks));

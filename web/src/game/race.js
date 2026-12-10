@@ -51,7 +51,7 @@ export class Race {
     const humans = settings.humans && settings.humans.length
       ? settings.humans
       : [{ id: 'player', name: PLAYER.name, code: PLAYER.code, num: PLAYER.num, teamId: settings.teamId, slot: this.trial ? 0 : PLAYER_GRID_SLOT,
-        tc: settings.tc, abs: settings.abs, stab: settings.stab, gearbox: settings.gearbox, startTyre: settings.startTyre, setup: settings.setup }];
+        tc: settings.tc, abs: settings.abs, stab: settings.stab, gearbox: settings.gearbox, startTyre: settings.startTyre, setup: settings.setup, skin: settings.skin }];
     const humanTeams = humans.map((h) => TEAMS.find((t) => t.id === h.teamId) || TEAMS[0]);
     const freeTeams = TEAMS.filter((t) => !humanTeams.includes(t));
     const aiTeams = freeTeams.length ? freeTeams : TEAMS;
@@ -97,6 +97,7 @@ export class Race {
       car.manual = h.gearbox === 'manual';
       car.manualGear = 1;
       car.su = setupFactors(h.setup);
+      car.skin = h.skin || null;          // paint job: visual only, the simulation ignores it
       setup(car, COMPOUNDS[h.startTyre] ? h.startTyre : rainStart('medium'));
       car.pit.plan = car.tyres.compound === 'medium' ? 'hard' : 'medium';
       this.cars.push(car);

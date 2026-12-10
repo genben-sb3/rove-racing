@@ -28,6 +28,8 @@ import { hashRace } from './net/snapshot.js';
 import { repairTime } from './damage.js';
 import { formatTime } from './util.js';
 import { initAdmin } from './admin.js';
+import { initOwner, isOwner } from './owner.js';
+import { SKIN_PRESETS, SIGNATURE_SKIN, cleanSkin } from './skins.js';
 import { DEFAULT_SETUP, clampSetup } from './setup.js';
 import { autoSetup, aiQualifying, conditionsFor } from './autosetup.js';
 import { loadChamp, newChamp, clearChamp, recordRound, driverTable, teamTable, roundTrack } from './champ.js';
@@ -71,6 +73,7 @@ function loadSettings() {
       mode: ['trial', 'champ'].includes(s.mode) ? s.mode : 'race',
       setups: s.setups && typeof s.setups === 'object' ? s.setups : {},
       autoSetup: s.autoSetup === true, quali: s.quali === 'on' ? 'on' : 'off',
+      skin: cleanSkin(s.skin),
       track: TRACKS.some((t) => t.id === s.track) ? s.track : DEFAULT_TRACK,
       tod: s.tod === 'sunset' ? 'sunset' : 'day',
       tiltSens: TILT_DEG[s.tiltSens] ? s.tiltSens : def.tiltSens,
@@ -138,6 +141,7 @@ export function createGame(container) {
     start: () => beginRace(),
     restart: () => { audio.init(); if (netGame || (lobby && lobby.status === 'lobby')) { netBackToLobby(); return; } beginRace(); },
     setup: (act, v) => setupAction(act, v),
+    skin: (act, v) => skinAction(act, v),
     quali: (act) => qualiAction(act),
     champ: (act) => { if (act === 'new') { clearChamp(); syncChamp(); ui.toast('New season: round 1', 'good', 1800); } },
     lobby: (act, v) => lobbyAction(act, v),
@@ -428,7 +432,7 @@ export function createGame(container) {
     disposeModels();
     race = new Race(track, rs || raceSettings());
     race.cars.forEach((car) => {
-      const m = createCarModel(car.team, car.num, { isPlayer: car.isPlayer });
+      const m = createCarModel(car.team, car.num, { isPlayer: car.isPlayer, skin: cleanSkin(car.skin) });
       scene.add(m.root);
       models.set(car.id, m);
       m.update(car, 0.016, 0);
@@ -808,6 +812,32 @@ export function createGame(container) {
     renderSetup();
   }
 
+  // ------------------------------------------------------------------ skins (car, driver, wheels)
+  let skinPreview = false;
+  const teamOf = () => TEAMS.find((t) => t.id === settings.teamId) || TEAMS[0];
+  function renderSkin() { ui.renderSkin({ skin: settings.skin, team: teamOf(), owner: isOwner() }); }
+  function skinAction(act, v) {
+    audio.init();
+    if (act === 'open') { if (state !== 'title') return; skinPreview = true; renderSkin(); ui.show('skin'); return; }
+    if (act === 'close') { skinPreview = false; ui.show('title'); return; }
+    if (act !== 'set') return;
+    const owned = (k, val) => !((k === 'pattern' && val === 'signature') || (k === 'finish' && val === 'holo')) || isOwner();
+    if (v.k === 'preset') {
+      if (v.v === 'team') settings.skin = null;
+      else if (v.v === 'signature') { if (!isOwner()) return; settings.skin = cleanSkin(SIGNATURE_SKIN); }
+      else { const p = SKIN_PRESETS.find((x) => x.id === v.v); if (!p) return; settings.skin = cleanSkin(p); }
+    } else {
+      if (!owned(v.k, v.v)) return;
+      const t = teamOf();
+      const base = settings.skin || cleanSkin({ color: t.color, accent: t.accent });
+      settings.skin = cleanSkin({ ...base, [v.k]: v.v });
+    }
+    saveSettings(settings);
+    cb.settingsChanged(settings, 'skin');
+    if (state === 'title') setupRace();   // repaint the cars on the grid
+    renderSkin();
+  }
+
   // ------------------------------------------------------------------ championship
   function renderChamp(c) {
     if (!c) { ui.renderChamp(null); return; }
@@ -1091,7 +1121,7 @@ export function createGame(container) {
   let netMenu = false;     // pause / pit menu open over a running multiplayer race
   let netAccum = 0;
   let lobby = null;
-  const netProfile = () => ({ teamId: settings.teamId, tc: settings.tc, abs: settings.abs, stab: settings.stab, gearbox: settings.gearbox, startTyre: settings.startTyre, setups: settings.setups });
+  const netProfile = () => ({ teamId: settings.teamId, tc: settings.tc, abs: settings.abs, stab: settings.stab, gearbox: settings.gearbox, startTyre: settings.startTyre, setups: settings.setups, skin: settings.skin });
   const netRaceSettings = () => ({ track: settings.track, laps: settings.laps, difficulty: settings.difficulty, weather: settings.weather, wear: settings.wear, damage: settings.damage, physics: settings.physics });
   const ICE = (() => {
     const list = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun.cloudflare.com:3478' }];
@@ -1165,7 +1195,7 @@ export function createGame(container) {
     const drops = [];
     const pitCmds = [];
     const session = new RollbackSession(race, humanIds, msg.localId, {
-      delay: 3, maxRollback: 60,
+      delay: msg.delay || 3, maxRollback: 60,
       onTick: (r, t) => {
         if (t === msg.startTick) r.start();
         for (const [id, k] of drops) if (k === t) { const c = r.cars.find((x) => x.id === id); if (c) c.autopilot = true; }
@@ -1193,6 +1223,37 @@ export function createGame(container) {
     rig.pos.set(race.player.x + 20, 10, race.player.z + 20); rig.beginTransition(2.6);
     audio.setActive(true);
     updateCockpitVisibility(); updateLineVisibility(); checkPortrait();
+  }
+
+  /**
+   * Visual smoothing of rollback corrections. When a late input moves another car, the simulation jumps;
+   * the model instead keeps showing where the car was heading and slides to the corrected spot within
+   * about a tenth of a second. Only the drawing is offset, never the race. Big jumps (reset, pit) snap.
+   */
+  const smooth = new Map();   // car id -> { x, z, h, vx, vz, yaw, ox, oz, oh }
+  function smoothCorrections(dt) {
+    const s = netGame.session;
+    const rolled = s.stats.rollbacks !== netGame.rbSeen;
+    netGame.rbSeen = s.stats.rollbacks;
+    const simDt = (s.tick - (netGame.tickSeen ?? s.tick)) * TICK;
+    netGame.tickSeen = s.tick;
+    const k = Math.exp(-dt / 0.1);
+    for (const car of race.cars) {
+      if (car.id === s.localId) continue;   // own car: the camera sits on it, it never needs this
+      let st = smooth.get(car.id);
+      if (!st) { st = { ox: 0, oz: 0, oh: 0 }; smooth.set(car.id, st); }
+      else if (rolled && simDt > 0) {
+        // where the car would be without the correction vs. where it is now
+        const ex = st.x + st.vx * simDt, ez = st.z + st.vz * simDt, eh = st.h + st.yaw * simDt;
+        const dx = car.x - ex, dz = car.z - ez, dh = wrapAngle(car.heading - eh);
+        if (dx * dx + dz * dz < 36 && Math.abs(dh) < 0.8) { st.ox -= dx; st.oz -= dz; st.oh -= dh; }
+        else { st.ox = st.oz = st.oh = 0; }
+      }
+      st.ox *= k; st.oz *= k; st.oh *= k;
+      st.x = car.x; st.z = car.z; st.h = car.heading; st.vx = car.vx; st.vz = car.vz; st.yaw = car.yawRate || 0;
+      const m = models.get(car.id);
+      if (m && (st.ox || st.oz || st.oh)) { m.root.position.x += st.ox; m.root.position.z += st.oz; m.root.rotation.y += st.oh; }
+    }
   }
 
   /** Advance the shared race in fixed ticks, sending this driver's input for each. */
@@ -1237,6 +1298,7 @@ export function createGame(container) {
   const netAllDone = () => netHumans().every((c) => c.finished || c.retired || c.autopilot);
   const netWaitingFor = () => netHumans().filter((c) => !(c.finished || c.retired || c.autopilot)).map((c) => c.code).join(', ');
   function endNetRace() {
+    smooth.clear();
     netGame = null; netMenu = false;
   }
 
@@ -1261,6 +1323,11 @@ export function createGame(container) {
     let p = race.player;
     switch (state) {
       case 'title': {
+        if (skinPreview) {   // skins screen: circle close around the player's car
+          rig.updateOrbit(dt, { x: p.x, y: p.y || 0, z: p.z }, 5.6, 1.9);
+          focus.x = p.x; focus.y = p.y || 0; focus.z = p.z;
+          break;
+        }
         rig.updateOrbit(dt, gridCenter, 40);
         focus.x = gridCenter.x; focus.y = gridCenter.y || 0; focus.z = gridCenter.z;
         break;
@@ -1344,6 +1411,7 @@ export function createGame(container) {
       const camPos = camera.position;
       // models + effects
       race.cars.forEach((car) => models.get(car.id).update(car, dt, timeAcc));
+      if (netGame) smoothCorrections(dt);
       syncRaceControl(dt);
       if (state === 'racing' || state === 'finishing' || state === 'countdown') {
         fx.update(dt, race.cars, camPos);
@@ -1441,6 +1509,9 @@ export function createGame(container) {
   };
   void GRID_SIZE;
   initAdmin(api);
+  initOwner().then(({ owner, tried }) => {
+    if (tried) ui.toast(owner ? 'Owner mode on: admin panel (F8) and the Signature skin unlocked' : 'Wrong owner code', owner ? 'good' : 'bad', 4000);
+  });
   api.report = initReport(api);
   if (typeof window !== 'undefined') window.__rove = api;
   return api;

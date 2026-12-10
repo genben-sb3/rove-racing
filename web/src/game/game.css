@@ -520,3 +520,21 @@
 .su-panel, .q-panel { max-height: calc(100% - 24px); overflow-y: auto; }
 .su-panel h2 { margin-bottom: 10px; } .su-auto { padding: 10px 12px; } .su-row { gap: 6px; } .su-lab small { line-height: 1.25; display: block; }
 .su-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .su-actions .btn { flex: 1 1 auto; }
+/* ------------------------------------------------------------ skins */
+.sk-panel { width: min(100%, 560px); max-height: calc(100% - 24px); overflow-y: auto; }
+.sk-panel h3 { margin: 12px 0 6px; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: #9aa3b2; }
+.sk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
+.sk-tile { display: grid; gap: 4px; justify-items: center; padding: 6px 4px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.04); color: inherit; font: inherit; font-size: 11px; cursor: pointer; }
+.sk-tile i { width: 44px; height: 28px; border-radius: 6px; border: 1px solid rgba(255,255,255,.25); }
+.sk-tile.on { border-color: #ffd21f; box-shadow: 0 0 0 1px #ffd21f inset; }
+.sk-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.sk-col { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+.sk-col input { width: 40px; height: 30px; border: 0; padding: 0; background: none; cursor: pointer; }
+.sk-lab { font-size: 11px; color: #9aa3b2; margin: 8px 0 4px; }
+.sk-seg { flex-wrap: wrap; }
+.sk-note { font-size: 11px; color: #9aa3b2; margin: 10px 0 6px; }
+.sk-seg button.on { background: var(--accent); color: #fff; }
+/* skins: side panel on the left so the car turning in the middle stays visible */
+.skinscr { justify-content: flex-start; align-items: stretch; background: linear-gradient(90deg, rgba(6,8,12,.75), rgba(6,8,12,0) 55%) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+.skinscr .sk-panel { width: min(46%, 470px); max-height: 100%; }
+.touch-on .skinscr .sk-panel { width: min(52%, 470px); }

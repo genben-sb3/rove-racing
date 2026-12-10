@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { drawEmblemShape, shade } from './emblems.js';
+import { finishParams } from './skins.js';
 import { createCockpit } from './cockpit.js';
 
 const CARBON = '#15161a';
@@ -238,8 +239,9 @@ function buildShared() {
     const nut = new THREE.CylinderGeometry(0.06, 0.07, 0.06, 6); nut.rotateZ(Math.PI / 2); nut.translate(W / 2 - 0.0, 0, 0);
     const disc = new THREE.CylinderGeometry(R * 0.55, R * 0.55, 0.035, 24); disc.rotateZ(Math.PI / 2); disc.translate(-W * 0.05, 0, 0);
     const caliper = new THREE.BoxGeometry(0.06, 0.16, 0.3); caliper.translate(-W * 0.05, R * 0.38, 0);
-    tint(tyre, '#141416'); [rim, dish, dishB, ...spokes, nut].forEach((g) => tint(g, '#30343b'));
-    return { wheelGeo: merged([tyre, rim, dish, dishB, ...spokes, nut]), brake: merged([disc, caliper]), R, W };
+    tint(tyre, '#141416'); [rim, dish, dishB, ...spokes, nut].forEach((g) => tint(g, '#ffffff'));
+    // tyre and rim apart: the rim takes its colour from the material (skins paint it)
+    return { wheelGeo: merged([tyre]), rimGeo: merged([rim, dish, dishB, ...spokes, nut]), brake: merged([disc, caliper]), R, W };
   };
 
   const texShadow = (() => {
@@ -260,23 +262,56 @@ function buildShared() {
     carbonMat: new THREE.MeshStandardMaterial({ color: CARBON, roughness: 0.42, metalness: 0.45 }),
     metalMat: new THREE.MeshStandardMaterial({ color: '#9aa0a8', roughness: 0.35, metalness: 0.9 }),
     wheelMat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.45 }),
+    rimMat: new THREE.MeshStandardMaterial({ vertexColors: true, color: '#30343b', roughness: 0.62, metalness: 0.45 }),
     discMat: new THREE.MeshStandardMaterial({ color: '#4a4f58', roughness: 0.45, metalness: 0.8 }),
     haloMat: new THREE.MeshStandardMaterial({ color: '#202228', roughness: 0.4, metalness: 0.6 }),
   };
 }
 
 // ------------------------------------------------------------------ livery + decals
-function liveryTexture(team) {
+function liveryTexture(team, skin = null) {
   // canvas x = around the section (0 left flank, 256 spine, 512 right flank, 768 belly), canvas y = along the car
   // (v = 0 at the rear is the bottom row, so the nose is at the top of the canvas)
   const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
   const ctx = c.getContext('2d');
-  const P = team.color, A = team.accent, D = shade(team.color, -0.35);
-  ctx.fillStyle = P; ctx.fillRect(0, 0, 1024, 512);
-  ctx.fillStyle = D; ctx.fillRect(600, 0, 340, 512);                 // lower flanks darker
+  const P = skin ? skin.color : team.color, A = skin ? skin.accent : team.accent, D = shade(P, -0.35);
+  const pattern = skin ? skin.pattern : 'team';
+  ctx.fillStyle = pattern === 'blackout' ? '#15171c' : P; ctx.fillRect(0, 0, 1024, 512);
+  if (pattern === 'signature') { ctx.fillStyle = 'rgba(255,255,255,0.04)'; for (let y = 0; y < 512; y += 6) ctx.fillRect(0, y, 600, 2); }   // fine flake lines
+  if (pattern === 'split') {
+    // nose half in the accent colour, a diagonal cut over the sidepods
+    ctx.fillStyle = A; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(600, 0); ctx.lineTo(600, 190); ctx.lineTo(0, 300); ctx.closePath(); ctx.fill();
+  } else if (pattern === 'fade') {
+    const g = ctx.createLinearGradient(0, 0, 0, 512); g.addColorStop(0, P); g.addColorStop(0.35, P); g.addColorStop(1, A);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 600, 512);
+  }
+  if (pattern !== 'blackout') { ctx.fillStyle = D; ctx.fillRect(600, 0, 340, 512); }   // lower flanks darker
   ctx.fillStyle = CARBON; ctx.fillRect(660, 0, 220, 512);            // carbon belly
-  ctx.fillStyle = A; ctx.fillRect(232, 0, 48, 512);                  // accent stripe along the spine
-  ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(280, 0, 8, 512);
+  if (pattern === 'stripes') {
+    // twin racing stripes over the spine with white pinstripes
+    ctx.fillStyle = A; ctx.fillRect(214, 0, 34, 512); ctx.fillRect(264, 0, 34, 512);
+    ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.fillRect(208, 0, 4, 512); ctx.fillRect(300, 0, 4, 512);
+  } else if (pattern === 'chevron') {
+    ctx.fillStyle = A;
+    for (let y = 40; y < 512; y += 70) { ctx.beginPath(); ctx.moveTo(256, y); ctx.lineTo(330, y + 46); ctx.lineTo(330, y + 66); ctx.lineTo(256, y + 20); ctx.lineTo(182, y + 66); ctx.lineTo(182, y + 46); ctx.closePath(); ctx.fill(); }
+  } else if (pattern === 'blackout') {
+    ctx.fillStyle = A; ctx.fillRect(250, 0, 12, 512);
+    ctx.fillRect(60, 380, 140, 10); ctx.fillRect(312, 380, 140, 10);   // accent flashes on the sidepods
+  } else if (pattern === 'signature') {
+    // the owner's car: gold double pinstripe on the spine, a gold-tipped nose and a lightning bolt per sidepod
+    const g = ctx.createLinearGradient(0, 0, 0, 160); g.addColorStop(0, A); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g; ctx.fillRect(140, 0, 232, 160);
+    ctx.fillStyle = A; ctx.fillRect(240, 0, 6, 512); ctx.fillRect(266, 0, 6, 512);
+    const bolt = (cx) => {
+      ctx.save(); ctx.translate(cx, 300); ctx.fillStyle = A; ctx.shadowColor = A; ctx.shadowBlur = 14;
+      ctx.beginPath(); ctx.moveTo(-10, -120); ctx.lineTo(26, -120); ctx.lineTo(6, -20); ctx.lineTo(30, -20); ctx.lineTo(-24, 120); ctx.lineTo(-6, 10); ctx.lineTo(-30, 10); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    };
+    bolt(110); bolt(402);
+  } else if (pattern === 'team') {
+    ctx.fillStyle = A; ctx.fillRect(232, 0, 48, 512);                  // accent stripe along the spine
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(280, 0, 8, 512);
+  }
   ctx.fillStyle = A; ctx.fillRect(590, 0, 10, 512); ctx.fillRect(20, 0, 10, 512);   // trim lines above the floor
   // sponsor names along both flanks, reading from the rear to the front
   const names = [SPONSORS[(team.num || 1) % 8], SPONSORS[((team.num || 1) + 3) % 8]];
@@ -314,13 +349,15 @@ function decalTexture(draw, w = 128, h = 128) {
 }
 
 // ------------------------------------------------------------------ car
-export function createCarModel(team, num, { isPlayer = false } = {}) {
+export function createCarModel(team, num, { isPlayer = false, skin = null } = {}) {
   if (!shared) shared = buildShared();
   const S = shared;
-  const P = team.color, A = team.accent;
-  const livery = liveryTexture({ ...team, num: num || 1 });
-  const paintMat = new THREE.MeshPhysicalMaterial({ map: livery, roughness: 0.38, metalness: 0.15, clearcoat: 1.0, clearcoatRoughness: 0.12 });
-  const wingMat = new THREE.MeshPhysicalMaterial({ color: P, roughness: 0.4, metalness: 0.15, clearcoat: 0.8, clearcoatRoughness: 0.15 });
+  // a skin (see skins.js) replaces the team colours, the livery pattern and the paint finish
+  const P = skin ? (skin.pattern === 'blackout' ? '#15171c' : skin.color) : team.color, A = skin ? skin.accent : team.accent;
+  const livery = liveryTexture({ ...team, num: num || 1 }, skin);
+  const fin = finishParams(skin ? skin.finish : 'gloss');
+  const paintMat = new THREE.MeshPhysicalMaterial({ map: livery, ...fin });
+  const wingMat = new THREE.MeshPhysicalMaterial({ color: P, ...fin, roughness: Math.max(fin.roughness, 0.25) });
   const accentMat = new THREE.MeshStandardMaterial({ color: A, roughness: 0.45, metalness: 0.2 });
   const ownMats = [paintMat, wingMat, accentMat];
   // (helmetMat joins the list below once it exists)
@@ -349,13 +386,18 @@ export function createCarModel(team, num, { isPlayer = false } = {}) {
 
   // helmet
   const helmet = new THREE.Group();
-  const helmetCol = A === '#ffffff' || A === '#f4f4f4' ? P : A;
-  const helmetGeo = merged([
+  const helmetCol = skin ? skin.helmet : A === '#ffffff' || A === '#f4f4f4' ? P : A;
+  const helmetAcc = skin ? skin.helmetAccent : helmetCol === P ? A : P;
+  const design = skin ? skin.helmetDesign : 'stripe';
+  const hParts = [
     tint(new THREE.SphereGeometry(0.15, 18, 14), helmetCol),
     tint(new THREE.SphereGeometry(0.152, 18, 10, Math.PI * 0.75, Math.PI * 0.5, Math.PI * 0.35, Math.PI * 0.22), '#08090b'),
-    tint(mv(new THREE.TorusGeometry(0.151, 0.012, 6, 24, Math.PI), 0, 0, 0, 0, Math.PI / 2), helmetCol === P ? A : P),
-    tint(mv(new THREE.BoxGeometry(0.42, 0.14, 0.3), 0, -0.14, -0.06), shade(P, -0.5)),
-  ]);
+    tint(mv(new THREE.BoxGeometry(0.42, 0.14, 0.3), 0, -0.14, -0.06), skin ? shade(skin.suit, -0.15) : shade(P, -0.5)),   // shoulders: race suit
+  ];
+  if (design === 'stripe' || design === 'cross') hParts.push(tint(mv(new THREE.TorusGeometry(0.151, 0.012, 6, 24, Math.PI), 0, 0, 0, 0, Math.PI / 2), helmetAcc));
+  if (design === 'cross') hParts.push(tint(new THREE.TorusGeometry(0.151, 0.012, 6, 24, Math.PI), helmetAcc));
+  if (design === 'split') hParts.push(tint(new THREE.SphereGeometry(0.1505, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), helmetAcc));
+  const helmetGeo = merged(hParts);
   const helmetMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.2, clearcoat: 0.8 });
   helmet.add(new THREE.Mesh(helmetGeo, helmetMat));
   helmet.position.set(0, 0.86, -0.1);
@@ -375,10 +417,13 @@ export function createCarModel(team, num, { isPlayer = false } = {}) {
   // ---- cockpit view (player only, shown only from the driver's eyes): see cockpit.js
   const cockpitGroup = new THREE.Group();
   cockpitGroup.visible = false;
-  const cockpitRig = isPlayer ? createCockpit(team, { carbonMat: S.carbonMat, haloMat: S.haloMat, paintMat: wingMat }) : null;
+  const cockpitRig = isPlayer ? createCockpit(skin ? { ...team, color: skin.color, accent: skin.helmetAccent } : team, { carbonMat: S.carbonMat, haloMat: S.haloMat, paintMat: wingMat, suit: skin ? skin.suit : null }) : null;
   if (cockpitRig) { cockpitGroup.add(cockpitRig.group); visual.add(cockpitGroup); }
 
   // wheels: tyre + rim spin, disc / caliper stay with the upright
+  const RIM = { satin: [0.62, 0.45], gloss: [0.25, 0.5], chrome: [0.08, 1] };
+  const rimMat = skin ? new THREE.MeshStandardMaterial({ vertexColors: true, color: skin.rim, roughness: RIM[skin.rimFinish][0], metalness: RIM[skin.rimFinish][1] }) : S.rimMat;
+  if (skin) ownMats.push(rimMat);
   const wheels = [];
   const defs = [['F', 0.78, 1.62, true], ['F', -0.78, 1.62, true], ['R', 0.76, -1.72, false], ['R', -0.76, -1.72, false]];
   for (const [kind, x, z, front] of defs) {
@@ -387,8 +432,9 @@ export function createCarModel(team, num, { isPlayer = false } = {}) {
     pivot.position.set(x, W.R, z);
     const spin = new THREE.Group();
     const tyre = mesh(W.wheelGeo, S.wheelMat);
-    if (x < 0) tyre.rotation.y = Math.PI;   // spokes face outwards on both sides
-    spin.add(tyre);
+    const rimMesh = mesh(W.rimGeo, rimMat);
+    if (x < 0) { tyre.rotation.y = Math.PI; rimMesh.rotation.y = Math.PI; }   // spokes face outwards on both sides
+    spin.add(tyre, rimMesh);
     const brake = mesh(W.brake, S.discMat, false);
     if (x < 0) brake.rotation.y = Math.PI;
     pivot.add(spin, brake);

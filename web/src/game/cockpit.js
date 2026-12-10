@@ -60,7 +60,7 @@ function faceTexture(team) {
   return t;
 }
 
-export function createCockpit(team, { carbonMat, haloMat, paintMat }) {
+export function createCockpit(team, { carbonMat, haloMat, paintMat, suit: suitCol = null }) {
   const P = team.color, A = team.accent;
   const group = new THREE.Group();
   const disposables = [];
@@ -152,9 +152,9 @@ export function createCockpit(team, { carbonMat, haloMat, paintMat }) {
   const armGeos = [];
   for (const sx of [-1, 1]) {
     const arm = new THREE.CylinderGeometry(0.034, 0.044, 0.36, 10); arm.rotateX(Math.PI / 2 - 0.45); arm.translate(sx * 0.21, -0.23, 0.13);
-    armGeos.push(tint(arm, shade(P, -0.6)));
+    armGeos.push(tint(arm, suitCol ? shade(suitCol, -0.15) : shade(P, -0.6)));
     const cuff = new THREE.CylinderGeometry(0.0355, 0.0365, 0.01, 10); cuff.rotateX(Math.PI / 2 - 0.45); cuff.translate(sx * 0.21, -0.085, 0.065);
-    armGeos.push(tint(cuff, shade(P, -0.3)));
+    armGeos.push(tint(cuff, suitCol ? shade(suitCol, 0.15) : shade(P, -0.3)));
   }
   rim.add(new THREE.Mesh(merged(armGeos), suit));
   group.add(wheel);

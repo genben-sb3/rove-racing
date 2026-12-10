@@ -48,12 +48,12 @@ export class CameraRig {
     this.update(0.016, car, 0, true);
   }
 
-  updateOrbit(dt, center, radius = 38) {
+  updateOrbit(dt, center, radius = 38, height = 9) {
     this.time += dt;
     this.orbitAngle += dt * 0.1;
     const a = this.orbitAngle;
     const cy = center.y || 0;
-    this.desired.set(center.x + Math.cos(a) * radius, cy + 9 + Math.sin(this.time * 0.25) * 2.5, center.z + Math.sin(a) * radius);
+    this.desired.set(center.x + Math.cos(a) * radius, cy + height + Math.sin(this.time * 0.25) * height * 0.28, center.z + Math.sin(a) * radius);
     this.desiredLook.set(center.x, cy + 1.2, center.z);
     const k = 1 - Math.exp(-4 * dt);
     this.pos.lerp(this.desired, this.pos.lengthSq() === 0 ? 1 : k);

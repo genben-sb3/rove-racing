@@ -1,12 +1,13 @@
 // Admin panel with cheats for testing (web version). Add-on module: everything goes through the
 // game api (frame hooks, cheated flag); nothing in the simulation is modified.
-// Open with F8 or the "Admin" button in the pause menu. Any cheat marks the session as cheated,
+// Owner only (see owner.js). Open with F8 or the "Admin" button in the pause menu. Any cheat marks the session as cheated,
 // which keeps it out of records, ghosts and career stats.
 import { COMPOUNDS } from './tyres.js';
 import { freshDamage } from './damage.js';
 import { CAR, CHECKPOINT_COUNT } from './config.js';
 import { formatTime } from './util.js';
 import './admin.css';
+import { isOwner, onOwner } from './owner.js';
 
 const LOG_MAX = 400;
 const TELE_HZ = 10;
@@ -472,9 +473,12 @@ export function initAdmin(api) {
   pauseBtn.textContent = 'Admin';
   pauseBtn.title = 'Admin panel (F8)';
   pauseBtn.addEventListener('click', (e) => { e.stopPropagation(); toggle(true); });
+  pauseBtn.hidden = true;   // only on the owner's device
+  onOwner((on) => { pauseBtn.hidden = !on; });
   if (api.ui.el && api.ui.el.pause) api.ui.el.pause.appendChild(pauseBtn);
 
   function toggle(on = panel.hidden) {
+    if (on && !isOwner()) return;
     if (on && api.net) { api.ui.toast('Admin panel is off in multiplayer', 'bad', 1800); return; }
     panel.hidden = !on;
     if (on) {

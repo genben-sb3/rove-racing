@@ -69,6 +69,8 @@ export class Lobby {
       this.players = [{ id: 'h0', name, code: driverCode(name, new Set()), teamId: profile.teamId, host: true, profile }];
       this.status = 'lobby';
       this.update();
+      // round trips already in the lobby: shown next to each name and used to pick the input delay
+      this.pingTimer = setInterval(() => this.sendAll({ t: 'ping', at: performance.now() }), 2000);
     });
     this.peer.on('connection', (conn) => this.acceptGuest(conn));
     this.peer.on('error', (err) => {
@@ -189,23 +191,25 @@ export class Lobby {
     const seed = (Math.random() * 1e9) | 0;
     const humans = this.players.map((p, k) => ({
       id: p.id, name: p.name, code: p.code, num: 3 + k * 7, teamId: p.teamId || (p.profile && p.profile.teamId), slot: HUMAN_SLOTS[k],
-      tc: p.profile.tc, abs: p.profile.abs, stab: p.profile.stab, gearbox: p.profile.gearbox, startTyre: p.profile.startTyre, setup: p.profile.setups ? p.profile.setups[this.settings.track] : undefined,
+      tc: p.profile.tc, abs: p.profile.abs, stab: p.profile.stab, gearbox: p.profile.gearbox, startTyre: p.profile.startTyre, setup: p.profile.setups ? p.profile.setups[this.settings.track] : undefined, skin: p.profile.skin || null,
     }));
     const startTick = Math.round((1.2 + 4 * 0.9 + 0.8 + (seed % 1000) / 1000) * 120);   // lights out
-    const msg = { t: 'start', settings: { ...this.settings, mode: 'race', seed, humans }, startTick };
+    // input delay for everyone (must be the same on every client): a few ticks more on slow connections
+    // means fewer and smaller corrections of the other cars (3 ticks = 25 ms ... 7 ticks = 58 ms)
+    const rtt = Math.max(0, ...[...this.pings.values()].filter((x) => isFinite(x)));
+    const delay = Math.max(3, Math.min(7, 3 + Math.round(rtt / 50)));
+    const msg = { t: 'start', settings: { ...this.settings, mode: 'race', seed, humans }, startTick, delay };
     this.racing = true; this.status = 'racing';
     this.hashes.clear();
     for (const id of this.conns.keys()) this.lastSeen.set(id, performance.now());
     this.sendAll(msg);
     this.opts.onStart({ ...msg, localId: this.localId });
     this.update();
-    this.pingTimer = setInterval(() => this.sendAll({ t: 'ping', at: performance.now() }), 2000);
   }
 
   /** Host: race over, back to the lobby (players who left are removed). */
   backToLobby() {
     this.racing = false;
-    if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
     if (this.isHost) { this.players = this.players.filter((p) => !p.left); this.status = 'lobby'; this.sendAll({ t: 'end' }); this.broadcastLobby(); }
     else { this.status = 'lobby'; this.update(); }
   }

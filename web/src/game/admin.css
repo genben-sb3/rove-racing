@@ -60,3 +60,4 @@
 .adm-flypad[hidden], .gx:has(.pause:not([hidden])) .adm-flypad, .gx:has(.adm:not([hidden])) .adm-flypad { display: none; }
 .adm-flypad button { width: 64px; height: 64px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); background: rgba(10,12,18,.55); color: #fff; font-size: 24px; user-select: none; -webkit-user-select: none; }
 .adm-flypad button.on { background: rgba(255,210,31,.6); color: #111; }
+.adm-pausebtn[hidden] { display: none; }
