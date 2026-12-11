@@ -694,3 +694,9 @@
 .cr-hist { display: grid; gap: 2px; font-size: 12px; } .cr-hist small { font-family: var(--mono); color: var(--sig); }
 .cr-retire { margin-top: 14px; font-size: 12px; padding: 8px 14px; }
 .cr-panel h3 { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 12px 0 6px; }
+
+/* multiplayer: the race goes on behind the pause / pit menu (autopilot drives), so keep it visible */
+.net-menu .screen.pause, .net-menu .screen.pitmenu { background: linear-gradient(90deg, rgba(4,6,10,0) 0%, rgba(4,6,10,.25) 40%, rgba(4,6,10,.72) 100%); backdrop-filter: none; justify-content: flex-end; }
+.net-menu .screen.pause::before { content: 'AUTOPILOT  •  your car drives itself while the menu is open'; position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 6px 14px; border-radius: 4px; background: rgba(4,6,10,.75); color: #ffd21f; font-weight: 800; font-size: 13px; letter-spacing: .06em; white-space: nowrap; }
+.pm-auto { margin: 0 0 12px; padding: 8px 12px; border-left: 3px solid #ffd21f; background: rgba(255,210,31,.08); font-size: 13px; }
+.pm-auto b { color: #ffd21f; margin-right: 6px; letter-spacing: .06em; }

@@ -906,7 +906,7 @@ export class UI {
       const ok = dmg < 0.05;
       return `<button class="pm-fix" data-act="pmFix" data-v="${key}" aria-pressed="${on && !ok}" ${ok ? 'disabled' : ''}><b>${label}</b><small>${ok ? 'no damage' : `${Math.round(dmg * 100)} % damaged · ${on ? `+${secs.toFixed(1)} s` : 'leave as is'}`}</small></button>`;
     };
-    this.el.pmBody.innerHTML = `
+    this.el.pmBody.innerHTML = `${d.autopilot ? '<div class="pm-auto"><b>AUTOPILOT</b> your car drives itself while this menu is open</div>' : ''}
       <div class="pm-h">Tyres for the next stop <small>${d.lapsLeft} lap${d.lapsLeft === 1 ? '' : 's'} to go · track ${Math.round(d.wet * 100)} % wet</small></div>
       <div class="pm-tyres">${tyres}</div>
       <div class="pm-h">Repairs</div>

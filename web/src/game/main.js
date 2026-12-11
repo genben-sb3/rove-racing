@@ -538,8 +538,8 @@ export function createGame(container) {
   function togglePause() {
     if (netGame) {
       // multiplayer: the race never stops; the menu just covers it and the car coasts
-      if (netMenu) { netMenu = false; pmSnapshot = null; ui.show(null); input.capture = true; input.clear(); }
-      else if (state === 'countdown' || state === 'racing') { netMenu = true; input.capture = false; input.clear(); ui.show('pause'); }
+      if (netMenu) { setNetMenu(false); pmSnapshot = null; ui.show(null); input.capture = true; input.clear(); }
+      else if (state === 'countdown' || state === 'racing') { setNetMenu(true); input.capture = false; input.clear(); ui.show('pause'); }
       return;
     }
     if (state === 'paused') {
@@ -617,7 +617,7 @@ export function createGame(container) {
     if (pit.state !== 'none') { ui.toast('Already in the pit box', '', 1200); return; }
     if (netGame) {
       // multiplayer: edit a draft; the choice reaches the shared race as a pit command (see closePitMenu)
-      netMenu = true; input.capture = false; input.clear();
+      setNetMenu(true); input.capture = false; input.clear();
       pmSnapshot = { plan: pit.plan, fixWing: pit.fixWing, fixRear: pit.fixRear, want: pit.want };
       pitDraft = { ...pmSnapshot };
       renderPitMenu(); ui.show('pitmenu');
@@ -646,7 +646,7 @@ export function createGame(container) {
       fixWing: pit.fixWing, fixRear: pit.fixRear,
       wingTime: repairTime(dm, true, false), rearTime: repairTime(dm, false, true),
       stopTime: 2.5 + repairTime(dm, pit.fixWing, pit.fixRear),
-      box: !!pit.want,
+      box: !!pit.want, autopilot: !!netGame,
     });
   }
   function pitMenuAction(act, v) {
@@ -655,19 +655,23 @@ export function createGame(container) {
     if (act === 'pmFix' && v === 'wing') pit.fixWing = !pit.fixWing;
     if (act === 'pmFix' && v === 'rear') pit.fixRear = !pit.fixRear;
     if (act === 'pmBox') pit.want = !pit.want;
+    // multiplayer: every choice reaches the shared race right away, so the autopilot can already take the
+    // car into the pit lane while the menu is still open
+    if (netGame) netGame.sendPit(pit);
     audio.click && audio.click();
     renderPitMenu();
   }
   function closePitMenu(keep) {
     const pit = pitTarget();
-    if (!keep && pmSnapshot && !netGame) Object.assign(pit, pmSnapshot);
+    const before = pmSnapshot;
+    if (!keep && before && !netGame) Object.assign(pit, before);
     pmSnapshot = null;
     if (keep) ui.toast(`Next stop: ${COMPOUNDS[pit.plan].label.toUpperCase()}${pit.want ? '  •  BOX THIS LAP' : ''}`, '', 1600);
     if (netGame) {
-      // the choice is part of the shared race: it goes out as a pit command at an agreed tick
-      if (keep) netGame.sendPit(pit);
+      // the choices already went out as pit commands; discarding sends the old plan back
+      if (!keep && before) netGame.sendPit(before);
       pitDraft = null;
-      netMenu = false; ui.show(null); input.capture = true; input.clear();
+      setNetMenu(false); ui.show(null); input.capture = true; input.clear();
       return;
     }
     beginResume();
@@ -1248,7 +1252,7 @@ export function createGame(container) {
     audio.init(); audio.setMuted(!settings.sound);
     const rs = msg.settings;
     if (rs.track !== track.id) loadTrack(rs.track);
-    netAccum = 0; netMenu = false;
+    netAccum = 0; setNetMenu(false);
     setupRace({ ...rs, localId: msg.localId });
     const humanIds = rs.humans.map((h) => h.id);
     const drops = [];
@@ -1331,7 +1335,7 @@ export function createGame(container) {
     let first = -1, adv;
     while (netAccum >= TICK && n < 30) {
       const me = race.player;
-      const ctl = netMenu || state === 'finishing' || me.finished ? NO_INPUT : input.read();
+      const ctl = state === 'finishing' || me.finished ? NO_INPUT : netMenu ? autopilotCtl() : input.read();
       if (!s.dropped.has(s.localId) && !s.inputs.get(s.localId).has(s.tick + s.delay)) {   // taken over by the AI: no more inputs
         const [k, packed] = s.localInput(ctl);
         if (first < 0) first = k;
@@ -1364,13 +1368,38 @@ export function createGame(container) {
     if (h) lobby.sendHash(h[0], h[1]);
   }
   const INPUT_REPEAT = 10;
+  /**
+   * Multiplayer: the race cannot pause, so while the pause or pit menu is open the car's own AI driver
+   * drives it (a private copy, so the shared race is untouched). Its controls go out like the driver's own
+   * inputs: every client simulates the same thing. It takes over from where the car is and blends onto the
+   * racing line; with a pit call it drives into the pit lane.
+   */
+  let netPilot = null;
+  function autopilotCtl() {
+    const p = race.player;
+    if (!netPilot) {
+      const src = p.ai;
+      if (!src) return NO_INPUT;
+      netPilot = Object.assign(Object.create(Object.getPrototypeOf(src)), src, { ctl: { ...src.ctl }, time: 0, startD: undefined });
+    }
+    netPilot.car = p; netPilot.track = race.track;
+    const c = netPilot.control(TICK, race.cars, 'race');
+    const out = { steer: c.steer, throttle: c.throttle, brake: c.brake, handbrake: false, drs: false, shiftUp: false, shiftDown: false };
+    if (p.manual) { out.shiftUp = p.rpmNorm > 0.96; out.shiftDown = !out.shiftUp && p.gear > 1 && p.rpmNorm < 0.42; }
+    return out;
+  }
+  function setNetMenu(on) {
+    netMenu = on;
+    if (!on) netPilot = null;
+    ui.root.classList.toggle('net-menu', on);
+  }
   const netHumans = () => race.cars.filter((c) => c.human);
   const netConfirmed = () => { const s = netGame.session; s.settle(); return s.minConfirmed() >= s.tick - 1; };
   const netAllDone = () => netHumans().every((c) => c.finished || c.retired || c.autopilot);
   const netWaitingFor = () => netHumans().filter((c) => !(c.finished || c.retired || c.autopilot)).map((c) => c.code).join(', ');
   function endNetRace() {
     smooth.clear();
-    netGame = null; netMenu = false;
+    netGame = null; setNetMenu(false);
   }
 
   // ------------------------------------------------------------------ main loop
