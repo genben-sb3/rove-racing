@@ -54,6 +54,7 @@ void deploySafetyCar(Race& race) {
   car->teamIndex = -1; car->isPlayer = false; car->slot = 99; car->isSafetyCar = true;
   car->place(p.x, p.z, p.heading, std::max(20.0, leader->speed * 0.7));
   car->model = race.cars[0]->model;
+  car->pro = race.cars[0]->pro;
   car->damageOn = false;
   track.query(car->x, car->z, -1, car->q);
   car->hint = car->q.i;

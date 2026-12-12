@@ -7,7 +7,7 @@ const diff = process.argv[2] || 'normal';
 const laps = Number(process.argv[3] || 3);
 const track = buildTrack(trackById(process.argv[4] || 'park'));
 const weather = process.argv[5] || 'dry';
-const race = new Race(track, { laps, difficulty: diff, teamId: 'vortex', seed: 5, weather });
+const race = new Race(track, { laps, difficulty: diff, teamId: 'vortex', seed: 5, weather, physics: process.env.PHYS || 'sim' });
 race.start();
 const counts = { wall: 0, car: 0, respawn: 0, wallStrong: 0, carStrong: 0 };
 const surf = {};

@@ -224,7 +224,7 @@ const TEMPLATE = `
       <div class="field">
         <label id="lbl-physics">Physics</label>
         <div class="seg" role="radiogroup" aria-labelledby="lbl-physics" data-seg="physics">
-          <button role="radio" data-v="sim">Simulation</button><button role="radio" data-v="arcade">Arcade</button>
+          <button role="radio" data-v="arcade" title="Forgiving: the car follows the steering">Easy</button><button role="radio" data-v="sim" title="Tyre physics with a helping hand: slides can be caught">Standard</button><button role="radio" data-v="pro" title="Realistic: load transfer, load-sensitive tyres, less steering help, kart solid axle">Simulator</button>
         </div>
       </div>
       <div class="field no-touch">

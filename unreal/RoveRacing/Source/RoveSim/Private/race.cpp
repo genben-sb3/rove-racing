@@ -38,6 +38,7 @@ Race::Race(const Track& tr, const RaceSettings& s)
   const double fuel = trial ? PHYS.fuelReserve + 0.5 : laps * PHYS.fuelPerLap + PHYS.fuelReserve;
   auto setup = [&](Car& car, Compound c) {
     car.model = model;
+    car.pro = s.physics == "pro";   // Simulator mode
     car.tyres = freshTyres(c, car.isPlayer ? 74 : 72);
     car.wearMult = wearMult;
     car.fuel = fuel;

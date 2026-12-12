@@ -22,7 +22,7 @@ struct RaceSettings {
   std::string teamId = "vortex";
   std::string mode = "race";           // race | trial
   uint32_t seed = 1337;
-  std::string physics = "sim";         // sim | arcade
+  std::string physics = "sim";         // sim | arcade | pro (Simulator mode)
   bool tc = true, abs = true, stab = true, damage = true;
   std::string wear = "race";           // off | real | race
   std::string startTyre = "";          // soft | medium | hard | inter | wet; empty = medium, or rain tyres on a wet track

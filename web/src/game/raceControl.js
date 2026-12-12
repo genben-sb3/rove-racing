@@ -72,6 +72,7 @@ function deploySafetyCar(race) {
   const car = new Car({ id: 'safety', name: 'Safety Car', code: 'SC', num: 0, team: SAFETY_CAR_TEAM, isPlayer: false, slot: 99, isSafetyCar: true });
   car.place(p.x, p.z, p.heading, Math.max(20, leader.speed * 0.7));
   car.model = race.cars[0].model;
+  car.pro = race.cars[0].pro;
   car.damageOn = false;
   car.q = track.query(car.x, car.z, -1, car.q);
   car.hint = car.q.i;

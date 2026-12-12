@@ -35,11 +35,13 @@ export class Race {
     this.rand = mulberry32((settings.seed || 1337) + 99);
     // realism settings
     const model = settings.physics === 'arcade' ? 'arcade' : 'sim';
+    const pro = settings.physics === 'pro';   // Simulator mode: the sim model with the realism layer (physics.js)
     this.wearMult = this.trial ? 0 : wearMultiplier(settings.wear || 'race', this.laps);
     const fuel = this.trial ? PHYS.fuelReserve + 0.5 : this.laps * PHYS.fuelPerLap + PHYS.fuelReserve;
     const damageOn = settings.damage !== false;
     const setup = (car, compound) => {
       car.model = model;
+      car.pro = pro;
       car.tyres = freshTyres(compound, car.human ? 74 : 72);
       car.wearMult = this.wearMult;
       car.fuel = fuel;

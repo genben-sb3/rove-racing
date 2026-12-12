@@ -11,7 +11,7 @@ import { AIDriver } from '../src/game/ai.js';
 const latency = +(process.argv[2] || 12), seconds = +(process.argv[3] || 40);
 const trackId = process.argv[4] || 'park', weather = process.argv[5] || 'dry';
 const track = buildTrack(trackById(trackId));
-const settings = { laps: 3, difficulty: 'normal', seed: 77, weather, wear: 'race',
+const settings = { laps: 3, difficulty: 'normal', seed: 77, weather, wear: 'race', physics: process.env.PHYS || 'sim',
   humans: [{ id: 'h0', name: 'Anna', code: 'ANN', num: 3, teamId: 'vortex', slot: 5 }, { id: 'h1', name: 'Ben', code: 'BEN', num: 8, teamId: 'nova', slot: 6 }] };
 const START = 60;   // tick at which the lights go out
 const onTick = (race, t) => { if (t === START) race.start(); };
