@@ -567,6 +567,7 @@ function buildKartShared() {
   // frame: two main rails, cross members, steering column, axle
   const frame = merged([
     ...tube([[0.22, 0.06, 0.72], [0.28, 0.06, 0.3], [0.32, 0.06, -0.3], [0.3, 0.07, -0.62]]),
+    ...tube([[-0.36, 0.1, 0.62], [-0.38, 0.13, 0.86], [0.38, 0.13, 0.86], [0.36, 0.1, 0.62]], 0.014),   // front bumper loop
     ...tube([[-0.22, 0.06, 0.72], [-0.28, 0.06, 0.3], [-0.32, 0.06, -0.3], [-0.3, 0.07, -0.62]]),
     rod([-0.22, 0.06, 0.72], [0.22, 0.06, 0.72]), rod([-0.28, 0.06, 0.3], [0.28, 0.06, 0.3]), rod([-0.32, 0.06, -0.3], [0.32, 0.06, -0.3]),
     rod([-0.5, 0.06, 0.5], [0.5, 0.06, 0.5], 0.014),                    // front stub axle beam
@@ -603,7 +604,16 @@ function buildKartShared() {
     ...tube([[-0.42, 0.3, -0.38], [-0.5, 0.36, -0.2], [-0.5, 0.34, 0.0]], 0.022),
     mv(new THREE.CylinderGeometry(0.05, 0.05, 0.28, 12), -0.5, 0.33, 0.12, Math.PI / 2),   // silencer
     mv(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 20), 0.3, 0.14, -0.56, 0, 0, Math.PI / 2),   // brake disc
+    mv(new THREE.CylinderGeometry(0.09, 0.09, 0.012, 24), -0.24, 0.14, -0.56, 0, 0, Math.PI / 2),  // axle sprocket
+    mv(new THREE.BoxGeometry(0.012, 0.02, 0.17), -0.25, 0.22, -0.49), mv(new THREE.BoxGeometry(0.012, 0.02, 0.17), -0.25, 0.08, -0.49),  // chain
+    rod([-0.12, 0.08, 0.66], [-0.12, 0.12, 0.56], 0.012), rod([0.12, 0.08, 0.66], [0.12, 0.12, 0.56], 0.012),  // pedals
   ]);
+  // radiator on its stays left of the seat (water-cooled shifter engine)
+  const radiator = merged([
+    mv(new THREE.BoxGeometry(0.05, 0.3, 0.26), 0.34, 0.36, -0.12),
+    rod([0.3, 0.07, -0.2], [0.33, 0.22, -0.16], 0.01), rod([0.3, 0.07, -0.05], [0.33, 0.22, -0.08], 0.01),
+  ]);
+  const chainGuard = mv(new THREE.BoxGeometry(0.04, 0.2, 0.24), -0.29, 0.16, -0.48);
   // driver: torso, legs forward to the pedals, arms to the wheel (suit colour comes from the material)
   const driver = merged([
     mv(new THREE.BoxGeometry(0.34, 0.4, 0.22), 0, 0.42, -0.24, -0.28),
@@ -626,10 +636,11 @@ function buildKartShared() {
     return { wheelGeo: merged([tyre]), rimGeo: merged([rim, dish, hub]), R, W };
   };
   return {
-    frame, nose, panel, podL, podR, bumper, seat, engine, driver, swGeo,
+    frame, nose, panel, podL, podR, bumper, seat, engine, driver, swGeo, radiator, chainGuard,
     wheelF: wheel(0.13, 0.13), wheelR: wheel(0.14, 0.2),
     plasticMat: new THREE.MeshStandardMaterial({ color: '#202227', roughness: 0.7, metalness: 0.05 }),
     chromeMat: new THREE.MeshStandardMaterial({ color: '#c9ced6', roughness: 0.25, metalness: 0.95 }),
+    radiatorMat: new THREE.MeshStandardMaterial({ color: '#5d636b', roughness: 0.55, metalness: 0.7 }),
   };
 }
 
@@ -649,7 +660,8 @@ function createKartModel(team, num, { isPlayer = false, skin = null } = {}) {
   const visual = new THREE.Group();
   root.add(visual);
   const mesh = (g, m, shadow = true) => { const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = false; return o; };
-  visual.add(mesh(K.frame, frameMat), mesh(K.nose, paintMat), mesh(K.panel, accentMat, false), mesh(K.seat, K.plasticMat, false), mesh(K.engine, K.chromeMat, false));
+  visual.add(mesh(K.frame, frameMat), mesh(K.nose, paintMat), mesh(K.panel, accentMat, false), mesh(K.seat, K.plasticMat, false), mesh(K.engine, K.chromeMat, false),
+    mesh(K.radiator, K.radiatorMat, false), mesh(K.chainGuard, K.plasticMat, false));
   const parts = { wingL: new THREE.Group(), wingR: new THREE.Group(), rear: new THREE.Group() };
   parts.wingL.add(mesh(K.podL, paintMat)); parts.wingR.add(mesh(K.podR, paintMat)); parts.rear.add(mesh(K.bumper, K.plasticMat));
   visual.add(parts.wingL, parts.wingR, parts.rear);
@@ -737,7 +749,8 @@ function createKartModel(team, num, { isPlayer = false, skin = null } = {}) {
       const slope = car.q ? car.q.slope || 0 : 0;
       // a kart has no suspension: only a little chassis flex, and the inside rear lifts in fast corners
       const pitch = Math.max(-0.03, Math.min(0.03, -car.accelLong * 0.002)) - Math.atan(slope);
-      const roll = Math.max(-0.05, Math.min(0.05, -car.accelLat * 0.0022));
+      const lean = car.accelLat > 0 ? 1 : car.accelLat < 0 ? -1 : 0;
+      const roll = Math.max(-0.03, Math.min(0.03, -car.accelLat * 0.0012)) - lean * (car.liftR || 0) * 0.07;
       visual.rotation.x += (pitch - visual.rotation.x) * Math.min(1, 12 * dt);
       visual.rotation.z += (roll - visual.rotation.z) * Math.min(1, 12 * dt);
       const rough = car.surface === 'curb' ? 0.014 : car.surface === 'grass' || car.surface === 'gravel' ? 0.022 : 0.002;

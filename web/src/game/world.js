@@ -646,10 +646,24 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
 
   // tyre walls on the outside of corners (instanced)
   const tyreSpots = [];
+  const kart = track.vehicle === 'kart';   // kart circuit: tyre stacks along the whole barrier line, smaller buildings
   sides((sd) => {
     const arr = sd < 0 ? track.gravelL : track.gravelR;
     let carry = 0;
     for (let i = 0; i < N; i++) {
+      if (kart) {
+        // a closed wall of stacks: several per track sample, 0.7 m apart, in front of the barrier
+        if (sd > 0 && inPitParallel(i)) continue;
+        const j = (i + 1) % N, n = Math.max(1, Math.round(track.segLen[i] / 0.7));
+        const latI = sd * ((sd < 0 ? barL[i] : barR[i]) - 0.4), latJ = sd * ((sd < 0 ? barL[j] : barR[j]) - 0.4);
+        for (let k = 0; k < n; k++) {
+          const t = k / n;
+          const x0 = track.cx[i] + track.nx[i] * latI, z0 = track.cz[i] + track.nz[i] * latI;
+          const x1 = track.cx[j] + track.nx[j] * latJ, z1 = track.cz[j] + track.nz[j] * latJ;
+          tyreSpots.push([x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, i]);
+        }
+        continue;
+      }
       if (arr[i] < 3) { carry = 0; continue; }
       carry += track.segLen[i];
       if (carry < 1.15) continue;
@@ -671,7 +685,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     inst.castShadow = false; inst.receiveShadow = true;
     root.add(inst);
   } else if (tyreSpots.length) {
-    const tyreGeo = new THREE.CylinderGeometry(0.52, 0.52, 0.36, 14);
+    const tyreGeo = kart ? new THREE.CylinderGeometry(0.33, 0.33, 0.24, 12) : new THREE.CylinderGeometry(0.52, 0.52, 0.36, 14);
     const tyreMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
     const inst = new THREE.InstancedMesh(tyreGeo, tyreMat, tyreSpots.length * 3);
     const cols = ['#1a1a1c', '#f2f2f2', '#1a1a1c', '#e53935', '#1a1a1c', '#1f6bff'];
@@ -680,9 +694,10 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     tyreSpots.forEach(([x, z, i], k) => {
       for (let h = 0; h < 3; h++) {
         q.setFromEuler(new THREE.Euler((rand() - 0.5) * 0.08, rand() * 3, (rand() - 0.5) * 0.08));
-        m4.compose(new THREE.Vector3(x + (rand() - 0.5) * 0.1, track.h[i] + 0.2 + h * 0.37, z + (rand() - 0.5) * 0.1), q, new THREE.Vector3(1, 1, 1));
+        m4.compose(new THREE.Vector3(x + (rand() - 0.5) * 0.1, track.h[i] + (kart ? 0.13 + h * 0.25 : 0.2 + h * 0.37), z + (rand() - 0.5) * 0.1), q, new THREE.Vector3(1, 1, 1));
         inst.setMatrixAt(n, m4);
-        inst.setColorAt(n, c.set(cols[Math.floor(i / 6 + h) % cols.length]));
+        // kart circuits: the top tyre of every stack painted, alternating red and white blocks
+        inst.setColorAt(n, c.set(kart ? (h === 2 ? (Math.floor(k / 4) % 2 ? '#e53935' : '#f2f2f2') : '#1a1a1c') : cols[Math.floor(i / 6 + h) % cols.length]));
         n++;
       }
     });
@@ -708,12 +723,13 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   const bayLen = (2 * PIT.boxU) / bays;
   TEAMS.forEach((team, k) => {
     const u = -PIT.boxU + bayLen * (k + 0.5);
-    const g = new THREE.BoxGeometry(11, 5.6, bayLen - 0.2);
-    const p = track.pointAt(u, garageLat);
+    const gw = kart ? 7 : 11, gh = kart ? 3.4 : 5.6;   // kart paddock boxes are smaller
+    const g = new THREE.BoxGeometry(gw, gh, bayLen - 0.2);
+    const p = track.pointAt(u, garageLat - (kart ? 2 : 0));
     const front = new THREE.MeshStandardMaterial({ map: garageTexture(team, k, theme.wall), roughness: 0.7 });
     const side = new THREE.MeshStandardMaterial({ color: theme.building, roughness: 0.85 });
     const m = new THREE.Mesh(g, [front, side, new THREE.MeshStandardMaterial({ color: theme.roof }), side, side, side]);
-    m.position.set(p.x, 2.8 + p.y, p.z); m.rotation.y = p.heading;
+    m.position.set(p.x, gh / 2 + p.y, p.z); m.rotation.y = p.heading;
     m.castShadow = true; m.receiveShadow = true;
     root.add(m);
     // painted pit box on the lane
@@ -728,12 +744,13 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   // race control tower behind the garages
   const towerLat = garageLat + 17;
   const towerMats = [new THREE.MeshStandardMaterial({ map: T.glass, roughness: 0.2, metalness: 0.4 }), ...Array(5).fill(0).map(() => new THREE.MeshStandardMaterial({ color: theme.tower, roughness: 0.8 }))];
-  const tower = new THREE.Mesh(new THREE.BoxGeometry(14, 17, 60), towerMats);
-  const tp = track.pointAt(0, towerLat);
-  tower.position.set(tp.x, 8.5 + tp.y, tp.z); tower.rotation.y = tp.heading; tower.castShadow = true; tower.receiveShadow = true;
+  const tdim = kart ? [8, 7, 24] : [14, 17, 60];   // race control: a small two-storey building at a kart track
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(tdim[0], tdim[1], tdim[2]), towerMats);
+  const tp = track.pointAt(0, towerLat - (kart ? 8 : 0));
+  tower.position.set(tp.x, tdim[1] / 2 + tp.y, tp.z); tower.rotation.y = tp.heading; tower.castShadow = true; tower.receiveShadow = true;
   root.add(tower);
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(16, 0.6, 62), new THREE.MeshStandardMaterial({ color: '#2a2d36' }));
-  deck.position.set(tp.x, 17.3 + tp.y, tp.z); deck.rotation.y = tp.heading; root.add(deck);
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(tdim[0] + 2, 0.6, tdim[2] + 2), new THREE.MeshStandardMaterial({ color: '#2a2d36' }));
+  deck.position.set(tp.x, tdim[1] + 0.3 + tp.y, tp.z); deck.rotation.y = tp.heading; root.add(deck);
 
   // ---------------- start gantry + lights
   const gantry = new THREE.Group();
