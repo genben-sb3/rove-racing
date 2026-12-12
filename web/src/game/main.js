@@ -24,7 +24,7 @@ import { compoundsUsed, TL_FREE } from './rules.js';
 import { stintLaps } from './pit.js';
 import { Lobby } from './net/lobby.js';
 import { RollbackSession, TICK } from './net/rollback.js';
-import { hashRace } from './net/snapshot.js';
+import { hashRace, saveRace, loadRace } from './net/snapshot.js';
 import { repairTime } from './damage.js';
 import { formatTime } from './util.js';
 import { initAdmin } from './admin.js';
@@ -32,7 +32,7 @@ import { initOwner, isOwner } from './owner.js';
 import { SKIN_PRESETS, SIGNATURE_SKIN, cleanSkin } from './skins.js';
 import { DEFAULT_SETUP, clampSetup } from './setup.js';
 import { autoSetup, aiQualifying, conditionsFor } from './autosetup.js';
-import { loadCareer, newCareer, clearCareer, careerRaceSettings, recordCareerRace, careerView, nextSeason, SERIES } from './career.js';
+import { loadCareer, newCareer, clearCareer, careerRaceSettings, recordCareerRace, careerView, nextSeason, markRead, SERIES } from './career.js';
 import { loadChamp, newChamp, clearChamp, recordRound, driverTable, teamTable, roundTrack } from './champ.js';
 
 // Saved data from before the rename (apexline.*) is carried over once.
@@ -119,6 +119,7 @@ export function createGame(container) {
     reset: () => resetPlayer(),
     mute: () => toggleSound(),
     pitPlan: () => openPitMenu(),
+    flashback: () => flashback(),
   });
   input.mode = settings.controls;
   input.autoGas = settings.autoGas;
@@ -157,6 +158,7 @@ export function createGame(container) {
     touch: (k, on) => input.setTouch(k, on),
     swipe: (v) => input.setSwipe(v),
     reset: () => resetPlayer(),
+    flashback: () => flashback(),
     pitPlan: () => openPitMenu(),
     pitMenuAction: (act, v) => pitMenuAction(act, v),
     pitMenuClose: (keep) => closePitMenu(keep),
@@ -447,7 +449,8 @@ export function createGame(container) {
   }
   function setupRace(rs = null) {
     disposeModels();
-    race = new Race(track, rs || raceSettings());
+    const settingsUsed = rs || raceSettings();
+    race = new Race(track, settingsUsed);
     race.cars.forEach((car) => {
       const m = createCarModel(car.team, car.num, { isPlayer: car.isPlayer, skin: cleanSkin(car.skin) });
       scene.add(m.root);
@@ -460,6 +463,7 @@ export function createGame(container) {
     recorder.reset();
     racingLine.reset();
     resetCorners();
+    resetFlashbacks(settingsUsed);
     ghost = race.trial ? loadGhost(storeSuffix) : null;
     if (race.trial) spawnGhostCar(); else disposeGhostCar();
     ui.setTrial(race.trial, ghost ? ghost.time : Infinity, loadTrialBest());
@@ -522,9 +526,9 @@ export function createGame(container) {
   // un-pausing gives the driver three seconds before the race runs again
   const RESUME_SECONDS = 3;
   let resumeT = 0;
-  function beginResume() {
+  function beginResume(seconds = RESUME_SECONDS) {
     state = 'resume';
-    resumeT = RESUME_SECONDS;
+    resumeT = seconds;
     ui.show(null);
     ui.setResume(resumeT);
     input.calibrateTilt();
@@ -677,6 +681,44 @@ export function createGame(container) {
     beginResume();
   }
 
+  // ---- flashback (single player): rewind the race a few seconds after a mistake, a few times per race.
+  // The race is saved twice a second (the same snapshots the multiplayer rollback uses); a flashback loads
+  // the one about four seconds back and gives a short countdown before the race runs again.
+  const FB_EVERY = 0.5, FB_KEEP = 12, FB_BACK = 4;
+  const fb = { snaps: [], left: 0, used: 0, next: 0 };
+  function resetFlashbacks(rs) {
+    fb.snaps = []; fb.used = 0; fb.next = 0;
+    fb.left = netGame || race.trial ? 0 : Math.max(0, rs && rs.flashbacks != null ? rs.flashbacks : 3);
+    ui.setFlashbacks(fb.left);
+  }
+  function recordFlashback() {
+    if (!fb.left || race.state !== 'racing' || race.time < fb.next || race.player.finished) return;
+    fb.next = race.time + FB_EVERY;
+    fb.snaps.push({ t: race.time, snap: saveRace(race) });
+    while (fb.snaps.length && fb.snaps[0].t < race.time - FB_KEEP) fb.snaps.shift();
+  }
+  function flashback() {
+    if (netGame || quali || !race || state !== 'racing' || !fb.left || race.player.finished) return;
+    const want = race.time - FB_BACK;
+    let k = fb.snaps.length - 1;
+    while (k > 0 && fb.snaps[k].t > want) k--;
+    const pick = fb.snaps[k];
+    if (!pick || race.time - pick.t < 1) { ui.toast('Nothing to rewind yet', '', 1200); return; }
+    race = loadRace(pick.snap);
+    race.drainEvents();
+    fb.snaps.length = k;   // the rewound future is gone (this snapshot is taken again when the race runs)
+    fb.next = race.time;
+    fb.left--; fb.used++;
+    ui.setFlashbacks(fb.left);
+    fx.reset();
+    rig.snapTo(race.player);
+    racingLine.reset();
+    audio.beep(700, 0.15, 0.15); vibrate(30);
+    ui.toast(`FLASHBACK  •  ${fb.left} left`, 'purple', 1800);
+    prevState = 'racing'; state = 'paused';
+    beginResume(1.5);
+  }
+
   function resetPlayer() {
     if (state !== 'racing' || race.player.finished) return;
     race.respawn(race.player);
@@ -695,6 +737,7 @@ export function createGame(container) {
     const steps = Math.max(1, Math.ceil(dt / SUB));
     const h = dt / steps;
     for (let i = 0; i < steps; i++) race.step(h, ctl);
+    recordFlashback();
     handleEvents();
   }
   const NO_INPUT = { steer: 0, throttle: 0, brake: 0, handbrake: false };
@@ -865,7 +908,11 @@ export function createGame(container) {
   // ------------------------------------------------------------------ career
   let careerRun = false;       // the current / next race is a career round
   let retireArmed = false;
-  function renderCareer() { const c = loadCareer(); ui.renderCareer(c ? { ...careerView(c), confirmRetire: retireArmed } : null); }
+  function renderCareer() {
+    const c = loadCareer();
+    ui.renderCareer(c ? { ...careerView(c), confirmRetire: retireArmed } : null);
+    if (c) markRead(c);   // shown once as new, then read
+  }
   function careerAction(act, v = {}) {
     audio.init();
     if (act === 'open') { retireArmed = false; renderCareer(); ui.show('career'); return; }
@@ -925,7 +972,8 @@ export function createGame(container) {
         if (!r || ui.el.setup.hidden) return;   // stopped or the screen was closed
       }
     }
-    if (settings.quali === 'on' && mode !== 'trial') { startQuali(); return; }
+    const fixedGrid = careerRun && (raceSettings().gridOrder || []).length;   // a weekend event sets the grid
+    if (settings.quali === 'on' && mode !== 'trial' && !fixedGrid) { startQuali(); return; }
     startRace();
   }
   function startQuali() {
@@ -1058,12 +1106,17 @@ export function createGame(container) {
     renderChamp(champRace ? champ : null);
     ui.el.champTable.hidden = !(champRace && champ);
     ui.setText(ui.el.againBtn, champRace ? (champ && champ.done ? 'New season' : 'Next round') : 'Race again');
+    ui.showCareerResult(null);
     if (careerRace) {
       let cr = loadCareer();
       if (cr && !cr.champ.done && cr.champ.calendar[cr.champ.round].track === track.id && !flags.cheated) {
-        const info = recordCareerRace(cr, track.id, results, race.gridPole || null);
+        const wx = race.weather;
+        const info = recordCareerRace(cr, track.id, results, race.gridPole || null, {
+          grid: p.slot + 1, tl: p.tlCount || 0, flashbacks: fb.used, tyreLeft: Math.min(p.tyres.wearF, p.tyres.wearR),
+          wet: !!wx && (wx.mode === 'rain' || wx.mode === 'wet' || wx.wetAvg > 0.3), trackName: track.profile.name,
+        });
         cr = loadCareer();
-        ui.el.resMsg.textContent += ` Team target P${info.goal}: ${info.pos <= info.goal ? 'beaten' : 'missed'} (reputation ${info.delta >= 0 ? '+' : ''}${info.delta}).`;
+        ui.showCareerResult(info);
         if (info.seasonOver) ui.toast(`Season over: championship P${info.champPos}`, 'good', 3500);
       }
       if (cr) { renderChamp(cr.champ); ui.el.champTable.hidden = false; }
@@ -1274,6 +1327,7 @@ export function createGame(container) {
         lobby.sendPitCmd(cmd);
       },
     };
+    fb.left = 0; ui.setFlashbacks(0);   // no flashbacks in a shared race
     lobby.onPitCmd = (cmd) => { pitCmds.push(cmd); if (cmd.k < session.tick) session.rollbackFrom = Math.min(session.rollbackFrom, cmd.k); };
     for (const [id, k, p] of netEarly) session.receive(id, k, p);
     netEarly = [];
@@ -1554,15 +1608,12 @@ export function createGame(container) {
 
   // adaptive quality (Auto mode only): dynamic resolution in both directions, then shadows / mirrors
   let goodTime = 0;
-  const perf = { fps: 0 };   // last measured frame rate (Problem Report, FPS display)
   function monitor() {
     if (state === 'title' || state === 'paused') { fpsAcc = 0; fpsFrames = 0; return; }
     fpsAcc += frameReal; fpsFrames++;
     if (fpsAcc < 1) return;
     const fps = fpsFrames / fpsAcc;
-    perf.fps = fps;
     fpsAcc = 0; fpsFrames = 0;
-    if (settings.fps && ui.setFps) ui.setFps(fps);
     if (settings.quality !== 'auto') return;
     if (!prMax) prMax = pixelRatio;
     if (fps < 50) { lowFpsTime += 1; goodTime = 0; } else { lowFpsTime = Math.max(0, lowFpsTime - 1); if (fps > 57) goodTime += 1; }

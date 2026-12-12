@@ -154,6 +154,7 @@ export class Input {
         case 'KeyR': this.h.reset && this.h.reset(); break;
         case 'KeyM': this.h.mute && this.h.mute(); break;
         case 'KeyB': this.h.pitPlan && this.h.pitPlan(); break;
+        case 'KeyF': case 'Backspace': this.h.flashback && this.h.flashback(); if (this.capture) e.preventDefault(); break;
         default: break;
       }
     };
@@ -215,7 +216,7 @@ export class Input {
         if (p && !this.padPrev[name] && fn) fn();
         this.padPrev[name] = p;
       };
-      edge('start', 9, this.h.pause); edge('y', 3, this.h.camera); edge('x', 2, this.h.reset); edge('b', 1, this.h.pitPlan);
+      edge('start', 9, this.h.pause); edge('y', 3, this.h.camera); edge('x', 2, this.h.reset); edge('b', 1, this.h.pitPlan); edge('back', 8, this.h.flashback);
     }
     c.steer = steer; c.throttle = throttle; c.brake = brake; c.handbrake = hand; c.drs = drs; c.shiftUp = shiftUp; c.shiftDown = shiftDown;
     return c;

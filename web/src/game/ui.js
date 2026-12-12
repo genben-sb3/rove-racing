@@ -47,6 +47,7 @@ const TEMPLATE = `
     <div class="hud-btns">
       <button class="icon-btn" data-act="pause" title="Pause (Esc)" aria-label="Pause">❚❚</button>
       <button class="icon-btn touch-only" data-act="reset" title="Reset onto track (R)" aria-label="Reset onto track">⟲</button>
+      <button class="icon-btn fb-btn" data-act="flashback" title="Flashback: rewind 4 seconds (F)" aria-label="Flashback" hidden>⏪<b class="fb-n">3</b></button>
       <button class="icon-btn" data-act="camera" title="Camera (C)" aria-label="Change camera">CAM</button>
       <button class="icon-btn" data-act="sound" title="Sound (M)" aria-label="Toggle sound">♪</button>
       <button class="icon-btn" data-act="fullscreen" title="Fullscreen" aria-label="Fullscreen">⛶</button>
@@ -427,6 +428,7 @@ const TEMPLATE = `
         <thead><tr><th>Pos</th><th>Driver</th><th class="c-team">Team</th><th>Time</th><th>Gap</th><th>Best lap</th><th class="c-stops">Tyres</th><th>Pts</th></tr></thead>
         <tbody></tbody>
       </table>
+      <div class="cr-result" hidden></div>
       <div class="champ-table" hidden></div>
       <div class="corners" hidden>
         <h3>Corner analysis <small>your best apex speed vs. the racing line</small></h3>
@@ -456,7 +458,7 @@ export class UI {
       minimap: q('.minimap'), tower: q('.tower'), revs: q('.revs'), gear: q('.gear'), speed: q('.speed b'),
       bPit: q('.b-pit'), bTow: q('.b-tow'), bCam: q('.b-cam'), banner: q('.banner'), toast: q('.toast'), cp: q('.cp'),
       lights: q('.lights'), lamps: qa('.lamps i'), lightsMsg: q('.lights-msg'),
-      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'), lobby: q('.lobby'), lbBody: q('.lb-body'), setup: q('.setup'), career: q('.career'), crBody: q('.cr-body'), skin: q('.skinscr'), skBody: q('.sk-body'), suBody: q('.su-body'), suTrack: q('.su-track'), quali: q('.quali'), qBody: q('.q-body'), champMini: q('.champ-mini'), champTable: q('.champ-table'), againBtn: q('[data-act="again"]'),
+      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'), lobby: q('.lobby'), lbBody: q('.lb-body'), setup: q('.setup'), career: q('.career'), crBody: q('.cr-body'), skin: q('.skinscr'), skBody: q('.sk-body'), suBody: q('.su-body'), suTrack: q('.su-track'), quali: q('.quali'), qBody: q('.q-body'), champMini: q('.champ-mini'), champTable: q('.champ-table'), crResult: q('.cr-result'), fbBtn: q('.fb-btn'), fbN: q('.fb-n'), againBtn: q('[data-act="again"]'),
       lapsVal: q('.laps-val'), recVal: q('.rec-val'), camName: q('.cam-name'), sndName: q('.snd-name'),
       ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'), sensName: q('.sens-name'), padStatus: q('.pad-status'), padMaps: Object.fromEntries(qa('.pad-map').map((el) => [el.dataset.map, el])), musName: q('.mus-name'), musicFile: q('.music-file'), musicPick: q('.music-pick'),
       tyrebox: q('.tyrebox'), tyCmp: q('.tyrebox .cmp'), axF: q('.ax-f'), axR: q('.ax-r'), ttF: q('.tt-f'), ttR: q('.tt-r'),
@@ -585,6 +587,7 @@ export class UI {
       case 'resume': cb.pause(); break;
       case 'restart': cb.restart(); break;
       case 'reset': cb.reset(); b.blur(); break;
+      case 'flashback': cb.flashback(); b.blur(); break;
       case 'controls': {
         const order = ['tilt', 'swipe', 'buttons'];
         this.settings.controls = order[(order.indexOf(this.settings.controls) + 1) % order.length];
@@ -783,6 +786,25 @@ export class UI {
   }
 
   /** Career screen: a new driver form, or the hub (driver card, next race, standings, season end, offers). */
+  /** HUD: flashbacks left (hidden when there are none: multiplayer, time trial, used up). */
+  setFlashbacks(n) {
+    if (!this.el.fbBtn) return;
+    this.el.fbBtn.hidden = !n;
+    this.el.fbN.textContent = String(n);
+  }
+
+  /** Results screen: the career weekend (goals, fans, rival duel, milestones), or nothing. */
+  showCareerResult(info) {
+    const e = this.el.crResult;
+    if (!info) { e.hidden = true; e.innerHTML = ''; return; }
+    const goals = (info.goals || []).map((g) => `<li class="${g.ok ? 'ok' : 'no'}${g.main ? ' main' : ''}"><i>${g.ok ? '✓' : '✕'}</i>${g.text}</li>`).join('');
+    const badges = (info.badges || []).map((b) => `<span class="cr-badge new">★ ${b}</span>`).join('');
+    e.innerHTML = `<h3>Career weekend</h3><ul class="cr-goals">${goals}</ul>
+      <div class="cr-res-row"><span>Reputation <b>${info.delta >= 0 ? '+' : ''}${info.delta}</b></span><span>Fans <b>+${(info.fans || 0).toLocaleString('en')}</b></span>${info.rival ? `<span>vs ${info.rival} <b>${info.h2h.me} : ${info.h2h.them}</b></span>` : ''}</div>
+      ${badges ? `<div class="cr-badges">${badges}</div>` : ''}<p class="cr-res-note">New messages in your career inbox.</p>`;
+    e.hidden = false;
+  }
+
   renderCareer(v) {
     const W = { dry: 'Dry', dynamic: 'Changeable', rain: 'Rain' };
     if (!v) {
@@ -798,13 +820,23 @@ export class UI {
         <div class="cr-who"><b>${esc(v.name)}</b><span>${v.team.name} · team #${v.teamRank} of 8</span><span>${v.series} · season ${v.year}</span></div>
         <div class="cr-rep"><small>REPUTATION</small><div class="cr-bar"><i style="width:${v.rep}%"></i></div><b>${v.rep}</b></div>
       </div>
-      <div class="cr-stats"><span><b>${v.races}</b> races</span><span><b>${v.wins}</b> wins</span><span><b>${v.podiums}</b> podiums</span><span><b>${v.titles}</b> titles</span></div>`;
-    const last = v.last ? `<p class="cr-last">Last race: <b>P${v.last.pos > 8 ? '—' : v.last.pos}</b> (target P${v.last.goal}) · reputation ${v.last.delta >= 0 ? '+' : ''}${v.last.delta}</p>` : '';
+      <div class="cr-stats"><span><b>${v.races}</b> races</span><span><b>${v.wins}</b> wins</span><span><b>${v.podiums}</b> podiums</span><span><b>${v.titles}</b> titles</span><span><b>${v.fans != null ? (v.fans >= 10000 ? `${Math.round(v.fans / 1000)}k` : v.fans.toLocaleString('en')) : 0}</b> fans</span></div>`;
+    const last = v.last ? `<p class="cr-last">Last race: <b>P${v.last.pos > 8 ? '—' : v.last.pos}</b> (target P${v.last.goal}) · reputation ${v.last.delta >= 0 ? '+' : ''}${v.last.delta}${v.last.fans ? ` · +${v.last.fans.toLocaleString('en')} fans` : ''}</p>` : '';
+    const chapter = v.chapter ? `<div class="cr-chapter"><b>${v.chapter.title}</b><span>${v.chapter.text}</span></div>` : '';
+    const rv = v.rival;
+    const rival = rv ? `<div class="cr-rival" style="--tc:${rv.team.color}"><small>YOUR RIVAL</small><b>${esc(rv.name)}</b><span>#${rv.num} · ${rv.team.name}${rv.pos ? ` · P${rv.pos} in the championship (${rv.pts} pts)` : ''}</span><em>${rv.h2h.me} : ${rv.h2h.them}<small>head to head</small></em></div>` : '';
+    const ICON = { boss: 'TEAM', eng: 'RADIO', rival: 'RIVAL', press: 'PRESS', fans: 'FANS', sponsor: 'SPONSOR' };
+    const inbox = v.inbox && v.inbox.length ? `<h3>Inbox${v.unread ? ` <small class="cr-unread">${v.unread} new</small>` : ''}</h3><div class="cr-inbox">${v.inbox.map((m) => `<div class="cr-msg k-${m.kind}${m.unread ? ' unread' : ''}"><small>${ICON[m.kind] || ''} · ${esc(m.from)}</small><b>${esc(m.title)}</b><span>${esc(m.text)}</span></div>`).join('')}</div>` : '';
+    const badges = v.badges && v.badges.length ? `<h3>Milestones</h3><div class="cr-badges">${v.badges.map((b) => `<span class="cr-badge">★ ${b}</span>`).join('')}</div>` : '';
+    const plan = v.plan;
+    const weekend = plan ? `${plan.event ? `<div class="cr-event"><small>WEEKEND EVENT</small><b>${plan.event.title}</b><span>${plan.event.text}</span></div>` : ''}
+      <ul class="cr-goals pre">${plan.goals.map((g, k) => `<li class="${k ? '' : 'main'}"><i>${k ? '◇' : '◆'}</i>${esc(g)}</li>`).join('')}</ul>
+      ${plan.brief ? `<p class="cr-brief"><small>${esc(v.engineer)} on the radio</small>“${esc(plan.brief)}”</p>` : ''}` : '';
     const cal = `<div class="cr-cal">${v.calendar.map((r, k) => `<div class="${r.done ? 'done' : k === v.round ? 'next' : ''}"><small>R${k + 1}</small><b>${r.track}</b><span>${W[r.weather] || r.weather}</span>${r.podium ? `<em>${r.podium[0]}</em>` : ''}</div>`).join('')}</div>`;
     const table = `<table class="res-table cr-table"><thead><tr><th>Pos</th><th>Driver</th><th>Wins</th><th>Pts</th></tr></thead><tbody>${v.drivers.map((d, k) => `<tr class="${d.player ? 'me' : ''}"><td>${k + 1}</td><td class="c-drv"><i style="background:${d.color}"></i>${d.code} <span>${esc(d.name)}</span></td><td>${d.wins}</td><td>${d.pts}</td></tr>`).join('') || '<tr><td colspan="4">No races yet</td></tr>'}</tbody></table>`;
     let main;
     if (!v.done) {
-      main = `<div class="cr-next"><small>ROUND ${v.round + 1} / ${v.rounds}</small><b>${v.next.track}</b><span>${W[v.next.weather] || v.next.weather} · ${v.seriesShort} · team target <b>P${v.goal}</b></span></div>${last}
+      main = `<div class="cr-next"><small>ROUND ${v.round + 1} / ${v.rounds}</small><b>${v.next.track}</b><span>${W[(plan && plan.event && plan.event.weather) || v.next.weather] || v.next.weather} · ${v.seriesShort} · team target <b>P${v.goal}</b></span></div>${weekend}${last}
         <div class="menu cr-actions"><button class="btn primary" data-act="crRace">Race</button><button class="btn" data-act="crBack">Back</button></div>`;
     } else {
       const me = v.drivers.findIndex((d) => d.player) + 1;
@@ -814,7 +846,7 @@ export class UI {
         <div class="menu cr-actions"><button class="btn" data-act="crBack">Back</button></div>`;
     }
     const hist = v.history.length ? `<h3>History</h3><div class="cr-hist">${v.history.map((h) => `<div><small>S${h.year}</small> ${h.series} · ${h.team} · <b>P${h.pos}</b> (${h.pts} pts)</div>`).join('')}</div>` : '';
-    this.el.crBody.innerHTML = `${card}${main}${cal}${table}${hist}<button class="btn danger cr-retire" data-act="crRetire">${v.confirmRetire ? 'Really delete this career?' : 'Retire (delete career)'}</button>`;
+    this.el.crBody.innerHTML = `${card}${chapter}${main}${rival}${inbox}${cal}${table}${badges}${hist}<button class="btn danger cr-retire" data-act="crRetire">${v.confirmRetire ? 'Really delete this career?' : 'Retire (delete career)'}</button>`;
   }
 
   /** Skins screen: car paint, driver (helmet, suit) and wheels. v: { skin (null = team livery), team, owner } */
