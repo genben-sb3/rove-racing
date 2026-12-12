@@ -48,7 +48,7 @@ bool usedRainTyres(const Car& car) {
 }
 
 void initRules(Race& race) {
-  race.rules.mandatoryCompounds = !race.trial && race.wearMult > 0 && race.laps >= 2 && !(race.weather.mode == "wet" || race.weather.mode == "rain");
+  race.rules.mandatoryCompounds = PHYS.twoCompounds && !race.trial && race.wearMult > 0 && race.laps >= 2 && !(race.weather.mode == "wet" || race.weather.mode == "rain");
   for (Car* c : race.cars) {
     c->penalty = 0; c->tlCount = 0; c->tlOut = false; c->lapInvalid = false; c->blue = false;
     c->giveBack.clear(); c->noPenaltyUntil = 0; c->troubleTimer = 0;

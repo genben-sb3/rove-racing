@@ -1,7 +1,7 @@
 // Championship: every circuit once, points 25-18-15-12-10-8-6-4-2-1 (as in the race results), driver and team
 // standings, saved in the browser. The player's team, the opponents' level and the race length are fixed when
 // the season starts, so the AI line-up stays the same all season.
-import { TRACKS } from './tracks.js';
+import { FORMULA_TRACKS } from './tracks.js';
 
 const STORE = 'rove.champ.v1';
 
@@ -19,7 +19,7 @@ export function newChamp(settings) {
   return c;
 }
 /** A season object (not saved): calendar = track ids, or [{ track, weather }] for the career. */
-export function seasonState(settings, calendar = TRACKS.map((t) => t.id)) {
+export function seasonState(settings, calendar = FORMULA_TRACKS.map((t) => t.id)) {
   return {
     round: 0, done: false,
     calendar,

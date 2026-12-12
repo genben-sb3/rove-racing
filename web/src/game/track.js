@@ -3,21 +3,14 @@
 // Convention: heading theta -> forward = (sin t, cos t) in (x, z).
 // Lateral coordinate d is positive to the RIGHT of the direction of travel,
 // right = (-tz, tx). The pit lane sits on the right of the main straight.
-import { PHYS, CHECKPOINT_COUNT } from './config.js';
+import { PHYS, PIT, GEO, CHECKPOINT_COUNT, useVehicle, VEHICLES } from './config.js';
 import { datan2, dhypot } from './detmath.js';
 import { TRACKS } from './tracks.js';
 
 export const CURB_W = 1.6;
 const TARGET_DS = 3.0;
 
-export const PIT = {
-  u0: -300, u1: -185, u2: 185, u3: 300, // entry start/parallel start/parallel end/exit end (m from the line)
-  width: 11.5,
-  gap: 2.0,       // pit road inner edge, metres beyond the asphalt edge
-  wallA: 0.5,     // pit wall lateral range relative to asphalt edge
-  wallB: 1.5,
-  limiterU0: -230, limiterU1: 230,
-};
+export { PIT };
 
 const TAU = Math.PI * 2;
 const G_ACC = 9.81;   // gravity for slopes and crests (same constant as the car model)
@@ -57,6 +50,9 @@ function curvePoint(P, t) {
 
 /** Builds a circuit from a profile (see tracks.js); the default is the first one. */
 export function buildTrack(profile = TRACKS[0]) {
+  // the circuit decides the vehicle class: its dimensions shape the road, pit lane and speed profile
+  const vehicle = VEHICLES[profile.vehicle] ? profile.vehicle : 'formula';
+  useVehicle(vehicle);
   const CP = profile.controlPoints;
   // arc-length table (8000 divisions, like three.js getPointAt)
   const DIV = 8000;
@@ -124,8 +120,8 @@ export function buildTrack(profile = TRACKS[0]) {
   for (let i = 0; i < N; i++) {
     const u = sToU(S[i]);
     // wide main straight, slightly narrower elsewhere; the pit straight keeps its width on every circuit
-    const main = 1 - smoothstep((Math.abs(u) - 420) / 120);
-    hw[i] = (7.4 + 1.9 * main) * (main + (1 - main) * widthScale);
+    const main = 1 - smoothstep((Math.abs(u) - GEO.mainU) / GEO.mainBlend);
+    hw[i] = (GEO.hw + GEO.hwMain * main) * (main + (1 - main) * widthScale);
   }
 
   // ---- height profile: smooth S-curves between the keypoints (slope and vertical curvature analytic)
@@ -150,7 +146,7 @@ export function buildTrack(profile = TRACKS[0]) {
   // ---- curbs, gravel, runoff (per side) ----
   const absK = curv.map((k) => Math.abs(k));
   const curbOn = new Uint8Array(N);
-  for (let i = 0; i < N; i++) curbOn[i] = absK[i] > 0.0036 ? 1 : 0;
+  for (let i = 0; i < N; i++) curbOn[i] = absK[i] > GEO.curbK ? 1 : 0;
   // grow curb runs slightly (corner entry/exit) and remove tiny runs
   const grown = new Uint8Array(N);
   for (let i = 0; i < N; i++) {
@@ -169,14 +165,14 @@ export function buildTrack(profile = TRACKS[0]) {
   const runL = new Float32Array(N), runR = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const k = curv[i];
-    const strength = clamp((Math.abs(k) - 0.0050) / 0.0030, 0, 1);
+    const strength = clamp((Math.abs(k) - GEO.gravelK) / GEO.gravelKw, 0, 1);
     // outer side of a left turn is the right side
     const outerRight = k > 0;
-    const g = 8.5 * strength;
+    const g = GEO.gravel * strength;
     if (outerRight) { gravelR[i] = g; } else { gravelL[i] = g; }
-    const extra = 5 * strength;
-    runL[i] = (9.5 + (outerRight ? 0 : extra)) * runoffScale;
-    runR[i] = (9.5 + (outerRight ? extra : 0)) * runoffScale;
+    const extra = GEO.runoffExtra * strength;
+    runL[i] = (GEO.runoff + (outerRight ? 0 : extra)) * runoffScale;
+    runR[i] = (GEO.runoff + (outerRight ? extra : 0)) * runoffScale;
   }
   const gravelLs = blur(gravelL, 6, 2), gravelRs = blur(gravelR, 6, 2);
   const runLs = blur(runL, 6, 2), runRs = blur(runR, 6, 2);
@@ -233,7 +229,7 @@ export function buildTrack(profile = TRACKS[0]) {
   }
 
   const track = {
-    profile, id: profile.id, name: profile.name, drsZones: profile.drsZones,
+    profile, id: profile.id, name: profile.name, drsZones: profile.drsZones, vehicle,
     N, length, S, segLen, cx, cz, tx, tz, nx, nz, psi, curv, hw, h, slope, vk,
     curbL, curbR, gravelL: gravelLs, gravelR: gravelRs, barL, barR, wallZone, baseWet, hazards: hz,
     pitActive, pitE, pitOuter, pitWall,
@@ -367,8 +363,8 @@ export function buildTrack(profile = TRACKS[0]) {
   /** Starting grid slot k (0 = pole). */
   track.gridSlot = function gridSlot(k) {
     const row = k >> 1;
-    const s = -(9 + row * 10.5) - (k & 1 ? 5 : 0);
-    const d = k & 1 ? 3.5 : -3.5;
+    const s = -(GEO.gridFront + row * GEO.gridRow) - (k & 1 ? GEO.gridStagger : 0);
+    const d = k & 1 ? GEO.gridLat : -GEO.gridLat;
     const p = track.pointAt(s, d);
     return { s, d, x: p.x, y: p.y, z: p.z, heading: p.heading };
   };
@@ -387,7 +383,7 @@ function computeRacingLine(track) {
   const off = new Float64Array(N);
   const maxOff = new Float64Array(N);
   const minOff = new Float64Array(N);
-  for (let i = 0; i < N; i++) { maxOff[i] = Math.max(0.5, hw[i] - 2.6); minOff[i] = -maxOff[i]; }
+  for (let i = 0; i < N; i++) { maxOff[i] = Math.max(0.5, hw[i] - GEO.lineMargin); minOff[i] = -maxOff[i]; }
   // slippery patches (oil, ice): the line goes round them where the road leaves room
   const gripZones = track.hazards ? track.hazards.grip : [];
   for (const z of gripZones) {
@@ -455,7 +451,7 @@ function computeRacingLine(track) {
 
   // speed limit from grip: v^2 k = (g0 + ga v^2) * safe
   const SAFE = 0.94;
-  const vTop = 94;
+  const vTop = PHYS.vTop;
   const prof = new Float64Array(N);
   for (let i = 0; i < N; i++) {
     const k = lkS[i];

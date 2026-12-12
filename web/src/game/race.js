@@ -1,9 +1,9 @@
 // Race logic: grid, laps, checkpoints, positions, results. No rendering here.
-import { TEAMS, DRIVERS, PLAYER, DIFFICULTY, GRID_SIZE, PLAYER_GRID_SLOT, CHECKPOINT_COUNT } from './config.js';
+import { TEAMS, DRIVERS, PLAYER, DIFFICULTY, GRID_SIZE, PLAYER_GRID_SLOT, CHECKPOINT_COUNT, PHYS, useVehicle } from './config.js';
 import { Car, stepCar, collideWalls, collideCars, collideRocks } from './physics.js';
 import { AIDriver } from './ai.js';
 import { mulberry32 } from './util.js';
-import { freshTyres, wearMultiplier, FUEL_PER_LAP, COMPOUNDS, setTrackProfile } from './tyres.js';
+import { freshTyres, wearMultiplier, COMPOUNDS, setTrackProfile } from './tyres.js';
 import { initPit, updatePit, aiStrategy } from './pit.js';
 import { initRaceControl, handleIncidents, updateRaceControl, trafficCars } from './raceControl.js';
 import { initRules, updateRules, onFinish, POINTS } from './rules.js';
@@ -17,6 +17,7 @@ export class Race {
   constructor(track, settings) {
     this.track = track;
     this.settings = settings;
+    useVehicle(track.vehicle);   // the circuit's vehicle class (formula / kart), as in C++
     if (track.profile) setTrackProfile(track.profile);   // tyre nomination + abrasion of this circuit (as in C++)
     this.ambient = track.profile && track.profile.ambient != null ? track.profile.ambient : 32;
     this.trial = settings.mode === 'trial';   // time trial: player alone, endless laps
@@ -35,7 +36,7 @@ export class Race {
     // realism settings
     const model = settings.physics === 'arcade' ? 'arcade' : 'sim';
     this.wearMult = this.trial ? 0 : wearMultiplier(settings.wear || 'race', this.laps);
-    const fuel = this.trial ? 2 : this.laps * FUEL_PER_LAP + 1.5;
+    const fuel = this.trial ? PHYS.fuelReserve + 0.5 : this.laps * PHYS.fuelPerLap + PHYS.fuelReserve;
     const damageOn = settings.damage !== false;
     const setup = (car, compound) => {
       car.model = model;
@@ -206,7 +207,7 @@ export class Race {
     car.progress += d;
     car.prevS = q.s;
     if (this.state !== 'racing' || car.hold) return;
-    if (d > 0) car.fuel = Math.max(0, car.fuel - (FUEL_PER_LAP / L) * d);
+    if (d > 0) car.fuel = Math.max(0, car.fuel - (PHYS.fuelPerLap / L) * d);
 
     // checkpoints (gates every L / CHECKPOINT_COUNT, gate 0 = start/finish line)
     const gates = car.progress > 0 ? Math.floor(car.progress / this.cpLen) : 0;

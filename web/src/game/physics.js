@@ -5,8 +5,7 @@
 //  - 'arcade': the original forgiving model (steering sets a target yaw rate).
 // Heading t: forward = (sin t, cos t); right = (-cos t, sin t).
 // Positive yaw rate = heading increasing = turning LEFT. steer > 0 = steer RIGHT.
-import { CAR, PHYS, SURFACES, GEAR_LIMITS } from './config.js';
-import { PIT } from './track.js';
+import { CAR, PHYS, SIM, PIT, SURFACES, GEAR_LIMITS } from './config.js';
 import { freshTyres, axleGrip, updateAxle, wobble, tri } from './tyres.js';
 import { wetAt } from './weather.js';
 import { setupPull } from './setup.js';
@@ -21,20 +20,7 @@ const approach = (cur, target, rate, dt) => {
 };
 
 const G = 9.81;
-// Simulation constants. mu * (g + down * v^2) reproduces PHYS.gripBase + PHYS.gripAero * v^2,
-// so the precomputed racing-line speed profile stays valid.
-export const SIM = {
-  a: 1.87,          // CG -> front axle (m)  => 45 % static weight on the front
-  b: 1.53,          // CG -> rear axle (m)
-  L: 3.4,
-  h: 0.27,          // CG height (m) for load transfer
-  mu: PHYS.gripBase / G,
-  down: PHYS.gripAero / (PHYS.gripBase / G), // downforce per kg per (m/s)^2, in units of g-equivalent
-  aeroF: 0.40,      // aero balance (front share) - a touch rear-biased for braking stability
-  B: 23.5, C: 1.3,  // tyre curve: peak slip ~6.3 deg, ~89 % grip when fully sliding (forgiving: a slide can be caught)
-  brakeBias: 0.6,
-  baseMass: CAR.mass,
-};
+export { SIM };
 const pac = (alpha, fmax) => fmax * dsin(SIM.C * datan(SIM.B * alpha));
 /** Lateral acceleration limit (m/s^2) of a fresh car at speed v. */
 export const latLimit = (v) => SIM.mu * (G + SIM.down * v * v);

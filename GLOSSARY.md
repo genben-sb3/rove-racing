@@ -64,8 +64,16 @@ The player's visual paint job for car, driver (helmet, suit) and wheels; never a
 _Avoid_: Livery (that is the team's own design), cosmetics
 
 **Championship**:
-A season of one race per circuit with driver and team standings from the race points.
+A season of one race per formula circuit with driver and team standings from the race points.
 _Avoid_: Career, season mode
+
+**Vehicle Class**:
+The kind of car a race is run with: Formula or Kart. The circuit decides it, so every car in a race has the same class; the class sets the car's dimensions and physics, the road width, the pit lane and the speed profile.
+_Avoid_: Car type, category
+
+**Kart**:
+The light Vehicle Class without downforce, raced only on the kart circuit (Rove Kart Ring); it has no mandatory compound change and stays out of the Championship and Career calendars.
+_Avoid_: Go-kart
 
 ### Diagnostics
 

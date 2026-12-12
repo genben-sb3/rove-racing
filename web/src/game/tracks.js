@@ -3,7 +3,8 @@
 // the right of the main straight between u = -300 and +300), DRS zones (u metres from the line),
 // time-trial medals, tyre nomination and surface abrasion, plus the height profile (keypoints
 // [fraction of the lap, metres], smooth S-curves in between; empty = flat), the width scale and the
-// run-off scale. Mirrored in RoveSim/Private/track.cpp.
+// run-off scale, and the vehicle class raced there (`vehicle`, config.js VEHICLES; default formula).
+// Mirrored in RoveSim/Private/track.cpp.
 
 export const TRACKS = [
   {
@@ -110,9 +111,40 @@ export const TRACKS = [
       { type: 'dirt', u: -440, len: 40, lat: -3.0, width: 6 },
     ],
   },
+  {
+    id: 'kart',
+    name: 'Rove Kart Ring',
+    blurb: 'Karts · 1.3 km · tight and twisty · 12 corners',
+    theme: 'park',
+    vehicle: 'kart',     // vehicle class for this circuit (config.js VEHICLES): karts, narrow road, short pit lane
+    controlPoints: [
+      [0, 0], [90, 0], [175, 0],                  // start / finish straight
+      [214, 5], [236, 26], [242, 58],             // T1: right
+      [240, 100], [230, 124], [208, 134],         // T2: tight right onto the infield
+      [176, 132], [150, 118], [122, 110],         // T3: left kink
+      [96, 118], [82, 140], [80, 172],            // T4: right
+      [82, 236], [78, 260], [66, 274],            // T5: hairpin right ...
+      [50, 277], [38, 266], [36, 246],            // ... 180 degrees round
+      [28, 222], [6, 208], [-26, 210],            // T6: left
+      [-58, 220], [-86, 214], [-102, 194],        // T7/T8: right-left
+      [-126, 176], [-166, 180], [-196, 196],      // T9: right
+      [-222, 192], [-236, 166], [-230, 128],      // T10: tight right sweeper
+      [-214, 80], [-196, 44], [-172, 16],         // T11: fast left-right
+      [-140, 2], [-80, 0],                        // T12: onto the straight
+    ],
+    drsZones: [],
+    medals: [54.0, 57.0, 62.0],
+    allocation: { soft: 'C5', medium: 'C4', hard: 'C3' },
+    abrasion: 0.8,
+    ambient: 26,
+    elevation: [], widthScale: 1, runoffScale: 1,
+    hazards: [],
+  },
 ];
 
 export const DEFAULT_TRACK = TRACKS[0].id;
+/** Circuits of the formula series (championship and career calendars); the kart circuit stands apart. */
+export const FORMULA_TRACKS = TRACKS.filter((t) => !t.vehicle || t.vehicle === 'formula');
 export const trackById = (id) => TRACKS.find((t) => t.id === id) || TRACKS[0];
 
 const MEDAL_META = [['gold', 'Gold'], ['silver', 'Silver'], ['bronze', 'Bronze']];

@@ -57,18 +57,55 @@ inline constexpr int GRID_SIZE = 8;
 inline constexpr int PLAYER_GRID_SLOT = 5;
 inline constexpr int CHECKPOINT_COUNT = 8;
 
-namespace CAR {
-inline constexpr double length = 5.4, width = 2.0, wheelbase = 3.4, mass = 800, inertia = 2100;
-inline constexpr double circleR = 1.02;
-inline constexpr std::array<double, 3> circleZ = {-1.85, 0.0, 1.85};
-inline constexpr double steerLock = 0.52;
-}  // namespace CAR
+// ---- Vehicle classes: a race runs with one class, the circuit decides it (TrackDef::vehicle).
+// useVehicle() copies a class into the live tables below, which the car model, the AI and the track
+// builder read. Ported 1:1 from web/src/game/config.js (VEHICLES / useVehicle).
+struct CarDims {
+  double length, width, wheelbase, mass, inertia;
+  double circleR;
+  std::array<double, 3> circleZ;
+  double steerLock;  // rad, low-speed kinematic limit
+};
+struct PhysTuning {
+  double accelMax, power, drag, rolling;
+  double gripBase, gripAero, brakeBase, brakeAero;
+  double lateralStiff, reverseMax, pitLimit;
+  double vTop;                     // speed profile ceiling (m/s)
+  double fuelPerLap, fuelReserve;  // kg
+  bool twoCompounds;               // FIA rule: two different dry compounds in a race (karts: no)
+};
+/** Pit lane geometry (m along the track from the start line, laterally from the asphalt edge). */
+struct PitGeometry { double u0, u1, u2, u3, width, gap, wallA, wallB, limiterU0, limiterU1, boxU; };
+/** Circuit dimensions for the track builder and the AI. */
+struct TrackGeometry {
+  double hw, hwMain, mainU, mainBlend;
+  double curbK, gravelK, gravelKw, gravel, runoff, runoffExtra;
+  double lineMargin, gridFront, gridRow, gridStagger, gridLat, passCurv;
+  double aiSep, aheadMin, followBuf;  // AI: lateral room next to a car, who counts as ahead, gap kept
+};
+/** Bicycle model: CG -> front / rear axle, wheelbase, CG height, aero balance, brake bias. */
+struct SimGeometry { double a, b, L, h, aeroF, brakeBias; };
+struct VehicleClass {
+  const char* id;
+  CarDims car;
+  PhysTuning phys;
+  SimGeometry sim;
+  std::array<double, 8> gears;  // upper speed limit (m/s) of each gear
+  int gearCount;
+  PitGeometry pit;
+  TrackGeometry geo;
+};
 
-namespace PHYS {
-inline constexpr double accelMax = 12.8, power = 640, drag = 0.00094, rolling = 0.32;
-inline constexpr double gripBase = 19.5, gripAero = 0.0043, brakeBase = 23, brakeAero = 0.0036;
-inline constexpr double lateralStiff = 11, reverseMax = 15, pitLimit = 22.2;
-}  // namespace PHYS
+// live tables of the active class
+ROVESIM_API extern CarDims CAR;
+ROVESIM_API extern PhysTuning PHYS;
+ROVESIM_API extern PitGeometry PIT;
+ROVESIM_API extern TrackGeometry GEO;
+ROVESIM_API extern std::array<double, 8> GEAR_LIMITS;
+ROVESIM_API extern int GEAR_COUNT;
+/** Switch the live tables to a vehicle class ("formula" | "kart"; unknown -> formula). */
+ROVESIM_API void useVehicle(const std::string& id);
+ROVESIM_API const std::string& activeVehicle();
 
 enum class Surface : uint8_t { Asphalt, Pit, Curb, Grass, Gravel };
 struct SurfaceInfo { double grip, drag, power; };
@@ -84,14 +121,6 @@ inline constexpr SurfaceInfo surfaceInfo(Surface s) {
 }
 ROVESIM_API const char* surfaceName(Surface s);
 
-inline constexpr std::array<double, 8> GEAR_LIMITS = {19, 32, 44, 56, 67, 77, 85, 95};
-
-// Pit lane geometry (m along the track from the start line, laterally from the asphalt edge)
-namespace PIT {
-inline constexpr double u0 = -300, u1 = -185, u2 = 185, u3 = 300;
-inline constexpr double width = 11.5, gap = 2.0, wallA = 0.5, wallB = 1.5;
-inline constexpr double limiterU0 = -230, limiterU1 = 230;
-}  // namespace PIT
 
 /** mulberry32 PRNG - identical sequence to the web version. */
 struct Rng {

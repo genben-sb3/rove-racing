@@ -1,3 +1,4 @@
+import { PHYS } from './config.js';
 // Sporting regulations (FIA-style): mandatory compound change, track limits, no overtaking under
 // yellow / VSC / safety car (with a window to hand the place back), causing a collision, blue flags,
 // time penalties and championship points.
@@ -16,7 +17,7 @@ const TROUBLE_MEMORY = 2;          // s: a car counts as in trouble this long af
 
 export function initRules(race) {
   race.rules = {
-    mandatoryCompounds: !race.trial && race.wearMult > 0 && race.laps >= 2 && !(race.weather && (race.weather.mode === 'wet' || race.weather.mode === 'rain')),
+    mandatoryCompounds: PHYS.twoCompounds && !race.trial && race.wearMult > 0 && race.laps >= 2 && !(race.weather && (race.weather.mode === 'wet' || race.weather.mode === 'rain')),
   };
   for (const c of race.cars) {
     c.penalty = 0; c.tlCount = 0; c.tlOut = false; c.lapInvalid = false; c.blue = false;

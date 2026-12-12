@@ -134,7 +134,6 @@ export function wearMultiplier(mode, laps) {
   return Math.min(5, Math.max(1, MEDIUM_LIFE_1X / (1.6 * Math.max(1, laps))));
 }
 
-export const FUEL_PER_LAP = 1.7; // kg
 
 /**
  * Tyre guide for the menu: expected laps per compound in this race, pace difference and the

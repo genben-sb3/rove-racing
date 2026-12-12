@@ -1,6 +1,7 @@
 // Camera rig: chase, far chase, hood and cockpit views plus a title-screen orbit.
 import * as THREE from 'three';
 import { clamp } from './util.js';
+import { VEHICLES, VEHICLE } from './config.js';
 
 export const CAMERA_MODES = ['Chase', 'Far chase', 'Hood', 'Cockpit'];
 
@@ -79,7 +80,8 @@ export class CameraRig {
     this.time += dt;
     const cam = this.camera;
     const speed = car.speed;
-    const sp = clamp(speed / 90, 0, 1);
+    const view = (VEHICLES[VEHICLE] || VEHICLES.formula).view;   // karts: closer, lower, slower speed effect
+    const sp = clamp(speed / view.vRef, 0, 1);
     const mode = this.mode;
 
     // smoothed heading: mostly the car's heading with a bit of velocity direction
@@ -91,18 +93,18 @@ export class CameraRig {
 
     let fov, lookDist, lookH;
     if (mode === 0 || mode === 1) {
-      const dist = mode === 0 ? 7.3 + sp * 1.4 : 12.5 + sp * 2;
-      const height = mode === 0 ? 2.45 + sp * 0.35 : 4.8 + sp * 0.6;
+      const dist = (mode === 0 ? 7.3 + sp * 1.4 : 12.5 + sp * 2) * view.chase;
+      const height = (mode === 0 ? 2.45 + sp * 0.35 : 4.8 + sp * 0.6) * (0.3 + 0.7 * view.chase);
       const cy = car.y || 0;
       this.desired.set(car.x - sx * dist, height + cy, car.z - cz * dist);
-      lookDist = mode === 0 ? 7 : 9; lookH = mode === 0 ? 0.85 : 0.6;
+      lookDist = (mode === 0 ? 7 : 9) * view.chase; lookH = (mode === 0 ? 0.85 : 0.6) * view.chase;
       fov = (mode === 0 ? 62 : 58) + sp * 16;
       this.desiredLook.set(car.x + sx * lookDist, lookH + cy, car.z + cz * lookDist);
       this.setNear(0.3);
     } else {
       // locked to the car: hood or driver's eyes
       const fx = Math.sin(car.heading), fz = Math.cos(car.heading);
-      const off = mode === 2 ? [1.12, 0.35] : [1.05, -0.12];   // driver's eyes: high enough to see the road over the wheel and cowl
+      const off = mode === 2 ? view.hood : view.eye;   // driver's eyes: high enough to see the road over the wheel and cowl
       // slight yaw lead so the view looks into corners
       const lead = clamp(-(car.yawRate + car.spin) * 0.08, -0.12, 0.12);
       const ch = this.heading + lead;
@@ -110,7 +112,7 @@ export class CameraRig {
       // the view pitches with the road so crests and dips read like they do from the seat
       const slope = car.q ? car.q.slope || 0 : 0;
       this.desired.set(car.x + fx * off[1], off[0] + cy, car.z + fz * off[1]);
-      this.desiredLook.set(this.desired.x + Math.sin(ch) * 30, off[0] + cy - (mode === 2 ? 0.9 : 1.1) + slope * 30, this.desired.z + Math.cos(ch) * 30);
+      this.desiredLook.set(this.desired.x + Math.sin(ch) * 30, off[0] + cy - off[2] + slope * 30, this.desired.z + Math.cos(ch) * 30);
       fov = (mode === 2 ? 74 : 82) + sp * 10;
       this.setNear(mode === 3 ? 0.08 : 0.15);
     }

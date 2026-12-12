@@ -10,6 +10,51 @@
 
 namespace rove {
 
+// ---- vehicle classes (config.js VEHICLES)
+namespace {
+const VehicleClass VEHICLES[] = {
+    {"formula",
+     {5.4, 2.0, 3.4, 800, 2100, 1.02, {-1.85, 0.0, 1.85}, 0.52},
+     {12.8, 640, 0.00094, 0.32, 19.5, 0.0043, 23, 0.0036, 11, 15, 22.2, 94, 1.7, 1.5, true},
+     {1.87, 1.53, 3.4, 0.27, 0.40, 0.6},
+     {19, 32, 44, 56, 67, 77, 85, 95}, 8,
+     {-300, -185, 185, 300, 11.5, 2.0, 0.5, 1.5, -230, 230, 144},
+     {7.4, 1.9, 420, 120, 0.0036, 0.0050, 0.0030, 8.5, 9.5, 5, 2.6, 9, 10.5, 5, 3.5, 0.0065, 1.15, -1, 5}},
+    // racing kart: ~165 kg with the driver, no downforce, ~110 km/h, very direct steering
+    {"kart",
+     {1.9, 1.4, 1.06, 165, 80, 0.62, {-0.42, 0.0, 0.42}, 0.42},
+     {9.0, 125, 0.0042, 0.25, 17.5, 0, 13.5, 0, 11, 4, 13.9, 31, 0.12, 0.3, false},
+     {0.615, 0.445, 1.06, 0.2, 0.40, 0.5},
+     {9, 14, 18.5, 22.5, 26.5, 31, 31, 31}, 6,
+     {-110, -70, 70, 110, 8, 1.5, 0.4, 1.1, -90, 90, 62},
+     {4.2, 0.8, 150, 50, 0.012, 0.025, 0.02, 4, 6, 3, 1.6, 5, 5.5, 2.6, 2.0, 0.03, 0.75, 0.3, 1.5}},
+};
+std::string gVehicle;
+}  // namespace
+
+CarDims CAR;
+PhysTuning PHYS;
+PitGeometry PIT;
+TrackGeometry GEO;
+std::array<double, 8> GEAR_LIMITS;
+int GEAR_COUNT = 8;
+
+const std::string& activeVehicle() { return gVehicle; }
+
+namespace {
+void applySim(const SimGeometry& g);
+}  // namespace
+
+void useVehicle(const std::string& wanted) {
+  const VehicleClass* v = &VEHICLES[0];
+  for (const auto& c : VEHICLES) if (wanted == c.id) v = &c;
+  if (gVehicle == v->id) return;
+  gVehicle = v->id;
+  CAR = v->car; PHYS = v->phys; PIT = v->pit; GEO = v->geo;
+  GEAR_LIMITS = v->gears; GEAR_COUNT = v->gearCount;
+  applySim(v->sim);
+}
+
 SetupFactors setupFactors(const CarSetup& s) {
   SetupFactors f;
   if (s.wing == 5 && s.brakeBias == 60 && s.gearing == 0 && s.ride == 5) return f;
@@ -44,14 +89,22 @@ inline double approach(double cur, double target, double rate, double dt) {
 }
 
 // Simulation constants: mu * (g + down * v^2) reproduces PHYS.gripBase + PHYS.gripAero * v^2,
-// so the precomputed racing-line speed profile stays valid.
+// so the precomputed racing-line speed profile stays valid. Filled by useVehicle().
 struct SimConst {
-  double a = 1.87, b = 1.53, L = 3.4, h = 0.27;
-  double mu = PHYS::gripBase / G;
-  double down = PHYS::gripAero / (PHYS::gripBase / G);
-  double aeroF = 0.40, B = 23.5, C = 1.3, brakeBias = 0.6, baseMass = CAR::mass;
+  double a = 0, b = 0, L = 0, h = 0;
+  double mu = 0, down = 0;
+  double aeroF = 0.40, B = 23.5, C = 1.3, brakeBias = 0.6, baseMass = 0;
 };
-const SimConst SIM;
+SimConst SIM;
+
+void applySim(const SimGeometry& g) {
+  SIM.a = g.a; SIM.b = g.b; SIM.L = g.L; SIM.h = g.h; SIM.aeroF = g.aeroF; SIM.brakeBias = g.brakeBias;
+  SIM.mu = PHYS.gripBase / G;
+  SIM.down = PHYS.gripAero / (PHYS.gripBase / G);
+  SIM.baseMass = CAR.mass;
+}
+// the formula class is active from the start (after SIM above has been initialised)
+struct InitFormula { InitFormula() { useVehicle("formula"); } } initFormula;
 
 inline double pac(double alpha, double fmax) { return fmax * dsin(SIM.C * datan(SIM.B * alpha)); }
 
@@ -92,7 +145,7 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   // steering: full input = a bit beyond the grip limit at this speed (pad/keyboard friendly)
   const double vv = std::max(std::abs(u), 1.0);
   // full lock = geometric angle for the grip limit + a slip allowance that shrinks with speed
-  const double dFull = std::min(CAR::steerLock, (SIM.L * latLimit(vv) * 0.98) / (vv * vv) + 0.035 + 0.075 * clampd(1 - vv / 50, 0, 1));
+  const double dFull = std::min(CAR.steerLock, (SIM.L * latLimit(vv) * 0.98) / (vv * vv) + 0.035 + 0.075 * clampd(1 - vv / 50, 0, 1));
   const Damage& dm = car.dmg;
   double delta = car.steer * dFull + 0.05 * (dm.susp[1] - dm.susp[0]);  // bent front suspension pulls
   const double uAbs = std::max(std::abs(u), 5.0);
@@ -127,9 +180,9 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   // longitudinal requests
   const double sgnU = u >= 0 ? 1 : -1;
   double drive = 0;
-  if (thr > 0.02 && u > -0.8) drive = thr * std::min(m * 15, (SIM.baseMass * PHYS::power) / std::max(u, 3.0)) * surf.power * gearPower(car, u);
+  if (thr > 0.02 && u > -0.8) drive = thr * std::min(m * 15, (SIM.baseMass * PHYS.power) / std::max(u, 3.0)) * surf.power * gearPower(car, u);
   if (su.on) drive *= setupPull(su, u);
-  double cap = car.limiter ? std::min(PHYS::pitLimit, car.speedCap) : car.speedCap;
+  double cap = car.limiter ? std::min(PHYS.pitLimit, car.speedCap) : car.speedCap;
   if (car.manual) cap = std::min(cap, GEAR_LIMITS[car.manualGear - 1]);   // rev limiter
   if (u > cap - 1.5) drive *= u > cap ? 0 : 0.25;
   drive *= 1 - car.hb;
@@ -138,7 +191,7 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   if (thr > 0.02 && u < -0.3) brakeTotal = std::max(brakeTotal, thr * m * 8);
   if (u > cap + 0.5) brakeTotal += m * std::min(10.0, (u - cap) * 4);
   if (brk > 0.02 && u <= 0.8 && thr < 0.02)
-    drive = -brk * 7.5 * m * std::max(0.0, 1 - std::max(0.0, -u) / PHYS::reverseMax) * surf.power;
+    drive = -brk * 7.5 * m * std::max(0.0, 1 - std::max(0.0, -u) / PHYS.reverseMax) * surf.power;
   const double bias = su.on ? su.bias : SIM.brakeBias;
   const double bF = brakeTotal * bias;
   const double bR = brakeTotal * (1 - bias) + (car.hb > 0.05 && std::abs(u) > 1 ? car.hb * m * 30 : 0);
@@ -170,15 +223,15 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
     double ex = aR - clampd(aR, -0.08, 0.08);
     Mr += 150000 * ex;
   }
-  const double roll = m * PHYS::rolling;
+  const double roll = m * PHYS.rolling;
 
   const double ax = Ff / m - G * slope, ay = Fr / m;
   const double nvx = car.vx + (fx * ax + rx * ay) * dt + car.q.nx * car.wind * dt;
   const double nvz = car.vz + (fz * ax + rz * ay) * dt + car.q.nz * car.wind * dt;
 
-  double nr = r - (Mr / CAR::inertia) * dt;
+  double nr = r - (Mr / CAR.inertia) * dt;
   const double kb = clampd((std::abs(u) - 1.5) / 4.5, 0, 1);
-  const double rKin = -(u * dtan(car.steer * CAR::steerLock)) / SIM.L;
+  const double rKin = -(u * dtan(car.steer * CAR.steerLock)) / SIM.L;
   nr = rKin + (nr - rKin) * kb;
   nr = clampd(nr, -6, 6);
   car.yawRate = nr;
@@ -191,7 +244,7 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   if (brakeTotal > 0 && nu * u < 0) nu = 0;
   const double rd = (roll / m) * dt;
   nu = std::abs(nu) <= rd ? 0 : nu - sgn(nu) * rd;
-  const double dragC = su.on ? PHYS::drag * su.drag : PHYS::drag;
+  const double dragC = su.on ? PHYS.drag * su.drag : PHYS.drag;
   const double dragK = std::max(0.0, 1 - (dragC * (1 - 0.45 * car.tow) * af.drag * (1 - 0.2 * car.drs) * (SIM.baseMass / m) * speed + surf.drag) * dt);
   nu *= dragK; nv *= dragK;
   const double vx = nfx * nu + nrx * nv, vz = nfz * nu + nrz * nv;
@@ -230,21 +283,21 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   const double gf = car.gripFactor() * (1 - 0.12 * car.damage) * (1 - 0.3 * maxPunct);
   const double slopeA = car.q.slope;
   const double loadKA = clampd(1 + (vf * vf * car.q.vk) / G, 0.55, 1.45);
-  const double gripMax = (PHYS::gripBase * loadKA + (car.su.on ? PHYS::gripAero * car.su.down : PHYS::gripAero) * speed * speed) * surf.grip * gf;
+  const double gripMax = (PHYS.gripBase * loadKA + (car.su.on ? PHYS.gripAero * car.su.down : PHYS.gripAero) * speed * speed) * surf.grip * gf;
 
   double engineA = 0, brakeA = 0;
   if (thr > 0.02) {
     if (vf < -0.8) brakeA = thr * gripMax * 0.6;
-    else engineA = thr * std::min(PHYS::accelMax, PHYS::power / std::max(vf, 3.0)) * surf.power * gearPower(car, vf);
+    else engineA = thr * std::min(PHYS.accelMax, PHYS.power / std::max(vf, 3.0)) * surf.power * gearPower(car, vf);
     if (car.su.on) engineA *= setupPull(car.su, vf);
   }
   if (brk > 0.02) {
-    if (vf > 0.8) brakeA = std::max(brakeA, brk * (PHYS::brakeBase + PHYS::brakeAero * speed * speed) * surf.grip);
-    else if (thr < 0.02) engineA = -brk * 7.5 * std::max(0.0, 1 - std::max(0.0, -vf) / PHYS::reverseMax) * surf.power;
+    if (vf > 0.8) brakeA = std::max(brakeA, brk * (PHYS.brakeBase + PHYS.brakeAero * speed * speed) * surf.grip);
+    else if (thr < 0.02) engineA = -brk * 7.5 * std::max(0.0, 1 - std::max(0.0, -vf) / PHYS.reverseMax) * surf.power;
   }
   engineA *= 1 - car.hb;
   brakeA += car.hb * 9;
-  double capA = car.limiter ? std::min(PHYS::pitLimit, car.speedCap) : car.speedCap;
+  double capA = car.limiter ? std::min(PHYS.pitLimit, car.speedCap) : car.speedCap;
   if (car.manual) capA = std::min(capA, GEAR_LIMITS[car.manualGear - 1]);   // rev limiter
   if (vf > capA - 1.5) {
     engineA *= vf > capA ? 0 : 0.25;
@@ -257,13 +310,13 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   car.latFactor = latFactor;
 
   double nvf = vf + (engineA - G * slopeA) * dt;
-  const double dec = (brakeA + PHYS::rolling) * dt;
+  const double dec = (brakeA + PHYS.rolling) * dt;
   if (std::abs(nvf) <= dec) nvf = 0; else nvf -= sgn(nvf) * dec;
 
   const double absV = std::abs(nvf);
   const double sg = nvf >= -0.05 ? 1 : -1;
   const double gripLat = gripMax * latFactor;
-  const double kinMax = (absV * dtan(CAR::steerLock)) / CAR::wheelbase;
+  const double kinMax = (absV * dtan(CAR.steerLock)) / CAR.wheelbase;
   const double gripYaw = gripLat / std::max(absV, 4.0);
   const double yawMag = std::min(kinMax, gripYaw);
   car.yawCap = std::max(0.05, yawMag);
@@ -278,14 +331,14 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   double vf2 = wvx * nfx + wvz * nfz;
   double vl2 = wvx * nrx + wvz * nrz;
   const double rearGrip = gripMax * (1 - 0.74 * car.hb);
-  const double want = -vl2 * std::min(1.0, PHYS::lateralStiff * dt);
+  const double want = -vl2 * std::min(1.0, PHYS.lateralStiff * dt);
   const double cap = rearGrip * dt;
   vl2 += clampd(want, -cap, cap);
   const double scrub = std::max(0.0, std::abs(vl2) - 2) * 0.6 * dt;
   vf2 = vf2 > 0 ? std::max(0.0, vf2 - scrub) : std::min(0.0, vf2 + scrub);
 
   double vx = nfx * vf2 + nrx * vl2 + car.q.nx * car.wind * dt, vz = nfz * vf2 + nrz * vl2 + car.q.nz * car.wind * dt;
-  const double dragK = std::max(0.0, 1 - ((car.su.on ? PHYS::drag * car.su.drag : PHYS::drag) * (1 - 0.45 * car.tow) * (1 - 0.2 * car.drs) * speed + surf.drag) * dt);
+  const double dragK = std::max(0.0, 1 - ((car.su.on ? PHYS.drag * car.su.drag : PHYS.drag) * (1 - 0.45 * car.tow) * (1 - 0.2 * car.drs) * speed + surf.drag) * dt);
   vx *= dragK; vz *= dragK;
 
   car.accelLong += ((vf2 - vf) / dt - car.accelLong) * std::min(1.0, 8 * dt);
@@ -306,7 +359,7 @@ void updateGearbox(Car& car, double dt) {
   const double av = std::abs(car.vf);
   int gear = 1;
   if (car.manual) gear = car.manualGear;
-  else while (gear < (int)GEAR_LIMITS.size() && av > GEAR_LIMITS[gear - 1]) gear++;
+  else while (gear < GEAR_COUNT && av > GEAR_LIMITS[gear - 1]) gear++;
   const double hi = GEAR_LIMITS[gear - 1];
   const double lo = gear == 1 ? 0 : GEAR_LIMITS[gear - 2] * 0.74;
   double target = gear == 1 ? 0.12 + 0.88 * (av / hi) : 0.58 + 0.42 * clampd((av - lo) / (hi - lo), 0, 1);
@@ -322,14 +375,14 @@ constexpr double WALL_E = 0.14, WALL_MU = 0.22, CAR_E = 0.2, CAR_MU = 0.18;
 
 void wallImpulse(Car& car, double px, double pz, double nx, double nz, double pen, std::vector<RaceEvent>& events, Rng& rand) {
   car.x += nx * pen; car.z += nz * pen;
-  const double r = CAR::circleR;
+  const double r = CAR.circleR;
   const double cpx = px + nx * pen - nx * r, cpz = pz + nz * pen - nz * r;
   const double rxx = cpx - car.x, rzz = cpz - car.z;
   const double w = car.yawRate + car.spin;
   const double vcx = car.vx + w * rzz, vcz = car.vz - w * rxx;
   const double vn = vcx * nx + vcz * nz;
   if (vn >= 0) return;
-  const double invM = 1 / CAR::mass, invI = 1 / CAR::inertia;
+  const double invM = 1 / CAR.mass, invI = 1 / CAR.inertia;
   const double rn = rzz * nx - rxx * nz;
   const double j = (-(1 + WALL_E) * vn) / (invM + rn * rn * invI);
   const double tx = -nz, tz = nx;
@@ -406,7 +459,7 @@ void stepCar(Car& car, double dt, const Track& track, const Controls& ctl, std::
   // ---- manual gearbox: paddles / keys shift once per press; a downshift that would over-rev is refused
   if (car.manual) {
     const bool up = ctl.shiftUp, down = ctl.shiftDown;
-    if (up && !car.shiftHeld && car.manualGear < (int)GEAR_LIMITS.size()) car.manualGear++;
+    if (up && !car.shiftHeld && car.manualGear < GEAR_COUNT) car.manualGear++;
     else if (down && !car.shiftHeld && car.manualGear > 1 && std::abs(car.vf) < GEAR_LIMITS[car.manualGear - 2] * 1.06) car.manualGear--;
     car.shiftHeld = up || down;
   }
@@ -429,9 +482,9 @@ void stepCar(Car& car, double dt, const Track& track, const Controls& ctl, std::
 
 void collideWalls(Car& car, const Track& track, std::vector<RaceEvent>& events, Rng& rand) {
   const double fx = dsin(car.heading), fz = dcos(car.heading);
-  const double r = CAR::circleR;
+  const double r = CAR.circleR;
   TrackQuery q;
-  for (double oz : CAR::circleZ) {
+  for (double oz : CAR.circleZ) {
     const double px = car.x + fx * oz, pz = car.z + fz * oz;
     track.query(px, pz, car.hint, q);
     const double d = q.d;
@@ -439,7 +492,7 @@ void collideWalls(Car& car, const Track& track, std::vector<RaceEvent>& events, 
     if (d + r > q.barR) { pen = d + r - q.barR; ns = -1; }
     else if (d - r < -q.barL) { pen = -q.barL - (d - r); ns = 1; }
     else if (q.wall) {
-      const double wa = q.hw + PIT::wallA, wb = q.hw + PIT::wallB;
+      const double wa = q.hw + PIT.wallA, wb = q.hw + PIT.wallB;
       if (d + r > wa && d - r < wb) {
         if (d < (wa + wb) / 2) { pen = d + r - wa; ns = -1; } else { pen = wb - (d - r); ns = 1; }
       }
@@ -452,12 +505,12 @@ void collideRocks(Car& car, const Track& track, std::vector<RaceEvent>& events, 
   const auto& rocks = track.hazards.rocks;
   if (rocks.empty()) return;
   const double fx = dsin(car.heading), fz = dcos(car.heading);
-  const double r = CAR::circleR;
+  const double r = CAR.circleR;
   for (const Rock& rock : rocks) {
     const double ddx = car.x - rock.x, ddz = car.z - rock.z;
     if (ddx * ddx + ddz * ddz > (rock.r + 4) * (rock.r + 4)) continue;
     for (int k = 0; k < 3; k++) {
-      const double px = car.x + fx * CAR::circleZ[k], pz = car.z + fz * CAR::circleZ[k];
+      const double px = car.x + fx * CAR.circleZ[k], pz = car.z + fz * CAR.circleZ[k];
       const double dx = px - rock.x, dz = pz - rock.z;
       const double dist = dhypot(dx, dz);
       const double pen = rock.r + r - dist;
@@ -471,15 +524,15 @@ void collideRocks(Car& car, const Track& track, std::vector<RaceEvent>& events, 
 void collideCars(Car& a, Car& b, std::vector<RaceEvent>& events, Rng& rand) {
   const double dx0 = a.x - b.x, dz0 = a.z - b.z;
   if (dx0 * dx0 + dz0 * dz0 > 49) return;
-  const double r2 = CAR::circleR * 2;
+  const double r2 = CAR.circleR * 2;
   const double afx = dsin(a.heading), afz = dcos(a.heading);
   const double bfx = dsin(b.heading), bfz = dcos(b.heading);
-  const double invM = 1 / CAR::mass, invI = 1 / CAR::inertia;
+  const double invM = 1 / CAR.mass, invI = 1 / CAR.inertia;
   double maxStrength = 0, hx = 0, hz = 0, appA = 0, appB = 0;
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
-      const double pax = a.x + afx * CAR::circleZ[i], paz = a.z + afz * CAR::circleZ[i];
-      const double pbx = b.x + bfx * CAR::circleZ[j], pbz = b.z + bfz * CAR::circleZ[j];
+      const double pax = a.x + afx * CAR.circleZ[i], paz = a.z + afz * CAR.circleZ[i];
+      const double pbx = b.x + bfx * CAR.circleZ[j], pbz = b.z + bfz * CAR.circleZ[j];
       const double dx = pax - pbx, dz = paz - pbz;
       const double d2 = dx * dx + dz * dz;
       if (d2 >= r2 * r2) continue;

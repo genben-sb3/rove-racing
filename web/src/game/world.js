@@ -705,9 +705,9 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
 
   const garageLat = hw[0] + PIT.gap + PIT.width + 1.5 + 5.5;
   const bays = TEAMS.length;
-  const bayLen = (2 * 144) / bays;
+  const bayLen = (2 * PIT.boxU) / bays;
   TEAMS.forEach((team, k) => {
-    const u = -144 + bayLen * (k + 0.5);
+    const u = -PIT.boxU + bayLen * (k + 0.5);
     const g = new THREE.BoxGeometry(11, 5.6, bayLen - 0.2);
     const p = track.pointAt(u, garageLat);
     const front = new THREE.MeshStandardMaterial({ map: garageTexture(team, k, theme.wall), roughness: 0.7 });

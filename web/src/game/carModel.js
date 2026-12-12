@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { drawEmblemShape, shade } from './emblems.js';
 import { finishParams } from './skins.js';
 import { createCockpit } from './cockpit.js';
+import { VEHICLE } from './config.js';
 
 const CARBON = '#15161a';
 const SPONSORS = ['VOLTARA', 'KINETIX', 'HELIX', 'ARCLIGHT', 'NORDMARK', 'PARALLAX', 'SOLENNE', 'ZENITH-9'];
@@ -350,6 +351,7 @@ function decalTexture(draw, w = 128, h = 128) {
 
 // ------------------------------------------------------------------ car
 export function createCarModel(team, num, { isPlayer = false, skin = null } = {}) {
+  if (VEHICLE === 'kart') return createKartModel(team, num, { isPlayer, skin });   // the circuit's vehicle class
   if (!shared) shared = buildShared();
   const S = shared;
   // a skin (see skins.js) replaces the team colours, the livery pattern and the paint finish
@@ -553,4 +555,226 @@ export function createCarModel(team, num, { isPlayer = false, skin = null } = {}
     },
   };
   return api;
+}
+
+// ------------------------------------------------------------------ racing kart
+// Same interface as createCarModel. Tube frame, nose cone with number panel, side pods, rear bumper,
+// seat, engine with exhaust on the right, a sitting driver with helmet and fat slicks on small rims.
+// Parts that can come off in a crash: 'wingL' / 'wingR' = side pods, 'rear' = rear bumper.
+let kartShared = null;
+function buildKartShared() {
+  const tube = (pts, r = 0.016) => { const out = []; for (let i = 0; i < pts.length - 1; i++) out.push(rod(pts[i], pts[i + 1], r)); return out; };
+  // frame: two main rails, cross members, steering column, axle
+  const frame = merged([
+    ...tube([[0.22, 0.06, 0.72], [0.28, 0.06, 0.3], [0.32, 0.06, -0.3], [0.3, 0.07, -0.62]]),
+    ...tube([[-0.22, 0.06, 0.72], [-0.28, 0.06, 0.3], [-0.32, 0.06, -0.3], [-0.3, 0.07, -0.62]]),
+    rod([-0.22, 0.06, 0.72], [0.22, 0.06, 0.72]), rod([-0.28, 0.06, 0.3], [0.28, 0.06, 0.3]), rod([-0.32, 0.06, -0.3], [0.32, 0.06, -0.3]),
+    rod([-0.5, 0.06, 0.5], [0.5, 0.06, 0.5], 0.014),                    // front stub axle beam
+    rod([-0.62, 0.14, -0.56], [0.62, 0.14, -0.56], 0.02),               // rear axle
+    rod([0, 0.1, 0.62], [0, 0.46, 0.26], 0.014),                         // steering column
+    mv(new THREE.BoxGeometry(0.5, 0.012, 0.9), 0, 0.05, 0.1),            // floor tray
+  ]);
+  // nose cone (painted) and front number panel
+  const nose = loft([
+    { z: 0.62, w: 0.42, h: 0.06, y: 0.13, k: 4 }, { z: 0.78, w: 0.44, h: 0.075, y: 0.13, k: 4 },
+    { z: 0.9, w: 0.4, h: 0.07, y: 0.12, k: 3.5 }, { z: 0.97, w: 0.3, h: 0.045, y: 0.11, k: 3 },
+  ], 24);
+  const panel = mv(plate(0.36, 0.2, 0.012, 0.04), 0, 0.3, 0.5, -0.55);
+  const pod = (side) => loft([
+    { z: -0.36, w: 0.07, h: 0.05, y: 0.14, k: 3 }, { z: -0.26, w: 0.11, h: 0.085, y: 0.15, k: 4 },
+    { z: 0.2, w: 0.11, h: 0.085, y: 0.15, k: 4 }, { z: 0.32, w: 0.06, h: 0.05, y: 0.13, k: 3 },
+  ], 20).translate(side * 0.52, 0, 0);
+  const podL = pod(1), podR = pod(-1);
+  // rear bumper: plastic beam behind the rear wheels on two brackets
+  const bumper = merged([
+    loft([{ z: -0.86, w: 0.66, h: 0.06, y: 0.15, k: 4 }, { z: -0.78, w: 0.68, h: 0.07, y: 0.15, k: 4 }, { z: -0.7, w: 0.62, h: 0.05, y: 0.15, k: 4 }], 24),
+    rod([0.25, 0.08, -0.6], [0.25, 0.14, -0.78], 0.015), rod([-0.25, 0.08, -0.6], [-0.25, 0.14, -0.78], 0.015),
+  ]);
+  // seat shell, engine block + cylinder + exhaust (right side), fuel tank in front of the seat
+  const seat = merged([
+    mv(new THREE.BoxGeometry(0.4, 0.05, 0.36), 0, 0.12, -0.16),
+    mv(new THREE.BoxGeometry(0.42, 0.42, 0.05), 0, 0.33, -0.36, 0.28),
+    mv(new THREE.BoxGeometry(0.05, 0.22, 0.38), 0.22, 0.22, -0.2), mv(new THREE.BoxGeometry(0.05, 0.22, 0.38), -0.22, 0.22, -0.2),
+    mv(new THREE.CylinderGeometry(0.08, 0.08, 0.16, 12), 0, 0.14, 0.32),   // fuel tank
+  ]);
+  const engine = merged([
+    mv(new THREE.BoxGeometry(0.2, 0.18, 0.22), -0.36, 0.2, -0.42),
+    mv(new THREE.CylinderGeometry(0.06, 0.07, 0.16, 12), -0.36, 0.36, -0.42),
+    ...tube([[-0.42, 0.3, -0.38], [-0.5, 0.36, -0.2], [-0.5, 0.34, 0.0]], 0.022),
+    mv(new THREE.CylinderGeometry(0.05, 0.05, 0.28, 12), -0.5, 0.33, 0.12, Math.PI / 2),   // silencer
+    mv(new THREE.CylinderGeometry(0.11, 0.11, 0.02, 20), 0.3, 0.14, -0.56, 0, 0, Math.PI / 2),   // brake disc
+  ]);
+  // driver: torso, legs forward to the pedals, arms to the wheel (suit colour comes from the material)
+  const driver = merged([
+    mv(new THREE.BoxGeometry(0.34, 0.4, 0.22), 0, 0.42, -0.24, -0.28),
+    mv(new THREE.CylinderGeometry(0.065, 0.06, 0.62, 8), 0.1, 0.17, 0.2, Math.PI / 2 - 0.25),
+    mv(new THREE.CylinderGeometry(0.065, 0.06, 0.62, 8), -0.1, 0.17, 0.2, Math.PI / 2 - 0.25),
+    rod([0.17, 0.56, -0.2], [0.15, 0.48, 0.18], 0.045), rod([-0.17, 0.56, -0.2], [-0.15, 0.48, 0.18], 0.045),
+  ]);
+  const swGeo = merged([new THREE.TorusGeometry(0.13, 0.016, 6, 22), mv(new THREE.BoxGeometry(0.24, 0.03, 0.02), 0, 0, 0)]);
+  const wheel = (R, W) => {
+    const prof = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10, edge = Math.min(t, 1 - t) / 0.2;
+      prof.push(new THREE.Vector2(R * (0.62 + 0.38 * Math.pow(Math.min(1, edge), 0.5)), -W / 2 + W * t));
+    }
+    const tyre = new THREE.LatheGeometry(prof, 28); tyre.rotateZ(-Math.PI / 2);
+    const rim = new THREE.CylinderGeometry(R * 0.6, R * 0.6, W * 0.92, 20, 1, true); rim.rotateZ(Math.PI / 2);
+    const dish = new THREE.CircleGeometry(R * 0.6, 20); dish.rotateY(Math.PI / 2); dish.translate(W * 0.3, 0, 0);
+    const hub = new THREE.CylinderGeometry(R * 0.18, R * 0.2, W * 0.3, 8); hub.rotateZ(Math.PI / 2); hub.translate(W * 0.4, 0, 0);
+    tint(tyre, '#141416'); [rim, dish, hub].forEach((g) => tint(g, '#ffffff'));
+    return { wheelGeo: merged([tyre]), rimGeo: merged([rim, dish, hub]), R, W };
+  };
+  return {
+    frame, nose, panel, podL, podR, bumper, seat, engine, driver, swGeo,
+    wheelF: wheel(0.13, 0.13), wheelR: wheel(0.14, 0.2),
+    plasticMat: new THREE.MeshStandardMaterial({ color: '#202227', roughness: 0.7, metalness: 0.05 }),
+    chromeMat: new THREE.MeshStandardMaterial({ color: '#c9ced6', roughness: 0.25, metalness: 0.95 }),
+  };
+}
+
+function createKartModel(team, num, { isPlayer = false, skin = null } = {}) {
+  if (!shared) shared = buildShared();
+  if (!kartShared) kartShared = buildKartShared();
+  const S = shared, K = kartShared;
+  const P = skin ? (skin.pattern === 'blackout' ? '#15171c' : skin.color) : team.color, A = skin ? skin.accent : team.accent;
+  const fin = finishParams(skin ? skin.finish : 'gloss');
+  const paintMat = new THREE.MeshPhysicalMaterial({ color: P, ...fin, roughness: Math.max(fin.roughness, 0.25) });
+  const accentMat = new THREE.MeshStandardMaterial({ color: A, roughness: 0.45, metalness: 0.2 });
+  const suitMat = new THREE.MeshStandardMaterial({ color: skin ? skin.suit : shade(P, -0.35), roughness: 0.8 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: shade(A === '#ffffff' || A === '#f4f4f4' ? '#b8bec8' : A, -0.1), roughness: 0.35, metalness: 0.7 });
+  const ownMats = [paintMat, accentMat, suitMat, frameMat];
+
+  const root = new THREE.Group();
+  const visual = new THREE.Group();
+  root.add(visual);
+  const mesh = (g, m, shadow = true) => { const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = false; return o; };
+  visual.add(mesh(K.frame, frameMat), mesh(K.nose, paintMat), mesh(K.panel, accentMat, false), mesh(K.seat, K.plasticMat, false), mesh(K.engine, K.chromeMat, false));
+  const parts = { wingL: new THREE.Group(), wingR: new THREE.Group(), rear: new THREE.Group() };
+  parts.wingL.add(mesh(K.podL, paintMat)); parts.wingR.add(mesh(K.podR, paintMat)); parts.rear.add(mesh(K.bumper, K.plasticMat));
+  visual.add(parts.wingL, parts.wingR, parts.rear);
+  const driverMesh = mesh(K.driver, suitMat);
+  visual.add(driverMesh);
+
+  // helmet (same designs as the formula car)
+  const helmet = new THREE.Group();
+  const helmetCol = skin ? skin.helmet : A === '#ffffff' || A === '#f4f4f4' ? P : A;
+  const helmetAcc = skin ? skin.helmetAccent : helmetCol === P ? A : P;
+  const design = skin ? skin.helmetDesign : 'stripe';
+  const hParts = [
+    tint(new THREE.SphereGeometry(0.15, 18, 14), helmetCol),
+    tint(new THREE.SphereGeometry(0.152, 18, 10, Math.PI * 0.75, Math.PI * 0.5, Math.PI * 0.35, Math.PI * 0.22), '#08090b'),
+  ];
+  if (design === 'stripe' || design === 'cross') hParts.push(tint(mv(new THREE.TorusGeometry(0.151, 0.012, 6, 24, Math.PI), 0, 0, 0, 0, Math.PI / 2), helmetAcc));
+  if (design === 'cross') hParts.push(tint(new THREE.TorusGeometry(0.151, 0.012, 6, 24, Math.PI), helmetAcc));
+  if (design === 'split') hParts.push(tint(new THREE.SphereGeometry(0.1505, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), helmetAcc));
+  const helmetGeo = merged(hParts);
+  const helmetMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.2, clearcoat: 0.8 });
+  ownMats.push(helmetMat);
+  helmet.add(new THREE.Mesh(helmetGeo, helmetMat));
+  helmet.position.set(0, 0.78, -0.2);
+  helmet.scale.set(1, 1.05, 1.12);
+  visual.add(helmet);
+
+  // steering wheel on the column (also seen from the driver's eyes)
+  const steerGroup = new THREE.Group();
+  steerGroup.position.set(0, 0.47, 0.24);
+  steerGroup.rotation.x = -1.05;
+  const swInner = new THREE.Group();
+  swInner.add(new THREE.Mesh(K.swGeo, S.carbonMat));
+  steerGroup.add(swInner);
+  visual.add(steerGroup);
+
+  // wheels
+  const RIM = { satin: [0.62, 0.45], gloss: [0.25, 0.5], chrome: [0.08, 1] };
+  const rimMat = skin ? new THREE.MeshStandardMaterial({ vertexColors: true, color: skin.rim, roughness: RIM[skin.rimFinish][0], metalness: RIM[skin.rimFinish][1] }) : S.rimMat;
+  if (skin) ownMats.push(rimMat);
+  const wheels = [];
+  const defs = [[K.wheelF, 0.55, 0.5, true], [K.wheelF, -0.55, 0.5, true], [K.wheelR, 0.62, -0.56, false], [K.wheelR, -0.62, -0.56, false]];
+  for (const [W, x, z, front] of defs) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, W.R, z);
+    const spin = new THREE.Group();
+    const tyre = mesh(W.wheelGeo, S.wheelMat);
+    const rimMesh = mesh(W.rimGeo, rimMat);
+    if (x < 0) { tyre.rotation.y = Math.PI; rimMesh.rotation.y = Math.PI; }
+    spin.add(tyre, rimMesh);
+    pivot.add(spin);
+    visual.add(pivot);
+    wheels.push({ pivot, spin, R: W.R, front, x, z, tyre });
+  }
+
+  // number on the front panel and both side pods
+  const numTex = decalTexture((ctx, w, h) => {
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
+    ctx.fillRect(w * 0.08, h * 0.12, w * 0.84, h * 0.76);
+    ctx.fillStyle = '#101216';
+    ctx.font = `900 ${num > 9 ? 62 : 78}px "Arial Black", Arial, sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(num || 1), w / 2, h / 2 + 4);
+  });
+  const numMat = new THREE.MeshBasicMaterial({ map: numTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, toneMapped: false });
+  const planeGeo = (size, x, y, z, ry, rx = 0) => {
+    const g = new THREE.PlaneGeometry(size, size);
+    g.applyQuaternion(new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0, 'YXZ'))); g.translate(x, y, z);
+    return g;
+  };
+  const numGeo = merged([planeGeo(0.17, 0, 0.305, 0.512, 0, -0.55), planeGeo(0.15, 0.632, 0.16, -0.05, Math.PI / 2), planeGeo(0.15, -0.632, 0.16, -0.05, -Math.PI / 2)]);
+  visual.add(new THREE.Mesh(numGeo, numMat));
+
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 2.3), new THREE.MeshBasicMaterial({ map: S.shadowTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, opacity: 0.8 }));
+  blob.rotation.x = -Math.PI / 2;
+  blob.position.y = 0.02;
+  root.add(blob);
+
+  return {
+    root, visual, isPlayer,
+    setMirrorTexture() {},
+    setCockpit(on) { helmet.visible = !on; driverMesh.visible = !on; },
+    update(car, dt, time) {
+      root.position.set(car.x, car.y || 0, car.z);
+      root.rotation.y = car.heading;
+      const slope = car.q ? car.q.slope || 0 : 0;
+      // a kart has no suspension: only a little chassis flex, and the inside rear lifts in fast corners
+      const pitch = Math.max(-0.03, Math.min(0.03, -car.accelLong * 0.002)) - Math.atan(slope);
+      const roll = Math.max(-0.05, Math.min(0.05, -car.accelLat * 0.0022));
+      visual.rotation.x += (pitch - visual.rotation.x) * Math.min(1, 12 * dt);
+      visual.rotation.z += (roll - visual.rotation.z) * Math.min(1, 12 * dt);
+      const rough = car.surface === 'curb' ? 0.014 : car.surface === 'grass' || car.surface === 'gravel' ? 0.022 : 0.002;
+      visual.position.y = rough * Math.sin(time * 110 + car.num) * Math.min(1, car.speed / 12);
+      const steerVis = -car.steer * Math.max(0.2, 0.5 - car.speed * 0.006);
+      for (const w of wheels) {
+        w.spin.rotation.x += (car.vf / w.R) * dt;
+        if (w.front) w.pivot.rotation.y = steerVis;
+      }
+      swInner.rotation.z = -car.steer * 1.6;
+      const dm = car.dmg;
+      if (dm) {
+        parts.wingL.visible = !dm.lost.wingL;
+        parts.wingR.visible = !dm.lost.wingR;
+        parts.rear.visible = !dm.lost.rear;
+        wheels.forEach((w, i) => {
+          w.pivot.visible = !dm.lost['wheel' + i];
+          const side = w.x > 0 ? 1 : -1;
+          w.pivot.rotation.z = side * 0.22 * dm.susp[i];
+          const flat = dm.punct[i] || 0;
+          w.spin.scale.set(1, 1 - 0.2 * flat, 1 - 0.2 * flat);
+          w.pivot.position.y = w.R * (1 - 0.2 * flat);
+        });
+      }
+    },
+    partMesh(part) {
+      const g = new THREE.Group();
+      const src = part.startsWith('wheel') ? wheels[+part.slice(5)].spin : parts[part];
+      const m = src.clone();
+      if (part.startsWith('wheel')) { m.position.set(0, 0, 0); m.rotation.set(0, 0, 0); }
+      else { const c = new THREE.Box3().setFromObject(m).getCenter(new THREE.Vector3()); m.position.sub(c); }
+      g.add(m);
+      return g;
+    },
+    dispose() {
+      ownMats.forEach((m) => m.dispose());
+      numTex.dispose(); numMat.dispose(); numGeo.dispose(); helmetGeo.dispose();
+    },
+  };
 }

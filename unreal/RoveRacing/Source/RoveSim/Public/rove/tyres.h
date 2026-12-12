@@ -34,7 +34,6 @@ struct TrackProfile { const char* id; const char* name; const char* soft; const 
 /** Circuit in use; Race sets it from its Track. Re-nominates Soft / Medium / Hard in place. */
 ROVESIM_API void setTrackProfile(const TrackProfile& p);
 ROVESIM_API const TrackProfile& trackProfile();
-inline constexpr double FUEL_PER_LAP = 1.7;  // kg
 
 struct Tyres {
   Compound compound = Compound::Medium;

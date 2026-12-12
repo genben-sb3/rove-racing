@@ -1,5 +1,6 @@
 // Procedural WebAudio: engines, tyre squeal, wind, rumble, impacts, UI beeps - kept quiet and sparse -
 // plus a generated action-music loop (or the player's own music files) on a separate bus.
+import { VEHICLE } from './config.js';
 const MASTER = 0.5;
 const BPM = 138;
 
@@ -101,7 +102,8 @@ export class GameAudio {
     const t = this.ctx.currentTime;
     const e = this.player;
     const r = car.rpmNorm;
-    const f0 = 52 + r * 400;
+    const kart = VEHICLE === 'kart';   // two-stroke kart engine: higher and buzzier
+    const f0 = kart ? 85 + r * 560 : 52 + r * 400;
     e.o1.frequency.setTargetAtTime(f0, t, 0.03);
     e.o2.frequency.setTargetAtTime(f0 * 0.5, t, 0.03);
     e.o3.frequency.setTargetAtTime(f0 * 2.01, t, 0.03);
@@ -137,7 +139,7 @@ export class GameAudio {
       const dist = Math.hypot(dx, dz);
       const vol = dist > 150 ? 0 : 0.045 / (1 + (dist / 24) ** 2);
       const rr = o.rpmNorm;
-      const fo = 50 + rr * 380;
+      const fo = VEHICLE === 'kart' ? 82 + rr * 540 : 50 + rr * 380;
       // simple doppler from closing speed
       const closing = ((o.vx - car.vx) * dx + (o.vz - car.vz) * dz) / Math.max(1, dist);
       const dop = 1 - Math.max(-0.12, Math.min(0.12, closing / 340));

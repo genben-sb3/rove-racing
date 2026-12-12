@@ -3,7 +3,7 @@
 // a season the top 3 are promoted and teams make offers depending on your reputation.
 // Teams differ in the pace of their (AI) drivers: a top team is a harder rival and a stronger seat
 // to judge you by. The player's car is the same in every team (the simulation stays as it is).
-import { TRACKS } from './tracks.js';
+import { TRACKS, FORMULA_TRACKS } from './tracks.js';
 import { TEAMS } from './config.js';
 import { seasonState, bookRound, driverTable, teamTable, roundTrack } from './champ.js';
 import { mulberry32 } from './util.js';
@@ -42,7 +42,7 @@ export function clearCareer() { try { localStorage.removeItem(STORE); } catch (e
 /** Calendar for a season: every circuit twice (6 rounds) in two shuffled legs, never the same one twice in a row. */
 function calendar(seed) {
   const r = mulberry32(seed);
-  const leg = () => { const ids = TRACKS.map((t) => t.id); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } return ids; };
+  const leg = () => { const ids = FORMULA_TRACKS.map((t) => t.id); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } return ids; };
   const a = leg(), b = leg();
   if (b[0] === a[a.length - 1]) b.push(b.shift());
   return a.concat(b).map((track) => { const x = r(); return { track, weather: x < 0.68 ? 'dry' : x < 0.86 ? 'dynamic' : 'rain' }; });

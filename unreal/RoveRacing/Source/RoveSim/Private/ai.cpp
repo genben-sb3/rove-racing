@@ -30,21 +30,21 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
   const double lineD = line.off[iLook];
   const double bl = clampd((time - 3.2) / 5, 0, 1);
   double desired = bl >= 1 ? lineD : startD_ + (lineD - startD_) * (bl * bl * (3 - 2 * bl));
-  const double minSep = CAR::width + 1.15 - 0.55 * aggression;
+  const double minSep = CAR.width + GEO.aiSep - 0.55 * aggression;
   const double lim = std::max(2.0, q.hw - 1.7);
   double limR = lim;
   const bool onPitRoad = q.pit && q.d > q.hw + 0.5;
-  const bool pitting = mode == Mode::Race && ((car.pit.want && q.u > PIT::u0 - 170 && q.u < PIT::u1) || onPitRoad);
+  const bool pitting = mode == Mode::Race && ((car.pit.want && q.u > PIT.u0 - 170 && q.u < PIT.u1) || onPitRoad);
   if (pitting) {
     if (track.pitActive[iLook]) { desired = fastLane(track, iLook); limR = track.pitOuter[iLook] - 1.4; }
     else desired = std::min(q.hw - 2, std::max(desired, q.hw - 3.5));
-  } else if (mode == Mode::Race && q.u > PIT::u1 && q.u < PIT::u3 + 200 && q.d > 0 && vf < line.speed[q.i] * 0.6) {
+  } else if (mode == Mode::Race && q.u > PIT.u1 && q.u < PIT.u3 + 200 && q.d > 0 && vf < line.speed[q.i] * 0.6) {
     // slow on the pit side of the start straight (just out of the pits, or gathering up after a spin):
     // stay by the pit wall until up to speed instead of cutting across the fast lane
     desired = std::max(desired, q.hw - 3);
   }
   const double lineCurv = line.curv[iLook];
-  const bool passHere = lineCurv < 0.0065 || vf < 20;
+  const bool passHere = lineCurv < GEO.passCurv || vf < 20;
 
   // ---- traffic
   const double range = 16 + vf * 0.55;                             // cars this close are traffic to pass or follow
@@ -76,8 +76,8 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
     if (std::abs(dso) < reach && sepNow >= 1.0 && sepNow < minSep + (dso > 0 ? 1.5 : 2.5)) {
       if (dLat > 0) laneMax = std::min(laneMax, o->q.d - minSep); else laneMin = std::max(laneMin, o->q.d + minSep);
     }
-    if (dso > -1 && dso < rangeBrake) {
-      const double gap = dso - CAR::length;
+    if (dso > GEO.aheadMin && dso < rangeBrake) {
+      const double gap = dso - CAR.length;
       const double sepToTarget = std::abs(o->q.d - target);
       if (dso < range && (sepToTarget < minSep || sepNow < minSep) && gap < blockGap) { blocker = o; blockGap = gap; }
       // every car ahead in my lane limits my speed to what I can still shed by braking;
@@ -87,7 +87,7 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
                                     : minSep + 0.3 + clampd((vf - std::max(0.0, o->vf) - 12) * 0.12, 0, 7.5);
       if (sepNow < margin) {
         const double aheadV = trouble ? o->speed * 0.5 : std::max(0.0, o->vf + std::min(0.0, o->accelLong) * 0.45);  // brake lights
-        const double l2 = aheadV + std::sqrt(2 * aBrake * std::max(0.0, gap - 5));
+        const double l2 = aheadV + std::sqrt(2 * aBrake * std::max(0.0, gap - GEO.followBuf));
         if (l2 < trafficLimit) trafficLimit = l2;
       }
     }
@@ -100,7 +100,7 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
     if (dr < -6 || dr > 14 + vf * 0.7) continue;
     if (rk.lat > 0) laneMax = std::min(laneMax, rk.lat - rk.r - 1.3); else laneMin = std::max(laneMin, rk.lat + rk.r + 1.3);
     // still in its path (boxed in by traffic): brake for it like for a stopped car
-    if (dr > 0 && std::abs(rk.lat - q.d) < rk.r + CAR::width * 0.5 + 0.3) {
+    if (dr > 0 && std::abs(rk.lat - q.d) < rk.r + CAR.width * 0.5 + 0.3) {
       const double l2 = std::sqrt(2 * aBrake * std::max(0.0, dr - 6));
       if (l2 < trafficLimit) trafficLimit = l2;
     }
@@ -165,8 +165,8 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
   vt *= 1 - clampd((offLine - 1.0) * 0.05, 0, 0.3);
   if (car.lapsDone == 0 && time < 30) vt *= 0.95;  // careful opening lap
   const double sg = surfaceInfo(car.surface).grip * gripK;
-  const double dn = kappa - 0.84 * PHYS::gripAero * sg;
-  if (dn > 1e-6) vt = std::min(vt, std::sqrt((0.84 * PHYS::gripBase * sg) / dn));
+  const double dn = kappa - 0.84 * PHYS.gripAero * sg;
+  if (dn > 1e-6) vt = std::min(vt, std::sqrt((0.84 * PHYS.gripBase * sg) / dn));
   if (car.surface == Surface::Grass || car.surface == Surface::Gravel) vt = std::min(vt, 38.0);
   if (mode == Mode::Cooldown) vt = std::min(vt, 42.0);
   if (car.yellowHere) vt *= 0.9;
@@ -174,8 +174,8 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
   if (car.speedCap < 1e299) vt = std::min(vt, car.speedCap - 0.5);
   if (car.isSafetyCar) vt = std::min(vt, 58.0);
   if (pitting) {
-    const double toLimiter = PIT::limiterU0 - q.u;
-    if (q.u < PIT::limiterU1) vt = std::min(vt, PHYS::pitLimit - 0.6 + std::sqrt(2 * 11 * std::max(0.0, toLimiter - 8)));
+    const double toLimiter = PIT.limiterU0 - q.u;
+    if (q.u < PIT.limiterU1) vt = std::min(vt, PHYS.pitLimit - 0.6 + std::sqrt(2 * 11 * std::max(0.0, toLimiter - 8)));
   }
 
   following = false;
