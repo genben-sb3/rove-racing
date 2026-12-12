@@ -10,6 +10,7 @@ Several sessions work on this repository at the same time, so every task runs in
 1. Before the first file change, call `EnterWorktree` with `name` = a short slug of the task (`kart-sounds`, `fix-pit-menu`). The branch gets the same name.
 2. Commit on that branch after every finished step, with a message saying what the step did.
 3. When the task is done, ask the user where it goes: merge into `main` (and release?), keep the branch for later, or something else. Merge only after they answer.
+4. After the merge, tidy up: `ExitWorktree` with `action: "remove"` deletes the worktree and its branch. A session that ends inside a merged, clean worktree removes it itself (SessionEnd hook).
 
 `.claude/hooks/` enforces this: edits in the main checkout and git commands that discard uncommitted work are refused.
 
