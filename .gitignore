@@ -24,3 +24,7 @@ unreal/**/Content/ThirdParty/
 *.blend1
 *.c4d
 unreal/**/ThirdParty/
+
+# Claude Code: per-session worktrees and local settings
+.claude/worktrees/
+.claude/settings.local.json
