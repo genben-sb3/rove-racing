@@ -32,6 +32,8 @@ export const DIFFICULTY = {
   easy:   { label: 'Rookie',   skill: 0.86, spread: 0.025, aggression: 0.45 },
   normal: { label: 'Pro',      skill: 0.92, spread: 0.015, aggression: 0.65 },
   hard:   { label: 'Champion', skill: 0.955, spread: 0.008, aggression: 0.85 },
+  // the fastest the AI drives cleanly: about 0.5-1 s a lap quicker than Champion, the whole grid close together
+  world:  { label: 'World Class', skill: 0.975, spread: 0.004, aggression: 0.92 },
 };
 
 export const GRID_SIZE = 8;          // player + 7 AI

@@ -31,7 +31,7 @@ export const SIM = {
   mu: PHYS.gripBase / G,
   down: PHYS.gripAero / (PHYS.gripBase / G), // downforce per kg per (m/s)^2, in units of g-equivalent
   aeroF: 0.40,      // aero balance (front share) - a touch rear-biased for braking stability
-  B: 17, C: 1.45,   // tyre curve: peak slip ~6.5 deg, ~76 % grip when fully sliding
+  B: 23.5, C: 1.3,  // tyre curve: peak slip ~6.3 deg, ~89 % grip when fully sliding (forgiving: a slide can be caught)
   brakeBias: 0.6,
   baseMass: CAR.mass,
 };
@@ -276,8 +276,8 @@ function stepSim(car, dt, surf) {
     Mr += 7000 * Math.max(wbF, wbR) * tri(tck * 1.13) * Math.min(1, u / 30);
   }
   if (car.assist.stab && u > 5) {
-    const ex = aR - clamp(aR, -0.1, 0.1);              // rear sliding beyond the peak
-    Mr += 95000 * ex;
+    const ex = aR - clamp(aR, -0.08, 0.08);            // rear sliding towards / beyond the peak
+    Mr += 150000 * ex;
   }
   // rolling resistance (applied with the brakes below so it cannot reverse the car)
   const roll = m * PHYS.rolling;

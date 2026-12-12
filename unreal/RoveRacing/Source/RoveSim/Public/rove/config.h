@@ -46,10 +46,11 @@ struct Difficulty {
   const char* label;
   double skill, spread, aggression;
 };
-inline constexpr std::array<Difficulty, 3> DIFFICULTIES = {{
+inline constexpr std::array<Difficulty, 4> DIFFICULTIES = {{
     {"easy", "Rookie", 0.86, 0.025, 0.45},
     {"normal", "Pro", 0.92, 0.015, 0.65},
     {"hard", "Champion", 0.955, 0.008, 0.85},
+    {"world", "World Class", 0.975, 0.004, 0.92},
 }};
 
 inline constexpr int GRID_SIZE = 8;

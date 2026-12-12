@@ -49,7 +49,7 @@ struct SimConst {
   double a = 1.87, b = 1.53, L = 3.4, h = 0.27;
   double mu = PHYS::gripBase / G;
   double down = PHYS::gripAero / (PHYS::gripBase / G);
-  double aeroF = 0.40, B = 17, C = 1.45, brakeBias = 0.6, baseMass = CAR::mass;
+  double aeroF = 0.40, B = 23.5, C = 1.3, brakeBias = 0.6, baseMass = CAR::mass;
 };
 const SimConst SIM;
 
@@ -167,8 +167,8 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
     Mr += 7000 * std::max(wbF, wbR) * tri(tck * 1.13) * std::min(1.0, u / 30);
   }
   if (car.assist.stab && u > 5) {
-    double ex = aR - clampd(aR, -0.1, 0.1);
-    Mr += 95000 * ex;
+    double ex = aR - clampd(aR, -0.08, 0.08);
+    Mr += 150000 * ex;
   }
   const double roll = m * PHYS::rolling;
 
