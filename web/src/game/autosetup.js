@@ -6,7 +6,7 @@ import { buildTrack } from './track.js';
 import { trackById } from './tracks.js';
 import { Race } from './race.js';
 import { AIDriver } from './ai.js';
-import { PHYS } from './config.js';
+import { PHYS, VEHICLE, useVehicle } from './config.js';
 import { DEFAULT_SETUP, SETUP_FIELDS, clampSetup, setupFactors, setupPull } from './setup.js';
 
 const TICK = 1 / 120;
@@ -90,7 +90,13 @@ export function simulateLap(opts) {
   return lapOnce(opts);
 }
 
+// a test lap may run on another circuit than the one loaded (setup screen): put the vehicle class back after it
 function lapOnce(opts) {
+  const prev = VEHICLE;
+  try { return lapOnceOn(opts); } finally { useVehicle(prev); }
+}
+
+function lapOnceOn(opts) {
   const track = evalTrack(opts.trackId);
   const setup = clampSetup(opts.setup || DEFAULT_SETUP);
   const aids = opts.aids || {};

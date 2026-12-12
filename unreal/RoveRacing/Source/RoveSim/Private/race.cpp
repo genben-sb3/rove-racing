@@ -24,6 +24,7 @@ const Difficulty& findDifficulty(const std::string& id) {
 
 Race::Race(const Track& tr, const RaceSettings& s)
     : track(tr), settings(s), rand((s.seed ? s.seed : 1337u) + 99u) {
+  useVehicle(track.vehicle);   // the circuit's vehicle class (formula / kart), as in race.js
   setTrackProfile(track.profile);
   ambient = track.profile.ambient;
   trial = s.mode == "trial";
@@ -34,7 +35,7 @@ Race::Race(const Track& tr, const RaceSettings& s)
   Rng rnd(s.seed ? s.seed : 1337u);
   const PhysicsModel model = s.physics == "arcade" ? PhysicsModel::Arcade : PhysicsModel::Sim;
   wearMult = trial ? 0 : wearMultiplier(s.wear, laps);
-  const double fuel = trial ? 2 : laps * FUEL_PER_LAP + 1.5;
+  const double fuel = trial ? PHYS.fuelReserve + 0.5 : laps * PHYS.fuelPerLap + PHYS.fuelReserve;
   auto setup = [&](Car& car, Compound c) {
     car.model = model;
     car.tyres = freshTyres(c, car.isPlayer ? 74 : 72);
@@ -177,7 +178,7 @@ void Race::updateProgress(Car& car, double dt) {
   car.progress += d;
   car.prevS = car.q.s;
   if (state != State::Racing || car.hold) return;
-  if (d > 0) car.fuel = std::max(0.0, car.fuel - (FUEL_PER_LAP / L) * d);
+  if (d > 0) car.fuel = std::max(0.0, car.fuel - (PHYS.fuelPerLap / L) * d);
 
   const int gates = car.progress > 0 ? (int)std::floor(car.progress / cpLen) : 0;
   while (car.cpPassed < gates) {

@@ -1,6 +1,6 @@
 // Pit stops: team boxes, the automated stop/service/release sequence, and AI strategy.
 import { TEAMS } from './config.js';
-import { PIT } from './track.js';
+import { PIT } from './config.js';
 import { COMPOUNDS, COMPOUND_ORDER, freshTyres, MEDIUM_LIFE_1X } from './tyres.js';
 import { needsRepair, repairTime, repairInPits, severity } from './damage.js';
 import { compoundsUsed, usedRainTyres } from './rules.js';
@@ -18,8 +18,8 @@ export function initPit(car) {
 /** Pit box of the car's team (painted boxes in front of the garages). */
 export function boxFor(track, car) {
   const k = Math.max(0, TEAMS.findIndex((t) => t.id === car.team.id));
-  const bayLen = (2 * 144) / TEAMS.length;
-  const u = -144 + bayLen * (k + 0.5);
+  const bayLen = (2 * PIT.boxU) / TEAMS.length;
+  const u = -PIT.boxU + bayLen * (k + 0.5);
   const s = u < 0 ? u + track.length : u;
   const q = track.query(track.pointAt(s, 0).x, track.pointAt(s, 0).z, -1, {});
   return { s, u, lat: q.hw + PIT.gap + PIT.width - 2.2 };

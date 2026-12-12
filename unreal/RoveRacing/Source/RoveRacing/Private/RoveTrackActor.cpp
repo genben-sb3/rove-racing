@@ -148,7 +148,7 @@ void ARoveTrackActor::Build(const rove::Track& Tr)
 
 	// white edge lines + start/finish line
 	Ribbon(M[SLines], Tr, 0.03, All, [&](int32 i) { return -Tr.hw[i] + 0.1; }, [&](int32 i) { return -Tr.hw[i] + 0.45; });
-	Ribbon(M[SLines], Tr, 0.03, [&](int32 i) { return !Tr.pitActive[i] || Tr.sToU(Tr.S[i]) < rove::PIT::u0 + 40 || Tr.sToU(Tr.S[i]) > rove::PIT::u3 - 40; },
+	Ribbon(M[SLines], Tr, 0.03, [&](int32 i) { return !Tr.pitActive[i] || Tr.sToU(Tr.S[i]) < rove::PIT.u0 + 40 || Tr.sToU(Tr.S[i]) > rove::PIT.u3 - 40; },
 		[&](int32 i) { return Tr.hw[i] - 0.45; }, [&](int32 i) { return Tr.hw[i] - 0.1; });
 	{
 		const rove::TrackPoint A = Tr.pointAt(-0.4, -Tr.hw[0]), B = Tr.pointAt(-0.4, Tr.hw[0]);
@@ -186,12 +186,12 @@ void ARoveTrackActor::Build(const rove::Track& Tr)
 	Wall(B[SBarrier], Tr, 0.0, 1.0, All, [&](int32 i) { return Tr.barR[i]; });
 	Wall(B[SBarrier], Tr, 0.0, 1.0, All, [&](int32 i) { return -Tr.barL[i]; });
 	auto PitWallOn = [&](int32 i) { return Tr.pitWall[i] != 0; };
-	Wall(B[SPitWall], Tr, 0.0, 1.0, PitWallOn, [&](int32 i) { return Tr.hw[i] + rove::PIT::wallA; });
-	Wall(B[SPitWall], Tr, 0.0, 1.0, PitWallOn, [&](int32 i) { return Tr.hw[i] + rove::PIT::wallB; });
-	Ribbon(B[SPitWall], Tr, 1.0, PitWallOn, [&](int32 i) { return Tr.hw[i] + rove::PIT::wallA; }, [&](int32 i) { return Tr.hw[i] + rove::PIT::wallB; });
+	Wall(B[SPitWall], Tr, 0.0, 1.0, PitWallOn, [&](int32 i) { return Tr.hw[i] + rove::PIT.wallA; });
+	Wall(B[SPitWall], Tr, 0.0, 1.0, PitWallOn, [&](int32 i) { return Tr.hw[i] + rove::PIT.wallB; });
+	Ribbon(B[SPitWall], Tr, 1.0, PitWallOn, [&](int32 i) { return Tr.hw[i] + rove::PIT.wallA; }, [&](int32 i) { return Tr.hw[i] + rove::PIT.wallB; });
 
 	// garages behind the pit lane: one block per team, open front
-	const double GarageLat0 = Tr.hw[0] + rove::PIT::gap + rove::PIT::width + 1.5, GarageLat1 = GarageLat0 + 11.0;
+	const double GarageLat0 = Tr.hw[0] + rove::PIT.gap + rove::PIT.width + 1.5, GarageLat1 = GarageLat0 + 11.0;
 	auto Box = [&](FMeshBuf& Buf, double S0, double S1, double L0, double L1, double H)
 	{
 		const rove::TrackPoint A0 = Tr.pointAt(S0, L0), A1 = Tr.pointAt(S0, L1), B0 = Tr.pointAt(S1, L0), B1 = Tr.pointAt(S1, L1);

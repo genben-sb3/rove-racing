@@ -53,6 +53,7 @@ class ROVESIM_API Track {
  public:
   explicit Track(const std::string& id = "park");  // builds the circuit (deterministic); unknown id -> first
   std::string id, name;
+  std::string vehicle;           // vehicle class of the circuit ("formula" | "kart"); Race switches to it
   TrackProfile profile;          // tyre nomination + abrasion (Race hands it to setTrackProfile)
   std::vector<DrsZone> drsZones;
   Track(const Track&) = delete;

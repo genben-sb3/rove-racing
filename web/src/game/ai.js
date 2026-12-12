@@ -1,7 +1,6 @@
 // AI driver: pure-pursuit along a precomputed racing line, following a
 // grip-based speed profile, with overtaking and collision avoidance.
-import { CAR, PHYS, SURFACES } from './config.js';
-import { PIT } from './track.js';
+import { CAR, PHYS, PIT, GEO, SURFACES } from './config.js';
 import { fastLane } from './pit.js';
 import { inTrouble } from './rules.js';
 import { latLimit } from './physics.js';
@@ -42,7 +41,7 @@ export class AIDriver {
     const lineD = line.off[iLook];
     const bl = clamp((this.time - 3.2) / 5, 0, 1);
     let desired = bl >= 1 ? lineD : this.startD + (lineD - this.startD) * (bl * bl * (3 - 2 * bl));
-    const minSep = CAR.width + 1.15 - 0.55 * this.aggression;
+    const minSep = CAR.width + GEO.aiSep - 0.55 * this.aggression;
     let lim = Math.max(2, q.hw - 1.7);
     let limR = lim;
     // ---- pit lane: head for the entry when boxing, and stay in the lane until the exit
@@ -57,7 +56,7 @@ export class AIDriver {
       desired = Math.max(desired, q.hw - 3);
     }
     const lineCurv = line.curv[iLook];
-    const passHere = lineCurv < 0.0065 || vf < 20;
+    const passHere = lineCurv < GEO.passCurv || vf < 20;
 
     // ---- traffic -------------------------------------------------------
     const range = 16 + vf * 0.55;                       // cars this close are traffic to pass or follow
@@ -88,7 +87,7 @@ export class AIDriver {
       if (Math.abs(dso) < reach && sepNow >= 1.0 && sepNow < minSep + (dso > 0 ? 1.5 : 2.5)) {
         if (dLat > 0) laneMax = Math.min(laneMax, o.q.d - minSep); else laneMin = Math.max(laneMin, o.q.d + minSep);
       }
-      if (dso > -1 && dso < rangeBrake) {
+      if (dso > GEO.aheadMin && dso < rangeBrake) {
         const gap = dso - CAR.length;
         const sepToTarget = Math.abs(o.q.d - target);
         if (dso < range && (sepToTarget < minSep || sepNow < minSep) && gap < blockGap) { blocker = o; blockGap = gap; }
@@ -100,7 +99,7 @@ export class AIDriver {
         if (sepNow < margin) {
           // watch the brake lights: expect the car ahead to keep slowing for a moment
           const ahead = trouble ? o.speed * 0.5 : Math.max(0, o.vf + Math.min(0, o.accelLong) * 0.45);
-          const lim = ahead + Math.sqrt(2 * aBrake * Math.max(0, gap - 5));
+          const lim = ahead + Math.sqrt(2 * aBrake * Math.max(0, gap - GEO.followBuf));
           if (lim < trafficLimit) trafficLimit = lim;
         }
       }

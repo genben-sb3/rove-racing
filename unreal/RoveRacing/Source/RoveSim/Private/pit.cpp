@@ -26,12 +26,12 @@ void initPit(Car& car) {
 
 PitBox boxFor(const Track& track, const Car& car) {
   const int k = car.teamIndex;
-  const double bayLen = (2 * 144.0) / TEAMS.size();
-  const double u = -144 + bayLen * (k + 0.5);
+  const double bayLen = (2 * PIT.boxU) / TEAMS.size();
+  const double u = -PIT.boxU + bayLen * (k + 0.5);
   const double s = u < 0 ? u + track.length : u;
   TrackPoint p = track.pointAt(s, 0);
   TrackQuery q = track.query(p.x, p.z, -1);
-  return {s, u, q.hw + PIT::gap + PIT::width - 2.2};
+  return {s, u, q.hw + PIT.gap + PIT.width - 2.2};
 }
 
 bool updatePit(Race& race, Car& car, double dt) {

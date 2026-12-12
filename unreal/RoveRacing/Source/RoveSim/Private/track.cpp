@@ -20,6 +20,7 @@ struct CircuitDef {
   std::vector<std::array<double, 2>> elevation;   // [lap fraction, metres], sorted; empty = flat
   double widthScale = 1, runoffScale = 1;
   std::vector<HazardDef> hazards;
+  const char* vehicle = "formula";   // vehicle class (config.h VehicleClass)
 };
 const double CP_PARK[][2] = {
     {0, 0},       {150, 0},    {310, 0},    {470, 0},    {575, 30},   {640, 100},  {650, 190},
@@ -50,8 +51,23 @@ const double CP_MONTE[][2] = {
     {-505, 360}, {-605, 300}, {-645, 195},
     {-600, 95},  {-520, 35},  {-400, 0},   {-200, 0},
 };
+const double CP_KART[][2] = {
+    {0, 0},       {90, 0},      {175, 0},
+    {214, 5},     {236, 26},    {242, 58},
+    {240, 100},   {230, 124},   {208, 134},
+    {176, 132},   {150, 118},   {122, 110},
+    {96, 118},    {82, 140},    {80, 172},
+    {82, 236},    {78, 260},    {66, 274},
+    {50, 277},    {38, 266},    {36, 246},
+    {28, 222},    {6, 208},     {-26, 210},
+    {-58, 220},   {-86, 214},   {-102, 194},
+    {-126, 176},  {-166, 180},  {-196, 196},
+    {-222, 192},  {-236, 166},  {-230, 128},
+    {-214, 80},   {-196, 44},   {-172, 16},
+    {-140, 2},    {-80, 0},
+};
 const CircuitDef CIRCUITS[] = {
-    {{"park", "Rove Park", "C4", "C3", "C2", 1.0, 32}, CP_PARK, (int)(sizeof(CP_PARK) / sizeof(CP_PARK[0])), {{-1750, -1600, -1360}, {-430, -130, 620}}, {}, 1, 1},
+    {{"park", "Rove Park", "C4", "C3", "C2", 1.0, 32}, CP_PARK, (int)(sizeof(CP_PARK) / sizeof(CP_PARK[0])), {{-1750, -1600, -1360}, {-430, -130, 620}}, {}, 1, 1, {}},
     {{"coast", "Vela Coast", "C5", "C4", "C3", 0.9, 38}, CP_COAST, (int)(sizeof(CP_COAST) / sizeof(CP_COAST[0])), {{-2000, -1960, -1720}, {-430, -200, 540}}, {}, 1, 1,
      {{"wind", -1900, 450, 0, 40, 2.2}, {"dirt", -1620, 30, 4.5, 5}}},
     {{"monte", "Monte Rove", "C3", "C2", "C1", 1.15, 21}, CP_MONTE, (int)(sizeof(CP_MONTE) / sizeof(CP_MONTE[0])), {{-520, -300, 480}},
@@ -59,6 +75,7 @@ const CircuitDef CIRCUITS[] = {
      {{"bumps", 440, 90}, {"dirt", 880, 35, 3.2, 6}, {"walls", 1040, 280}, {"wind", 1480, 230, 0, 40, 3.2}, {"wet", -1960, 90, 0, 40, 2.5, 1.2, 0.65},
       {"fog", -1790, 420}, {"oil", -1520, 26, -1.4, 5}, {"walls", -1340, 260}, {"rock", -1190, 0, -4.6, 40, 2.5, 1.4}, {"tunnel", -880, 130},
       {"bumps", -730, 70}, {"rock", -690, 0, 6.0, 40, 2.5, 1.2}, {"dirt", -440, 40, -3.0, 6}}},
+    {{"kart", "Rove Kart Ring", "C5", "C4", "C3", 0.8, 26}, CP_KART, (int)(sizeof(CP_KART) / sizeof(CP_KART[0])), {}, {}, 1, 1, {}, "kart"},
 };
 const CircuitDef& circuit(const std::string& id) {
   for (const CircuitDef& c : CIRCUITS) if (id == c.profile.id) return c;
@@ -158,6 +175,9 @@ const char* surfaceName(Surface s) {
 
 Track::Track(const std::string& wanted) {
   const CircuitDef& def = circuit(wanted);
+  // the circuit decides the vehicle class: its dimensions shape the road, pit lane and speed profile
+  vehicle = def.vehicle;
+  useVehicle(vehicle);
   id = def.profile.id; name = def.profile.name; profile = def.profile; drsZones = def.drs;
   const double (*CP)[2] = def.cp;
   const int NCP = def.ncp;
@@ -221,8 +241,8 @@ Track::Track(const std::string& wanted) {
   const double widthScale = def.widthScale, runoffScale = def.runoffScale;
   for (int i = 0; i < N; i++) {
     double u = sToU(S[i]);
-    double main = 1 - smoothstep((std::abs(u) - 420) / 120);
-    hw[i] = (7.4 + 1.9 * main) * (main + (1 - main) * widthScale);
+    double main = 1 - smoothstep((std::abs(u) - GEO.mainU) / GEO.mainBlend);
+    hw[i] = (GEO.hw + GEO.hwMain * main) * (main + (1 - main) * widthScale);
   }
 
   // height profile: smooth S-curves between the keypoints (slope and vertical curvature analytic)
@@ -246,7 +266,7 @@ Track::Track(const std::string& wanted) {
   }
 
   std::vector<uint8_t> curbOn(N), grown(N, 0);
-  for (int i = 0; i < N; i++) curbOn[i] = std::abs(curv[i]) > 0.0036 ? 1 : 0;
+  for (int i = 0; i < N; i++) curbOn[i] = std::abs(curv[i]) > GEO.curbK ? 1 : 0;
   for (int i = 0; i < N; i++)
     for (int k = -8; k <= 8; k++) if (curbOn[((i + k) % N + N) % N]) { grown[i] = 1; break; }
   removeShortRuns(grown, 14);
@@ -255,19 +275,19 @@ Track::Track(const std::string& wanted) {
     if (!grown[i]) continue;
     double u = sToU(S[i]);
     curbL[i] = 1;
-    curbR[i] = (u > PIT::u0 - 30 && u < PIT::u3 + 30) ? 0 : 1;
+    curbR[i] = (u > PIT.u0 - 30 && u < PIT.u3 + 30) ? 0 : 1;
   }
 
   std::vector<double> gL(N, 0), gR(N, 0), rL(N), rR(N);
   for (int i = 0; i < N; i++) {
     double k = curv[i];
-    double strength = clampd((std::abs(k) - 0.0050) / 0.0030, 0, 1);
+    double strength = clampd((std::abs(k) - GEO.gravelK) / GEO.gravelKw, 0, 1);
     bool outerRight = k > 0;
-    double g = 8.5 * strength;
+    double g = GEO.gravel * strength;
     if (outerRight) gR[i] = g; else gL[i] = g;
-    double extra = 5 * strength;
-    rL[i] = (9.5 + (outerRight ? 0 : extra)) * runoffScale;
-    rR[i] = (9.5 + (outerRight ? extra : 0)) * runoffScale;
+    double extra = GEO.runoffExtra * strength;
+    rL[i] = (GEO.runoff + (outerRight ? 0 : extra)) * runoffScale;
+    rR[i] = (GEO.runoff + (outerRight ? extra : 0)) * runoffScale;
   }
   // the web version keeps these inputs in Float32Arrays; round the same way for identical results
   auto f32 = [](std::vector<double> v) { for (auto& x : v) x = (double)(float)x; return v; };
@@ -307,15 +327,15 @@ Track::Track(const std::string& wanted) {
     double u = sToU(S[i]);
     barL[i] = (float)(hw[i] + runL[i]);
     barR[i] = (float)(hw[i] + runR[i]);
-    if (u < PIT::u0 || u > PIT::u3) continue;
+    if (u < PIT.u0 || u > PIT.u3) continue;
     pitActive[i] = 1;
-    double inner = hw[i] - PIT::width, par = hw[i] + PIT::gap, e;
-    if (u < PIT::u1) e = inner + (par - inner) * smoothstep((u - PIT::u0) / (PIT::u1 - PIT::u0));
-    else if (u <= PIT::u2) e = par;
-    else e = par + (inner - par) * smoothstep((u - PIT::u2) / (PIT::u3 - PIT::u2));
+    double inner = hw[i] - PIT.width, par = hw[i] + PIT.gap, e;
+    if (u < PIT.u1) e = inner + (par - inner) * smoothstep((u - PIT.u0) / (PIT.u1 - PIT.u0));
+    else if (u <= PIT.u2) e = par;
+    else e = par + (inner - par) * smoothstep((u - PIT.u2) / (PIT.u3 - PIT.u2));
     pitE[i] = (float)e;
-    pitOuter[i] = (float)(e + PIT::width);
-    if (u >= PIT::u1 && u <= PIT::u2) pitWall[i] = 1;
+    pitOuter[i] = (float)(e + PIT.width);
+    if (u >= PIT.u1 && u <= PIT.u2) pitWall[i] = 1;
     barR[i] = (float)std::max(barR[i], pitOuter[i] + 1.4);
   }
   for (Rock& r : hazards.rocks) { TrackPoint p = pointAt(r.s, r.lat); r.x = p.x; r.z = p.z; r.y = p.y; }
@@ -416,7 +436,7 @@ Surface Track::surface(const TrackQuery& q) const {
 }
 
 bool Track::inPitLane(const TrackQuery& q) const {
-  return q.pit && q.d > q.hw + 1.0 && q.u > PIT::limiterU0 && q.u < PIT::limiterU1;
+  return q.pit && q.d > q.hw + 1.0 && q.u > PIT.limiterU0 && q.u < PIT.limiterU1;
 }
 
 TrackPoint Track::pointAt(double s, double d) const {
@@ -434,15 +454,15 @@ TrackPoint Track::pointAt(double s, double d) const {
 
 Track::GridSlot Track::gridSlot(int k) const {
   int row = k >> 1;
-  double s = -(9 + row * 10.5) - ((k & 1) ? 5 : 0);
-  double d = (k & 1) ? 3.5 : -3.5;
+  double s = -(GEO.gridFront + row * GEO.gridRow) - ((k & 1) ? GEO.gridStagger : 0);
+  double d = (k & 1) ? GEO.gridLat : -GEO.gridLat;
   TrackPoint p = pointAt(s, d);
   return {s, d, p.x, p.z, p.heading, p.y};
 }
 
 void Track::computeRacingLine() {
   std::vector<double> off(N, 0), maxOff(N), minOff(N), lx(N), lz(N);
-  for (int i = 0; i < N; i++) { maxOff[i] = std::max(0.5, hw[i] - 2.6); minOff[i] = -maxOff[i]; }
+  for (int i = 0; i < N; i++) { maxOff[i] = std::max(0.5, hw[i] - GEO.lineMargin); minOff[i] = -maxOff[i]; }
   // slippery patches (oil, ice): the line goes round them where the road leaves room
   for (const GripZone& z : hazards.grip) {
     if (z.factor >= 0.6) continue;
@@ -494,11 +514,11 @@ void Track::computeRacingLine() {
     lk[i] = (2 * std::abs(cross)) / std::max(1e-6, la * lb * lc);
   }
   std::vector<double> lkS = blur(lk, 2, 2);
-  const double SAFE = 0.94, vTop = 94;
+  const double SAFE = 0.94, vTop = PHYS.vTop;
   std::vector<double> prof(N);
   for (int i = 0; i < N; i++) {
-    double denom = lkS[i] - PHYS::gripAero * SAFE;
-    prof[i] = denom <= 1e-7 ? vTop : std::min(vTop, std::sqrt((PHYS::gripBase * SAFE) / denom));
+    double denom = lkS[i] - PHYS.gripAero * SAFE;
+    prof[i] = denom <= 1e-7 ? vTop : std::min(vTop, std::sqrt((PHYS.gripBase * SAFE) / denom));
   }
   // hills: load factor over crests (< 1) and in compressions (> 1) at the current profile speed
   const double G_ACC = 9.81;
@@ -509,22 +529,22 @@ void Track::computeRacingLine() {
   for (int pass = 0; pass < 3; pass++) {
     for (int i = 0; i < N; i++) {
       const double k = lkS[i], lk2 = loadAt(i, prof[i]) * hzF[i];
-      const double denom = k - PHYS::gripAero * SAFE * lk2;
-      const double vlim = denom <= 1e-7 ? vTop : std::min(vTop, std::sqrt((PHYS::gripBase * SAFE * lk2) / denom));
+      const double denom = k - PHYS.gripAero * SAFE * lk2;
+      const double vlim = denom <= 1e-7 ? vTop : std::min(vTop, std::sqrt((PHYS.gripBase * SAFE * lk2) / denom));
       if (vlim < prof[i]) prof[i] = vlim;
     }
     for (int n = 0; n < N; n++) {
       int i = (N - 1 - n) % N, j = (i + 1) % N;
       double vj = prof[j];
-      double aB = std::max(2.0, 0.80 * hzF[i] * (PHYS::brakeBase + PHYS::brakeAero * vj * vj) *
-                  (1 - std::min(0.5, lkS[i] * vj * vj / (PHYS::gripBase + PHYS::gripAero * vj * vj))) + G_ACC * slope[i]);
+      double aB = std::max(2.0, 0.80 * hzF[i] * (PHYS.brakeBase + PHYS.brakeAero * vj * vj) *
+                  (1 - std::min(0.5, lkS[i] * vj * vj / (PHYS.gripBase + PHYS.gripAero * vj * vj))) + G_ACC * slope[i]);
       double vmax = std::sqrt(vj * vj + 2 * aB * lseg[i]);
       if (vmax < prof[i]) prof[i] = vmax;
     }
     for (int n = 0; n < N; n++) {
       int i = n % N, j = (i + 1) % N;
       double vi = prof[i];
-      double aA = std::max(1.5, std::min(PHYS::accelMax, PHYS::power / std::max(vi, 5.0)) * 0.9 - PHYS::drag * vi * vi - G_ACC * slope[i]);
+      double aA = std::max(1.5, std::min(PHYS.accelMax, PHYS.power / std::max(vi, 5.0)) * 0.9 - PHYS.drag * vi * vi - G_ACC * slope[i]);
       double vmax = std::sqrt(vi * vi + 2 * aA * lseg[i]);
       if (vmax < prof[j]) prof[j] = vmax;
     }
