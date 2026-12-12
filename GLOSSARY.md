@@ -26,6 +26,10 @@ _Avoid_: Driving aid (when meaning this), steering help
 A help that lives inside the Simulation and the player can toggle: traction control, ABS, stability control.
 _Avoid_: Assist (unqualified)
 
+**Physics Mode**:
+How strict the Simulation drives, chosen per race: Easy (the car follows the steering), Standard (tyre physics with a helping hand) or Simulator (load transfer, load-sensitive tyres, less steering help, the kart's solid axle).
+_Avoid_: Difficulty (that is the opponents' pace), realism level
+
 **Auto Gas**:
 An Input Assist that holds full throttle whenever the player is not braking.
 
