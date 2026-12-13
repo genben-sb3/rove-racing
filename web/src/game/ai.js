@@ -176,7 +176,8 @@ export class AIDriver {
     const iSpd = (q.i + Math.round((4 + vf * 0.28) / ds)) % N;
     const wob = 1 + 0.012 * dsin(this.time * 0.35 + this.phase);
     // worn / cold tyres and a damaged wing lower the pace
-    const gripK = car.gripFactor !== undefined ? car.gripFactor * (1 - 0.18 * (car.damage || 0)) : 1;
+    // (a developed chassis, car.pGrip, carries more speed through the corners)
+    const gripK = car.gripFactor !== undefined ? car.gripFactor * (1 - 0.18 * (car.damage || 0)) * car.pGrip : 1;
     // a car with its own setup can get its own speed profile (auto-setup test laps); everyone else the line's
     let vt = (this.profile || line.speed)[iSpd] * this.skill * wob * Math.sqrt(gripK);
     // cautious when away from the racing line (e.g. while overtaking)

@@ -185,22 +185,22 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   } else {
     car.liftR = 0;
   }
-  const double FmF = SIM.mu * SIM.gripF * FzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * std::max(dm.susp[0], dm.susp[1]));
-  const double FmR = SIM.mu * SIM.gripR * FzR * gR * (1 - 0.45 * pR) * (1 - 0.15 * std::max(dm.susp[2], dm.susp[3]));
+  const double FmF = SIM.mu * SIM.gripF * FzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * std::max(dm.susp[0], dm.susp[1])) * car.pGrip;
+  const double FmR = SIM.mu * SIM.gripR * FzR * gR * (1 - 0.45 * pR) * (1 - 0.15 * std::max(dm.susp[2], dm.susp[3])) * car.pGrip;
 
   const double FyF0 = -pac(aF, FmF), FyR0 = -pac(aR, FmR);
 
   // longitudinal requests
   const double sgnU = u >= 0 ? 1 : -1;
   double drive = 0;
-  if (thr > 0.02 && u > -0.8) drive = thr * std::min(m * 15, (SIM.baseMass * PHYS.power) / std::max(u, 3.0)) * surf.power * gearPower(car, u);
+  if (thr > 0.02 && u > -0.8) drive = thr * std::min(m * 15, (SIM.baseMass * PHYS.power * car.pPower) / std::max(u, 3.0)) * surf.power * gearPower(car, u);
   if (su.on) drive *= setupPull(su, u);
   double cap = car.limiter ? std::min(PHYS.pitLimit, car.speedCap) : car.speedCap;
   if (car.manual) cap = std::min(cap, GEAR_LIMITS[car.manualGear - 1]);   // rev limiter
   if (u > cap - 1.5) drive *= u > cap ? 0 : 0.25;
   drive *= 1 - car.hb;
   double brakeTotal = 0;
-  if (brk > 0.02 && u > 0.3) brakeTotal = brk * 1.12 * SIM.mu * (m * G + down);
+  if (brk > 0.02 && u > 0.3) brakeTotal = brk * 1.12 * SIM.mu * (m * G + down) * car.pBrake;
   if (thr > 0.02 && u < -0.3) brakeTotal = std::max(brakeTotal, thr * m * 8);
   if (u > cap + 0.5) brakeTotal += m * std::min(10.0, (u - cap) * 4);
   if (brk > 0.02 && u <= 0.8 && thr < 0.02)
@@ -304,16 +304,16 @@ void stepArcade(Car& car, double dt, const SurfaceInfo& surf) {
   const double gf = car.gripFactor() * (1 - 0.12 * car.damage) * (1 - 0.3 * maxPunct);
   const double slopeA = car.q.slope;
   const double loadKA = clampd(1 + (vf * vf * car.q.vk) / G, 0.55, 1.45);
-  const double gripMax = (PHYS.gripBase * loadKA + (car.su.on ? PHYS.gripAero * car.su.down : PHYS.gripAero) * speed * speed) * surf.grip * gf;
+  const double gripMax = (PHYS.gripBase * loadKA + (car.su.on ? PHYS.gripAero * car.su.down : PHYS.gripAero) * speed * speed) * surf.grip * gf * car.pGrip;
 
   double engineA = 0, brakeA = 0;
   if (thr > 0.02) {
     if (vf < -0.8) brakeA = thr * gripMax * 0.6;
-    else engineA = thr * std::min(PHYS.accelMax, PHYS.power / std::max(vf, 3.0)) * surf.power * gearPower(car, vf);
+    else engineA = thr * std::min(PHYS.accelMax, (PHYS.power * car.pPower) / std::max(vf, 3.0)) * surf.power * gearPower(car, vf);
     if (car.su.on) engineA *= setupPull(car.su, vf);
   }
   if (brk > 0.02) {
-    if (vf > 0.8) brakeA = std::max(brakeA, brk * (PHYS.brakeBase + PHYS.brakeAero * speed * speed) * surf.grip);
+    if (vf > 0.8) brakeA = std::max(brakeA, brk * (PHYS.brakeBase + PHYS.brakeAero * speed * speed) * surf.grip * car.pBrake);
     else if (thr < 0.02) engineA = -brk * 7.5 * std::max(0.0, 1 - std::max(0.0, -vf) / PHYS.reverseMax) * surf.power;
   }
   engineA *= 1 - car.hb;

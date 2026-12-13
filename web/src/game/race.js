@@ -45,6 +45,9 @@ export class Race {
       car.fuel = fuel;
       car.damageOn = damageOn;
       car.limitPit = true;
+      // career: the team's car development (engine, chassis, brakes) as factors on the baseline car
+      const tp = settings.teamPerf && settings.teamPerf[car.team.id];
+      if (tp) { car.pPower = tp.power || 1; car.pGrip = tp.grip || 1; car.pBrake = tp.brake || 1; }
       initPit(car);
     };
     // human drivers: one (single player, id 'player') or several (multiplayer: settings.humans, each with

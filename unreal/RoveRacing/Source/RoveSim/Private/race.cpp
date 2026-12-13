@@ -43,6 +43,10 @@ Race::Race(const Track& tr, const RaceSettings& s)
     car.fuel = fuel;
     car.damageOn = s.damage;
     car.limitPit = true;
+    for (const TeamPerf& tp : s.teamPerf) {
+      if (tp.team != TEAMS[car.teamIndex].id) continue;
+      car.pPower = tp.power ? tp.power : 1; car.pGrip = tp.grip ? tp.grip : 1; car.pBrake = tp.brake ? tp.brake : 1;
+    }
     initPit(car);
   };
 

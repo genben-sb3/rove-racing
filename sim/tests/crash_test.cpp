@@ -32,6 +32,8 @@ int main(int argc, char** argv) {
   s.gearbox = manual ? "manual" : "auto";
   s.weather = weather;
   s.physics = physics;
+  if (argc > 10 && std::string(argv[10]) == "perf")
+    s.teamPerf = {{"aurum", 1.04, 1.03, 1.05}, {"vortex", 1.02, 1.04, 1.0}, {"phantom", 0.97, 0.98, 0.96}};
   if (!setupArg.empty()) sscanf(setupArg.c_str(), "%d,%d,%d,%d", &s.setup.wing, &s.setup.brakeBias, &s.setup.gearing, &s.setup.ride);
   Track track(trackId);
   Race race(track, s);

@@ -16,6 +16,9 @@
 
 namespace rove {
 
+/** Career: a team's car development as factors on the baseline car (see race.js settings.teamPerf). */
+struct TeamPerf { std::string team; double power = 1, grip = 1, brake = 1; };
+
 struct RaceSettings {
   int laps = 3;
   std::string difficulty = "normal";   // easy | normal | hard
@@ -29,6 +32,7 @@ struct RaceSettings {
   std::string gearbox = "auto";        // auto | manual (player only)
   std::string weather = "dry";         // dry | dynamic | rain | wet
   CarSetup setup;                      // player car setup
+  std::vector<TeamPerf> teamPerf;      // career car development per team (empty = baseline cars)
 };
 
 struct RaceResult {

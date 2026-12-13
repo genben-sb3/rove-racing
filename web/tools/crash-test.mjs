@@ -9,9 +9,11 @@ const trackId = process.argv[7] || 'park';
 const weather = process.argv[8] || 'dry';
 const setupArg = process.argv[9] && process.argv[9] !== '-' ? process.argv[9].split(',').map(Number) : null;   // '-' = none
 const physics = process.argv[10] || 'sim';   // sim | arcade
+// 'perf': three teams with developed / weaker cars (career parts)
+const teamPerf = process.argv[11] === 'perf' ? { aurum: { power: 1.04, grip: 1.03, brake: 1.05 }, vortex: { power: 1.02, grip: 1.04, brake: 1.0 }, phantom: { power: 0.97, grip: 0.98, brake: 0.96 } } : undefined;
 const { trackById } = await import('../src/game/tracks.js');
 const track = buildTrack(trackById(trackId));
-const race = new Race(track, { laps, difficulty: 'normal', teamId: 'vortex', seed, wear: 'race', gearbox: manual ? 'manual' : 'auto', weather, physics, setup: setupArg ? { wing: setupArg[0], brakeBias: setupArg[1], gearing: setupArg[2], ride: setupArg[3] } : undefined });
+const race = new Race(track, { laps, difficulty: 'normal', teamId: 'vortex', seed, wear: 'race', gearbox: manual ? 'manual' : 'auto', weather, physics, teamPerf, setup: setupArg ? { wing: setupArg[0], brakeBias: setupArg[1], gearing: setupArg[2], ride: setupArg[3] } : undefined });
 race.start();
 const dt = 1 / 120;
 let t = 0;

@@ -159,7 +159,7 @@ const Controls& AIDriver::control(double dt, const std::vector<Car*>& cars, Mode
   // ---- speed
   const int iSpd = (q.i + (int)std::round((4 + vf * 0.28) / ds)) % N;
   const double wob = 1 + 0.012 * dsin(time * 0.35 + phase);
-  const double gripK = car.gripFactor() * (1 - 0.18 * car.damage);
+  const double gripK = car.gripFactor() * (1 - 0.18 * car.damage) * car.pGrip;   // developed chassis: faster corners
   double vt = line.speed[iSpd] * skill * wob * std::sqrt(gripK);
   const double offLine = std::abs(q.d - line.off[q.i]);
   vt *= 1 - clampd((offLine - 1.0) * 0.05, 0, 0.3);

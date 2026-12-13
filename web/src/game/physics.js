@@ -57,6 +57,7 @@ export class Car {
     this.damageOn = true;
     this.retired = false; this.retireReason = '';
     this.drs = 0; this.drsOpen = false;         // DRS flap (0 closed .. 1 open)
+    this.pPower = 1; this.pGrip = 1; this.pBrake = 1;   // team car development (career parts), 1 = baseline
     this.speedCap = Infinity;                   // VSC / safety car limit (m/s)
     this.lockF = 0; this.lockR = 0; this.slipF = 0; this.slipR = 0; this.tcCut = 0; this.absOn = 0;
     // race state (managed by race.js)
@@ -218,8 +219,8 @@ function stepSim(car, dt, surf) {
     rIn = Math.max(0, FzR / 2 - tR);
     car.liftR = 1 - rIn / Math.max(1, FzR / 2);   // inside rear unloaded (1 = in the air): visuals
   } else car.liftR = 0;
-  const FmF = SIM.mu * SIM.gripF * FzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * Math.max(dm.susp[0], dm.susp[1]));
-  const FmR = SIM.mu * SIM.gripR * FzR * gR * (1 - 0.45 * pR) * (1 - 0.15 * Math.max(dm.susp[2], dm.susp[3]));
+  const FmF = SIM.mu * SIM.gripF * FzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * Math.max(dm.susp[0], dm.susp[1])) * car.pGrip;
+  const FmR = SIM.mu * SIM.gripR * FzR * gR * (1 - 0.45 * pR) * (1 - 0.15 * Math.max(dm.susp[2], dm.susp[3])) * car.pGrip;
 
   // ---- pure lateral tyre forces (+ right)
   const FyF0 = -pac(aF, FmF);
@@ -228,14 +229,14 @@ function stepSim(car, dt, surf) {
   // ---- longitudinal requests
   const sgnU = u >= 0 ? 1 : -1;
   let drive = 0;
-  if (thr > 0.02 && u > -0.8) drive = thr * Math.min(m * 15, (SIM.baseMass * PHYS.power) / Math.max(u, 3)) * surf.power * gearPower(car, u);
+  if (thr > 0.02 && u > -0.8) drive = thr * Math.min(m * 15, (SIM.baseMass * PHYS.power * car.pPower) / Math.max(u, 3)) * surf.power * gearPower(car, u);
   if (su) drive *= setupPull(su, u);
   let cap = car.limiter ? Math.min(PHYS.pitLimit, car.speedCap) : car.speedCap;
   if (car.manual) cap = Math.min(cap, GEAR_LIMITS[car.manualGear - 1]);   // rev limiter
   if (u > cap - 1.5) drive *= u > cap ? 0 : 0.25;
   drive *= 1 - car.hb;
   let brakeTotal = 0;
-  if (brk > 0.02 && u > 0.3) brakeTotal = brk * 1.12 * SIM.mu * (m * G + down);
+  if (brk > 0.02 && u > 0.3) brakeTotal = brk * 1.12 * SIM.mu * (m * G + down) * car.pBrake;
   if (thr > 0.02 && u < -0.3) brakeTotal = Math.max(brakeTotal, thr * m * 8);
   if (u > cap + 0.5) brakeTotal += m * Math.min(10, (u - cap) * 4);
   if (brk > 0.02 && u <= 0.8 && thr < 0.02) drive = -brk * 7.5 * m * Math.max(0, 1 - Math.max(0, -u) / PHYS.reverseMax) * surf.power;
@@ -352,17 +353,17 @@ function stepArcade(car, dt, surf) {
   const slopeA = car.q.slope || 0;
   const loadKA = clamp(1 + (vf * vf * (car.q.vk || 0)) / G, 0.55, 1.45);
   const suA = car.su;
-  const gripMax = (PHYS.gripBase * loadKA + (suA ? PHYS.gripAero * suA.down : PHYS.gripAero) * speed * speed) * surf.grip * gf;
+  const gripMax = (PHYS.gripBase * loadKA + (suA ? PHYS.gripAero * suA.down : PHYS.gripAero) * speed * speed) * surf.grip * gf * car.pGrip;
 
   // ---- longitudinal
   let engineA = 0, brakeA = 0;
   if (thr > 0.02) {
     if (vf < -0.8) brakeA = thr * gripMax * 0.6;
-    else engineA = thr * Math.min(PHYS.accelMax, PHYS.power / Math.max(vf, 3)) * surf.power * gearPower(car, vf);
+    else engineA = thr * Math.min(PHYS.accelMax, (PHYS.power * car.pPower) / Math.max(vf, 3)) * surf.power * gearPower(car, vf);
     if (suA) engineA *= setupPull(suA, vf);
   }
   if (brk > 0.02) {
-    if (vf > 0.8) brakeA = Math.max(brakeA, brk * (PHYS.brakeBase + PHYS.brakeAero * speed * speed) * surf.grip);
+    if (vf > 0.8) brakeA = Math.max(brakeA, brk * (PHYS.brakeBase + PHYS.brakeAero * speed * speed) * surf.grip * car.pBrake);
     else if (thr < 0.02) engineA = -brk * 7.5 * Math.max(0, 1 - Math.max(0, -vf) / PHYS.reverseMax) * surf.power;
   }
   engineA *= 1 - car.hb;

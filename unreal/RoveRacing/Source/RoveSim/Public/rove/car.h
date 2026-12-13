@@ -91,6 +91,7 @@ class ROVESIM_API Car {
   double rpmNorm = 0.05;
   bool manual = false;      // manual gearbox (player option)
   double liftR = 0;         // inside rear wheel unloaded (1 = in the air): telemetry + visuals
+  double pPower = 1, pGrip = 1, pBrake = 1;   // team car development (career parts), 1 = baseline
   int manualGear = 1;
   bool shiftHeld = false;
   Surface surface = Surface::Asphalt;
