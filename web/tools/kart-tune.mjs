@@ -29,7 +29,7 @@ function run(label, mut) {
   VEHICLES.kart = JSON.parse(JSON.stringify(base)); mut(VEHICLES.kart);
   useVehicle('formula');                          // force a re-apply of the kart class
   const track = buildTrack(trackById('kart'));
-  const out = ['sim', 'pro'].map((ph) => `${ph}: slip ${lock(track, ph, 0.7).toFixed(0)}/${lock(track, ph, 1).toFixed(0)} deg, lap ${lap(track, ph).toFixed(2)}`);
+  const out = ['sim', 'arcade'].map((ph) => `${ph}: slip ${lock(track, ph, 0.7).toFixed(0)}/${lock(track, ph, 1).toFixed(0)} deg, lap ${lap(track, ph).toFixed(2)}`);
   console.log(label.padEnd(16), out.join(' | '));
 }
 for (const [f, r] of [[1, 1], [0.97, 1.06], [0.95, 1.1], [0.93, 1.14], [0.9, 1.18]]) run(`grip ${f}/${r}`, (c) => { c.sim.gripF = f; c.sim.gripR = r; });

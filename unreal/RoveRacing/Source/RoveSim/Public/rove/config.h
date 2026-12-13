@@ -87,12 +87,10 @@ struct TrackGeometry {
 struct SimGeometry {
   double a, b, L, h, aeroF, brakeBias;
   double gripF, gripR;  // axle grip factors (tyre widths)
-  // lateral load transfer (all modes for a solid axle, else Simulator mode only): wheel tracks, front share
-  // of the transfer, CG height for it; Simulator mode: tyre load sensitivity, brake bias without a setup
-  double trackF, trackR, rollF, hLat, loadSens;
   int solidAxle;        // solid rear axle without a differential (kart)
   double axleK;         // its scrub stiffness
-  double proBias;
+  // the rear's share of the lateral load transfer, CG height for it and the rear track: when the inside rear lifts
+  double rollF, hLat, trackR;
 };
 struct VehicleClass {
   const char* id;

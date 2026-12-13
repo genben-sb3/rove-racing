@@ -16,7 +16,7 @@ const VehicleClass VEHICLES[] = {
     {"formula",
      {5.4, 2.0, 3.4, 800, 2100, 1.02, {-1.85, 0.0, 1.85}, 0.52},
      {12.8, 640, 0.00094, 0.32, 19.5, 0.0043, 23, 0.0036, 11, 15, 22.2, 94, 1.7, 1.5, true},
-     {1.87, 1.53, 3.4, 0.27, 0.40, 0.6, 1, 1, 1.6, 1.55, 0.52, 0.27, 0.10, 0, 0, 0.57},
+     {1.87, 1.53, 3.4, 0.27, 0.40, 0.6, 1, 1, 0, 0, 0.52, 0.27, 1.55},
      {19, 32, 44, 56, 67, 77, 85, 95}, 8,
      {-300, -185, 185, 300, 11.5, 2.0, 0.5, 1.5, -230, 230, 144},
      {7.4, 1.9, 420, 120, 0.0036, 0.0050, 0.0030, 8.5, 9.5, 5, 2.6, 9, 10.5, 5, 3.5, 0.0065, 1.15, -1, 5}},
@@ -24,7 +24,7 @@ const VehicleClass VEHICLES[] = {
     {"kart",
      {1.9, 1.4, 1.06, 165, 80, 0.62, {-0.42, 0.0, 0.42}, 0.42},
      {9.0, 125, 0.0042, 0.25, 17.5, 0, 13.5, 0, 11, 4, 13.9, 31, 0.12, 0.3, false},
-     {0.615, 0.445, 1.06, 0.2, 0.40, 0.5, 0.93, 1.14, 1.1, 1.24, 0.3, 0.32, 0.12, 1, 14, 0.25},
+     {0.615, 0.445, 1.06, 0.2, 0.40, 0.5, 0.93, 1.14, 1, 14, 0.3, 0.32, 1.24},
      {9, 14, 18.5, 22.5, 26.5, 31, 31, 31}, 6,
      {-110, -70, 70, 110, 8, 1.5, 0.4, 1.1, -90, 90, 62},
      {4.2, 0.8, 150, 50, 0.012, 0.025, 0.02, 4, 6, 3, 1.6, 5, 5.5, 2.6, 2.0, 0.03, 0.75, 0.3, 1.5}},
@@ -94,15 +94,15 @@ struct SimConst {
   double a = 0, b = 0, L = 0, h = 0;
   double mu = 0, down = 0;
   double aeroF = 0.40, B = 23.5, C = 1.3, brakeBias = 0.6, baseMass = 0;
-  double gripF = 1, gripR = 1, trackF = 0, trackR = 0, rollF = 0, hLat = 0, loadSens = 0, axleK = 0, proBias = 0;
+  double gripF = 1, gripR = 1, axleK = 0, rollF = 0, hLat = 0, trackR = 0;
   int solidAxle = 0;
 };
 SimConst SIM;
 
 void applySim(const SimGeometry& g) {
   SIM.a = g.a; SIM.b = g.b; SIM.L = g.L; SIM.h = g.h; SIM.aeroF = g.aeroF; SIM.brakeBias = g.brakeBias;
-  SIM.gripF = g.gripF; SIM.gripR = g.gripR; SIM.trackF = g.trackF; SIM.trackR = g.trackR; SIM.rollF = g.rollF;
-  SIM.hLat = g.hLat; SIM.loadSens = g.loadSens; SIM.solidAxle = g.solidAxle; SIM.axleK = g.axleK; SIM.proBias = g.proBias;
+  SIM.gripF = g.gripF; SIM.gripR = g.gripR; SIM.solidAxle = g.solidAxle; SIM.axleK = g.axleK;
+  SIM.rollF = g.rollF; SIM.hLat = g.hLat; SIM.trackR = g.trackR;
   SIM.mu = PHYS.gripBase / G;
   SIM.down = PHYS.gripAero / (PHYS.gripBase / G);
   SIM.baseMass = CAR.mass;
@@ -111,10 +111,6 @@ void applySim(const SimGeometry& g) {
 struct InitFormula { InitFormula() { useVehicle("formula"); } } initFormula;
 
 inline double pac(double alpha, double fmax) { return fmax * dsin(SIM.C * datan(SIM.B * alpha)); }
-// Simulator mode: the stricter tyre curve (peak slip ~6.5 deg, ~76 % grip when fully sliding)
-inline double pacPro(double alpha, double fmax) { return fmax * dsin(1.45 * datan(17 * alpha)); }
-// Simulator mode: tyre load sensitivity - a wheel loaded above its static load grips less per newton
-inline double loadMu(double fz, double fz0) { return clampd(1 - SIM.loadSens * (fz / fz0 - 1), 0.6, 1.25); }
 
 struct Combined { double fx = 0, fy = 0, slip = 0, cut = 0; };
 
@@ -153,11 +149,7 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   // steering: full input = a bit beyond the grip limit at this speed (pad/keyboard friendly)
   const double vv = std::max(std::abs(u), 1.0);
   // full lock = geometric angle for the grip limit + a slip allowance that shrinks with speed
-  // (Simulator mode: more lock than the grip allows, so the car can be overdriven)
-  const bool pro = car.pro;
-  const double dFull = pro
-      ? std::min(CAR.steerLock, (SIM.L * latLimit(vv) * 1.35) / (vv * vv) + 0.05 + 0.075 * clampd(1 - vv / 50, 0, 1))
-      : std::min(CAR.steerLock, (SIM.L * latLimit(vv) * 0.98) / (vv * vv) + 0.035 + 0.075 * clampd(1 - vv / 50, 0, 1));
+  const double dFull = std::min(CAR.steerLock, (SIM.L * latLimit(vv) * 0.98) / (vv * vv) + 0.035 + 0.075 * clampd(1 - vv / 50, 0, 1));
   const Damage& dm = car.dmg;
   double delta = car.steer * dFull + 0.05 * (dm.susp[1] - dm.susp[0]);  // bent front suspension pulls
   const double uAbs = std::max(std::abs(u), 5.0);
@@ -184,29 +176,19 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   const double gF = axleGrip(car.tyres, true, car.wet, speed) * surf.grip * (1 - 0.14 * wbF * (0.5 + 0.5 * tri(tck * 1.8)));
   const double gR = axleGrip(car.tyres, false, car.wet, speed) * surf.grip * (1 - 0.14 * wbR * (0.5 + 0.5 * tri(tck * 1.55 + 0.2)));
   const double pF = std::max(dm.punct[0], dm.punct[1]), pR = std::max(dm.punct[2], dm.punct[3]);
-  // lateral load transfer onto the outside wheels (per axle by the roll stiffness share): a kart's inside
-  // rear lifts in fast corners; Simulator mode adds load sensitivity - an unevenly loaded axle grips less
-  double gzF = FzF, gzR = FzR, rIn = 0;
-  if (pro || SIM.solidAxle) {
-    const double dLat = m * std::abs(car.accelLat) * SIM.hLat;
-    const double tF = (dLat * SIM.rollF) / SIM.trackF, tR = (dLat * (1 - SIM.rollF)) / SIM.trackR;
-    const double f0 = (m * G * SIM.b) / SIM.L / 2, r0 = (m * G * SIM.a) / SIM.L / 2;
-    const double fIn = std::max(0.0, FzF / 2 - tF), fOut = FzF - fIn;
+  // solid rear axle (kart): the lateral load transfer unloads the inside rear wheel, which lifts in fast corners
+  double rIn = 0;
+  if (SIM.solidAxle) {
+    const double tR = (m * std::abs(car.accelLat) * SIM.hLat * (1 - SIM.rollF)) / SIM.trackR;
     rIn = std::max(0.0, FzR / 2 - tR);
-    const double rOut = FzR - rIn;
-    if (pro) {
-      gzF = fIn * loadMu(fIn, f0) + fOut * loadMu(fOut, f0);
-      gzR = rIn * loadMu(rIn, r0) + rOut * loadMu(rOut, r0);
-    }
     car.liftR = 1 - rIn / std::max(1.0, FzR / 2);
   } else {
     car.liftR = 0;
   }
-  const double FmF = SIM.mu * SIM.gripF * gzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * std::max(dm.susp[0], dm.susp[1]));
-  const double FmR = SIM.mu * SIM.gripR * gzR * gR * (1 - 0.45 * pR) * (1 - 0.15 * std::max(dm.susp[2], dm.susp[3]));
+  const double FmF = SIM.mu * SIM.gripF * FzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * std::max(dm.susp[0], dm.susp[1]));
+  const double FmR = SIM.mu * SIM.gripR * FzR * gR * (1 - 0.45 * pR) * (1 - 0.15 * std::max(dm.susp[2], dm.susp[3]));
 
-  const double FyF0 = pro ? -pacPro(aF, FmF) : -pac(aF, FmF);
-  const double FyR0 = pro ? -pacPro(aR, FmR) : -pac(aR, FmR);
+  const double FyF0 = -pac(aF, FmF), FyR0 = -pac(aR, FmR);
 
   // longitudinal requests
   const double sgnU = u >= 0 ? 1 : -1;
@@ -223,7 +205,7 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   if (u > cap + 0.5) brakeTotal += m * std::min(10.0, (u - cap) * 4);
   if (brk > 0.02 && u <= 0.8 && thr < 0.02)
     drive = -brk * 7.5 * m * std::max(0.0, 1 - std::max(0.0, -u) / PHYS.reverseMax) * surf.power;
-  const double bias = su.on ? su.bias : pro ? SIM.proBias : SIM.brakeBias;
+  const double bias = su.on ? su.bias : SIM.brakeBias;
   const double bF = brakeTotal * bias;
   const double bR = brakeTotal * (1 - bias) + (car.hb > 0.05 && std::abs(u) > 1 ? car.hb * m * 30 : 0);
 

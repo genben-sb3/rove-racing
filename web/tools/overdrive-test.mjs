@@ -1,6 +1,6 @@
 // Dev tool: how forgiving is a physics mode? The player's AI drives too fast for the line (skill > 1)
 // and we count seconds sliding / off the asphalt and spins per lap.
-// usage: node tools/overdrive-test.mjs [track] [physics: sim | pro | arcade] [skill]
+// usage: node tools/overdrive-test.mjs [track] [physics: sim | arcade] [skill]
 import { buildTrack } from '../src/game/track.js';
 import { trackById } from '../src/game/tracks.js';
 import { Race } from '../src/game/race.js';

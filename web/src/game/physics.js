@@ -22,10 +22,6 @@ const approach = (cur, target, rate, dt) => {
 const G = 9.81;
 export { SIM };
 const pac = (alpha, fmax) => fmax * dsin(SIM.C * datan(SIM.B * alpha));
-// Simulator mode: the stricter tyre curve (peak slip ~6.5 deg, ~76 % grip when fully sliding)
-const pacPro = (alpha, fmax) => fmax * dsin(1.45 * datan(17 * alpha));
-/** Simulator mode: tyre load sensitivity - a wheel loaded above its static load grips less per newton. */
-const loadMu = (fz, fz0) => clamp(1 - SIM.loadSens * (fz / fz0 - 1), 0.6, 1.25);
 /** Lateral acceleration limit (m/s^2) of a fresh car at speed v. */
 export const latLimit = (v) => SIM.mu * (G + SIM.down * v * v);
 
@@ -184,11 +180,7 @@ function stepSim(car, dt, surf) {
   const vv = Math.max(Math.abs(u), 1);
   // full lock = geometric angle for the grip limit + a slip allowance that shrinks with speed,
   // so the same input is calm at 300 km/h and still lively in hairpins
-  // (Simulator mode: more lock than the grip allows, so the car can be overdriven)
-  const pro = !!car.pro;
-  const dFull = pro
-    ? Math.min(CAR.steerLock, (SIM.L * latLimit(vv) * 1.35) / (vv * vv) + 0.05 + 0.075 * clamp(1 - vv / 50, 0, 1))
-    : Math.min(CAR.steerLock, (SIM.L * latLimit(vv) * 0.98) / (vv * vv) + 0.035 + 0.075 * clamp(1 - vv / 50, 0, 1));
+  const dFull = Math.min(CAR.steerLock, (SIM.L * latLimit(vv) * 0.98) / (vv * vv) + 0.035 + 0.075 * clamp(1 - vv / 50, 0, 1));
   const dm = car.dmg;
   let delta = car.steer * dFull + 0.05 * (dm.susp[1] - dm.susp[0]);  // bent front suspension pulls
 
@@ -219,28 +211,19 @@ function stepSim(car, dt, surf) {
   const gR = axleGrip(car.tyres, false, car.wet, speed) * surf.grip * (1 - 0.14 * wbR * (0.5 + 0.5 * tri(tck * 1.55 + 0.2)));
   // punctured / bent corners lose grip on their axle
   const pF = Math.max(dm.punct[0], dm.punct[1]), pR = Math.max(dm.punct[2], dm.punct[3]);
-  // lateral load transfer onto the outside wheels (per axle by the roll stiffness share): a kart's inside
-  // rear lifts in fast corners; Simulator mode adds load sensitivity - an unevenly loaded axle grips less
-  let gzF = FzF, gzR = FzR, rIn = 0;
-  if (pro || SIM.solidAxle) {
-    const dLat = m * Math.abs(car.accelLat) * SIM.hLat;
-    const tF = (dLat * SIM.rollF) / SIM.trackF, tR = (dLat * (1 - SIM.rollF)) / SIM.trackR;
-    const f0 = (m * G * SIM.b) / SIM.L / 2, r0 = (m * G * SIM.a) / SIM.L / 2;
-    const fIn = Math.max(0, FzF / 2 - tF), fOut = FzF - fIn;
+  // solid rear axle (kart): the lateral load transfer unloads the inside rear wheel, which lifts in fast corners
+  let rIn = 0;
+  if (SIM.solidAxle) {
+    const tR = (m * Math.abs(car.accelLat) * SIM.hLat * (1 - SIM.rollF)) / SIM.trackR;
     rIn = Math.max(0, FzR / 2 - tR);
-    const rOut = FzR - rIn;
-    if (pro) {
-      gzF = fIn * loadMu(fIn, f0) + fOut * loadMu(fOut, f0);
-      gzR = rIn * loadMu(rIn, r0) + rOut * loadMu(rOut, r0);
-    }
-    car.liftR = 1 - rIn / Math.max(1, FzR / 2);   // inside rear unloaded (1 = in the air): telemetry + visuals
-  } else car.liftR = 0;   // inside rear unloaded (1 = in the air): telemetry + visuals
-  const FmF = SIM.mu * SIM.gripF * gzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * Math.max(dm.susp[0], dm.susp[1]));
-  const FmR = SIM.mu * SIM.gripR * gzR * gR * (1 - 0.45 * pR) * (1 - 0.15 * Math.max(dm.susp[2], dm.susp[3]));
+    car.liftR = 1 - rIn / Math.max(1, FzR / 2);   // inside rear unloaded (1 = in the air): visuals
+  } else car.liftR = 0;
+  const FmF = SIM.mu * SIM.gripF * FzF * gF * (1 - 0.45 * pF) * (1 - 0.15 * Math.max(dm.susp[0], dm.susp[1]));
+  const FmR = SIM.mu * SIM.gripR * FzR * gR * (1 - 0.45 * pR) * (1 - 0.15 * Math.max(dm.susp[2], dm.susp[3]));
 
   // ---- pure lateral tyre forces (+ right)
-  const FyF0 = pro ? -pacPro(aF, FmF) : -pac(aF, FmF);
-  const FyR0 = pro ? -pacPro(aR, FmR) : -pac(aR, FmR);
+  const FyF0 = -pac(aF, FmF);
+  const FyR0 = -pac(aR, FmR);
 
   // ---- longitudinal requests
   const sgnU = u >= 0 ? 1 : -1;
@@ -256,7 +239,7 @@ function stepSim(car, dt, surf) {
   if (thr > 0.02 && u < -0.3) brakeTotal = Math.max(brakeTotal, thr * m * 8);
   if (u > cap + 0.5) brakeTotal += m * Math.min(10, (u - cap) * 4);
   if (brk > 0.02 && u <= 0.8 && thr < 0.02) drive = -brk * 7.5 * m * Math.max(0, 1 - Math.max(0, -u) / PHYS.reverseMax) * surf.power;
-  const bias = su ? su.bias : pro ? SIM.proBias : SIM.brakeBias;
+  const bias = su ? su.bias : SIM.brakeBias;
   const bF = brakeTotal * bias;
   const bR = brakeTotal * (1 - bias) + (car.hb > 0.05 && Math.abs(u) > 1 ? car.hb * m * 30 : 0);
 

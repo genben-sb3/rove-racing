@@ -7,7 +7,7 @@ import { Race } from '../src/game/race.js';
 
 const track = buildTrack(trackById(process.argv[2] || 'kart'));
 const v0 = +(process.argv[3] || 25), secs = +(process.argv[4] || 1.2);
-for (const physics of ['sim', 'pro']) {
+for (const physics of ['sim', 'arcade']) {
   for (const stab of [true, false]) {
     const race = new Race(track, { laps: 3, difficulty: 'normal', teamId: 'vortex', seed: 4, physics, mode: 'trial', stab });
     race.start();

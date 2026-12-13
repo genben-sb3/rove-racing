@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
   const std::string trackId = argc > 6 ? argv[6] : "park";
   const std::string weather = argc > 7 ? argv[7] : "dry";
   const std::string setupArg = argc > 8 && std::string(argv[8]) != "-" ? argv[8] : "";   // "wing,bias,gearing,ride" ("-" = none)
-  const std::string physics = argc > 9 ? argv[9] : "sim";   // sim | arcade | pro
+  const std::string physics = argc > 9 ? argv[9] : "sim";   // sim | arcade
   RaceSettings s;
   s.laps = laps; s.difficulty = "normal"; s.teamId = "vortex"; s.seed = seed; s.wear = "race";
   s.gearbox = manual ? "manual" : "auto";

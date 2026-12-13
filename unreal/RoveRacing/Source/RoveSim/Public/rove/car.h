@@ -90,7 +90,6 @@ class ROVESIM_API Car {
   int gear = 0;
   double rpmNorm = 0.05;
   bool manual = false;      // manual gearbox (player option)
-  bool pro = false;         // Simulator mode: the sim model with the realism layer
   double liftR = 0;         // inside rear wheel unloaded (1 = in the air): telemetry + visuals
   int manualGear = 1;
   bool shiftHeld = false;

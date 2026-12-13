@@ -1,5 +1,5 @@
 // Dev tool: can a human-like DIGITAL controller (keys only: -1/0/1) lap the track? + pit lane + respawn checks
-// usage: node tools/digital-test.mjs [track] [physics: sim | pro | arcade]
+// usage: node tools/drive-test.mjs [track] [physics: sim | arcade]
 import { buildTrack } from '../src/game/track.js';
 import { trackById } from '../src/game/tracks.js';
 import { Race } from '../src/game/race.js';

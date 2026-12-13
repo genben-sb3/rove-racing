@@ -8,7 +8,7 @@ const manual = process.argv[6] === 'manual';   // player drives a manual gearbox
 const trackId = process.argv[7] || 'park';
 const weather = process.argv[8] || 'dry';
 const setupArg = process.argv[9] && process.argv[9] !== '-' ? process.argv[9].split(',').map(Number) : null;   // '-' = none
-const physics = process.argv[10] || 'sim';   // sim | arcade | pro
+const physics = process.argv[10] || 'sim';   // sim | arcade
 const { trackById } = await import('../src/game/tracks.js');
 const track = buildTrack(trackById(trackId));
 const race = new Race(track, { laps, difficulty: 'normal', teamId: 'vortex', seed, wear: 'race', gearbox: manual ? 'manual' : 'auto', weather, physics, setup: setupArg ? { wing: setupArg[0], brakeBias: setupArg[1], gearing: setupArg[2], ride: setupArg[3] } : undefined });

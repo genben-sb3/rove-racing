@@ -70,10 +70,9 @@ export const VEHICLES = {
     },
     // bicycle model: CG -> front / rear axle, wheelbase, CG height, aero balance, brake bias
     sim: { a: 1.87, b: 1.53, L: 3.4, h: 0.27, aeroF: 0.40, brakeBias: 0.6, gripF: 1, gripR: 1,   // axle grip factors (tyre widths)
-      // Simulator mode only: wheel tracks, front share of the lateral load transfer, CG height for it,
-      // tyre load sensitivity, solid rear axle (no differential; all modes) and its scrub stiffness,
-      // brake bias without a setup
-      trackF: 1.6, trackR: 1.55, rollF: 0.52, hLat: 0.27, loadSens: 0.10, solidAxle: 0, axleK: 0, proBias: 0.57 },
+      // solid rear axle without a differential (karts) and its scrub stiffness; the rear's share of the lateral
+      // load transfer, CG height for it and the rear track decide when the inside rear wheel lifts
+      solidAxle: 0, axleK: 0, rollF: 0.52, hLat: 0.27, trackR: 1.55 },
     gears: [19, 32, 44, 56, 67, 77, 85, 95],   // upper speed limit (m/s) of each gear
     // pit lane (m along the track from the line / laterally from the asphalt edge); boxU: garages span +-boxU
     pit: { u0: -300, u1: -185, u2: 185, u3: 300, width: 11.5, gap: 2.0, wallA: 0.5, wallB: 1.5, limiterU0: -230, limiterU1: 230, boxU: 144 },
@@ -102,9 +101,9 @@ export const VEHICLES = {
       vTop: 31, fuelPerLap: 0.12, fuelReserve: 0.3, twoCompounds: false,
     },
     // a kart: stiff frame instead of springs, so the inside rear wheel lifts in fast corners and frees the
-    // solid axle; weak front brakes
+    // solid axle
     sim: { a: 0.615, b: 0.445, L: 1.06, h: 0.2, aeroF: 0.40, brakeBias: 0.5, gripF: 0.93, gripR: 1.14,   // narrow fronts, wide rears: stable
-      trackF: 1.1, trackR: 1.24, rollF: 0.3, hLat: 0.32, loadSens: 0.12, solidAxle: 1, axleK: 14, proBias: 0.25 },
+      solidAxle: 1, axleK: 14, rollF: 0.3, hLat: 0.32, trackR: 1.24 },
     gears: [9, 14, 18.5, 22.5, 26.5, 31],
     pit: { u0: -110, u1: -70, u2: 70, u3: 110, width: 8, gap: 1.5, wallA: 0.4, wallB: 1.1, limiterU0: -90, limiterU1: 90, boxU: 62 },
     geo: {

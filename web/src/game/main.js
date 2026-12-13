@@ -78,7 +78,7 @@ function loadSettings() {
       track: TRACKS.some((t) => t.id === s.track) ? s.track : DEFAULT_TRACK,
       tod: s.tod === 'sunset' ? 'sunset' : 'day',
       tiltSens: TILT_DEG[s.tiltSens] ? s.tiltSens : def.tiltSens,
-      physics: s.physics === 'arcade' || s.physics === 'pro' ? s.physics : 'sim',
+      physics: s.physics === 'arcade' ? 'arcade' : 'sim',
       gearbox: s.gearbox === 'manual' ? 'manual' : 'auto',
       padRange: ['full', 'half', 'third'].includes(s.padRange) ? s.padRange : 'full',
       pad: s.pad && s.pad.steer && s.pad.throttle && s.pad.brake ? s.pad : null,
