@@ -1,29 +1,26 @@
-// Career: your own driver climbs three series. Every season is a championship over the circuits (with
-// changing weather); the team sets a target for each race, results move your reputation, and at the end of
-// a season the top 3 are promoted and teams make offers depending on your reputation.
-// Teams differ in the pace of their (AI) drivers: a top team is a harder rival and a stronger seat
-// to judge you by. The player's car is the same in every team (the simulation stays as it is).
+// Career: you are driver and team boss of your own team and climb from karts to the Grand Prix
+// (manager.js: money, sponsors, car development). Every season is a championship (with changing weather);
+// the team target for each race and the results move your reputation, a top-3 finish earns the licence for
+// the next series and the entry fee buys the place. Your car is as good as the parts you develop; the AI
+// teams differ in driver pace and develop their cars through the season.
 import { TRACKS, FORMULA_TRACKS } from './tracks.js';
 import { TEAMS } from './config.js';
 import { seasonState, bookRound, driverTable, teamTable, roundTrack } from './champ.js';
 import { mulberry32 } from './util.js';
+import { LADDER, initManager, settleRace, settleSeason, newSeasonManager, perfOf, aiLevels, moveUpCheck, partPrice, PARTS, MAX_LEVEL, objectiveText, fmtMoney } from './manager.js';
 import { initStory, weekendPlan, weekendSettings, afterRace, seasonStory, rivalInfo, rivalTeam, goalText, eventInfo, bossOf, ENGINEER, CHAPTERS } from './story.js';
 
 const STORE = 'rove.career.v1';
 
-export const SERIES = [
-  { id: 'junior', name: 'Rove Junior Series', short: 'JUNIOR', difficulty: 'easy', laps: 3 },
-  { id: 'f2', name: 'Rove Formula 2', short: 'F2', difficulty: 'normal', laps: 4 },
-  { id: 'gp', name: 'Rove Grand Prix', short: 'GRAND PRIX', difficulty: 'hard', laps: 5 },
-];
+/** The series ladder: Kart -> Junior -> Formula 2 -> Grand Prix (manager.js LADDER). */
+export const SERIES = LADDER;
+const KART_TRACKS = TRACKS.filter((t) => t.vehicle === 'kart');
 
 /** Team strength, best first: AI pace bonus and what the team expects from you. */
 export const TEAM_RANK = ['aurum', 'vortex', 'crimson', 'solaris', 'nova', 'ironclad', 'verdant', 'phantom'];
 const rankOf = (id) => Math.max(0, TEAM_RANK.indexOf(id));
 /** AI skill bonus per team (top team +0.012 ... last -0.012). */
 export const teamPace = () => Object.fromEntries(TEAM_RANK.map((id, k) => [id, +(0.012 - (k * 0.024) / (TEAM_RANK.length - 1)).toFixed(4)]));
-/** Reputation a team wants before it makes an offer. */
-const repNeeded = (id) => [88, 80, 70, 60, 50, 38, 25, 0][rankOf(id)];
 /** Target finishing position for a race, by team strength and series. */
 export const raceGoal = (teamId) => Math.min(8, 1 + Math.round(rankOf(teamId) * 0.85));
 
@@ -32,31 +29,51 @@ export const teamById = (id) => TEAMS.find((t) => t.id === id) || TEAMS[0];
 export function loadCareer() {
   try {
     const c = JSON.parse(localStorage.getItem(STORE) || 'null');
-    if (c && c.v === 1) { if (!c.story) { initStory(c); saveCareer(c); } return c; }   // careers from before the story
+    if (c && c.v === 1) {
+      if (!c.story) { initStory(c); saveCareer(c); }   // careers from before the story
+      if (!c.mgr) {
+        // careers from before the manager: the karts come first now, the team gets a budget for its series
+        c.tier = Math.min(LADDER.length - 1, (c.tier || 0) + 1);
+        initManager(c, [60, 150, 500, 1600][c.tier]);
+        c.license = false; c.offers = null;
+        saveCareer(c);
+      }
+      return c;
+    }
   } catch (e) { /* ignore */ }
   return null;
 }
 export function saveCareer(c) { try { localStorage.setItem(STORE, JSON.stringify(c)); } catch (e) { /* ignore */ } }
 export function clearCareer() { try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ } }
 
-/** Calendar for a season: every circuit twice (6 rounds) in two shuffled legs, never the same one twice in a row. */
-function calendar(seed) {
+/**
+ * Calendar for a season: every circuit of the series' vehicle class in shuffled legs up to the series' number
+ * of rounds, never the same one twice in a row (unless there is only one).
+ */
+function calendar(seed, tier = 1) {
   const r = mulberry32(seed);
-  const leg = () => { const ids = FORMULA_TRACKS.map((t) => t.id); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } return ids; };
-  const a = leg(), b = leg();
-  if (b[0] === a[a.length - 1]) b.push(b.shift());
-  return a.concat(b).map((track) => { const x = r(); return { track, weather: x < 0.68 ? 'dry' : x < 0.86 ? 'dynamic' : 'rain' }; });
+  const L = LADDER[tier];
+  const pool = L.vehicle === 'kart' ? KART_TRACKS : FORMULA_TRACKS;
+  const leg = () => { const ids = pool.map((t) => t.id); for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; } return ids; };
+  const list = [];
+  while (list.length < L.rounds) {
+    const l = leg();
+    if (list.length && l.length > 1 && l[0] === list[list.length - 1]) l.push(l.shift());
+    list.push(...l);
+  }
+  return list.slice(0, L.rounds).map((track) => { const x = r(); return { track, weather: x < 0.68 ? 'dry' : x < 0.86 ? 'dynamic' : 'rain' }; });
 }
 
 function startSeason(c) {
   const s = SERIES[c.tier];
   c.seed = (c.seed * 1103515245 + 12345) >>> 0;
-  c.champ = seasonState({ teamId: c.teamId, difficulty: s.difficulty, laps: s.laps }, calendar(c.seed));
+  c.champ = seasonState({ teamId: c.teamId, difficulty: s.difficulty, laps: s.laps }, calendar(c.seed, c.tier));
   c.offers = null;
+  c.license = false;
   c.last = null;
 }
 
-/** A new career: the driver starts in the junior series with one of the two weakest teams. */
+/** A new career: your own little kart team (in the colours of one of the two weakest teams), $60k in the bank. */
 export function newCareer({ name, num }) {
   const clean = String(name || 'Driver').trim().slice(0, 16) || 'Driver';
   const code = (clean.toUpperCase().replace(/[^A-Z]/g, '') + 'XXX').slice(0, 3);
@@ -67,6 +84,7 @@ export function newCareer({ name, num }) {
   };
   startSeason(c);
   initStory(c);
+  initManager(c, 60);
   saveCareer(c);
   return c;
 }
@@ -77,12 +95,18 @@ export function careerRaceSettings(c) {
   const plan = weekendPlan(c);
   const wk = weekendSettings(c, plan, driverTable(c.champ));
   // the rival is a little quicker than their team mates' level: they are the one to beat
-  const pace = teamPace();
+  // (half the old driver-pace spread: the teams now also differ in their cars)
+  const pace = Object.fromEntries(Object.entries(teamPace()).map(([id, v]) => [id, +(v / 2).toFixed(4)]));
   const rt = rivalTeam(c);
   pace[rt.id] = (pace[rt.id] || 0) + 0.006;
+  // cars: your developed parts, the AI teams' development by strength and progress through the season
+  const ranks = TEAM_RANK.filter((id) => id !== c.teamId);
+  const lv = aiLevels(ranks, c.champ.round, c.champ.calendar.length);
+  const teamPerf = Object.fromEntries(Object.entries(lv).map(([id, l]) => [id, perfOf(l)]));
+  teamPerf[c.teamId] = perfOf(c.mgr.parts);
   const out = {
     mode: 'race', teamId: c.teamId, difficulty: s.difficulty, laps: s.laps, weather: wk.weather || e.weather, track: e.track,
-    playerName: c.name, playerCode: c.code, playerNum: c.num, aiPace: pace, flashbacks: 3,
+    playerName: c.name, playerCode: c.code, playerNum: c.num, aiPace: pace, teamPerf, flashbacks: 3,
   };
   if (wk.gridOrder) out.gridOrder = wk.gridOrder;
   return out;
@@ -106,19 +130,20 @@ export function recordCareerRace(c, trackId, results, pole, extra = {}) {
     beatRival: !!(me && me.finished && (!rv || !rv.finished || me.pos < rv.pos)),
   };
   bookRound(c.champ, trackId, results, pole);
+  const money = settleRace(c, d, extra.damage || 0);
   // reputation: beating the target counts more than missing it costs; a win is always worth something
   let delta = pos <= goal ? 2 + (goal - pos) * 2 : -(pos - goal) * 3;
   if (pos === 1) delta += 3;
   if (!me || !me.finished) delta -= 4;
   // the junior series counts less than the top series; a bad day costs at most 8, bonus goals come on top
-  delta = Math.round(Math.max(-8, Math.min(12, delta)) * [0.6, 0.8, 1][c.tier]);
+  delta = Math.round(Math.max(-8, Math.min(12, delta)) * [0.5, 0.6, 0.8, 1][c.tier]);
   const story = afterRace(c, d, plan);
   delta += story.repBonus;
   c.rep = Math.max(0, Math.min(100, c.rep + delta));
   c.races++;
   if (pos === 1) c.wins++;
   if (pos <= 3) c.podiums++;
-  c.last = { track: trackId, pos, goal, delta, goals: story.goals, fans: story.fans, badges: story.badges, event: plan && plan.event, h2h: story.h2h, rival: story.rival };
+  c.last = { track: trackId, pos, goal, delta, goals: story.goals, fans: story.fans, badges: story.badges, event: plan && plan.event, h2h: story.h2h, rival: story.rival, money: money.total };
   let champPos = null;
   if (c.champ.done) {
     const table = driverTable(c.champ);
@@ -126,28 +151,24 @@ export function recordCareerRace(c, trackId, results, pole, extra = {}) {
     const champion = champPos === 1;
     if (champion) c.titles++;
     c.history.push({ year: c.year, series: SERIES[c.tier].name, team: teamById(c.teamId).name, pos: champPos, pts: (table[champPos - 1] || {}).pts || 0 });
-    c.promoted = champPos <= 3 && c.tier < SERIES.length - 1;
+    c.license = champPos <= 3 && c.tier < SERIES.length - 1;
+    c.promoted = c.license;   // (story wording: a licence for the next series)
     c.rep = Math.max(0, Math.min(100, c.rep + (champion ? 12 : champPos <= 3 ? 6 : champPos >= 6 ? -6 : 0)));
-    c.offers = makeOffers(c);
+    money.season = settleSeason(c, champPos);
     seasonStory(c, champPos);
   }
   saveCareer(c);
-  return { pos, goal, delta, seasonOver: c.champ.done, champPos, goals: story.goals, fans: story.fans, badges: story.badges, h2h: story.h2h, rival: story.rival };
+  return { pos, goal, delta, seasonOver: c.champ.done, champPos, goals: story.goals, fans: story.fans, badges: story.badges, h2h: story.h2h, rival: story.rival, money };
 }
 
-/** Teams that want you next season: everyone whose bar your reputation clears (your team always keeps you). */
-function makeOffers(c) {
-  const out = TEAM_RANK.filter((id) => c.rep >= repNeeded(id) && id !== c.teamId).slice(0, 3);
-  return [c.teamId, ...out];
-}
-
-/** Sign for a team and start the next season (promoted if earned). */
-export function nextSeason(c, teamId) {
-  if (c.offers && c.offers.includes(teamId)) c.teamId = teamId;
-  if (c.promoted) c.tier = Math.min(SERIES.length - 1, c.tier + 1);
+/** Start the next season: in the next series (licence + entry fee) when moveUp is set and allowed. */
+export function nextSeason(c, moveUp) {
+  const up = !!moveUp && moveUpCheck(c).ok;
+  if (up) c.tier = Math.min(SERIES.length - 1, c.tier + 1);
   c.promoted = false;
   c.year++;
   startSeason(c);
+  newSeasonManager(c, up);
   saveCareer(c);
   return c;
 }
@@ -169,10 +190,26 @@ export function careerView(c) {
     next: e ? { track: tname(e.track), trackId: e.track, weather: e.weather } : null,
     calendar: ch.calendar.map((x, k) => ({ track: tname(x.track), weather: x.weather, done: k < ch.round, podium: ch.rounds[k] ? ch.rounds[k].podium : null })),
     drivers: driverTable(ch), teams: teamTable(ch), last: c.last,
-    offers: c.offers ? c.offers.map((id) => ({ team: teamById(id), rank: rankOf(id) + 1, goal: raceGoal(id), current: id === c.teamId })) : null,
+    hq: hqView(c),
     promoted: !!c.promoted, history: c.history, titles: c.titles, wins: c.wins, podiums: c.podiums, races: c.races,
     nextTrackId: roundTrack(ch),
     ...storyView(c),
+  };
+}
+
+/** Team HQ: budget, car parts, sponsors, the next series. */
+function hqView(c) {
+  const m = c.mgr;
+  const L = SERIES[c.tier];
+  return {
+    money: m.money, moneyText: fmtMoney(m.money),
+    parts: PARTS.map((p) => ({ id: p.id, name: p.name, what: p.what, level: m.parts[p.id], max: MAX_LEVEL,
+      price: m.parts[p.id] < MAX_LEVEL ? partPrice(c.tier, m.parts[p.id]) : null, priceText: m.parts[p.id] < MAX_LEVEL ? fmtMoney(partPrice(c.tier, m.parts[p.id])) : '' })),
+    sponsors: m.sponsors.map((s) => ({ ...s, goal: objectiveText(s), perRaceText: fmtMoney(s.perRace), bonusText: fmtMoney(s.bonus) })),
+    offers: (m.offers || []).map((s) => ({ ...s, goal: objectiveText(s), perRaceText: fmtMoney(s.perRace), bonusText: fmtMoney(s.bonus), locked: c.rep < s.rep })),
+    slots: L.slots, raceCost: fmtMoney(L.raceCost), prizeWin: fmtMoney(L.prize[0]),
+    ledger: m.ledger.slice(0, 6).map((l) => ({ ...l, amountText: `${l.amount >= 0 ? '+' : ''}${fmtMoney(l.amount)}` })),
+    license: !!c.license, moveUp: moveUpCheck(c), nextSeries: SERIES[c.tier + 1] ? SERIES[c.tier + 1].name : null,
   };
 }
 

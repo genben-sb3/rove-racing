@@ -671,7 +671,7 @@
 .cr-form { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; margin-bottom: 12px; }
 .cr-form label { display: grid; gap: 4px; font-family: var(--mono); font-size: 11px; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
 .cr-form input { font: inherit; font-family: var(--font); font-size: 18px; letter-spacing: 0; text-transform: none; color: var(--paper); background: var(--plate2); border: 0; border-bottom: 2px solid var(--sig); padding: 8px 10px; }
-.cr-card { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 12px; background: var(--plate2); border-left: 6px solid var(--tc); }
+.cr-card { display: grid; grid-template-columns: auto 1fr auto auto; gap: 14px; align-items: center; padding: 12px; background: var(--plate2); border-left: 6px solid var(--tc); }
 .cr-num-big { font-family: var(--mono); font-size: 46px; font-weight: 700; line-height: 1; color: var(--sig); }
 .cr-who { display: grid; gap: 2px; } .cr-who b { font-size: 24px; text-transform: uppercase; } .cr-who span { font-size: 12px; color: var(--muted); font-family: var(--mono); }
 .cr-rep { display: grid; gap: 4px; justify-items: end; min-width: 130px; } .cr-rep small { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: .12em; }
@@ -691,6 +691,27 @@
 .cr-offer { display: grid; grid-template-columns: 1fr auto; text-align: left; padding: 10px 12px; background: var(--plate2); border-left: 6px solid var(--tc); color: var(--paper); }
 .cr-offer span { grid-column: 1; font-family: var(--mono); font-size: 11px; color: var(--muted); } .cr-offer em { grid-row: 1 / 3; grid-column: 2; align-self: center; font-weight: 700; color: var(--sig); }
 .cr-offer:hover { background: var(--paper); color: var(--coal); } .cr-offer:hover span { color: #444; }
+.cr-offer[disabled] { opacity: .5; cursor: not-allowed; } .cr-offer[disabled]:hover { background: var(--plate2); color: var(--paper); }
+/* team HQ (manager.js): budget, car parts, sponsors, ledger */
+.cr-money { display: grid; gap: 4px; justify-items: end; min-width: 96px; }
+.cr-money small { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: .12em; }
+.cr-money b { font-family: var(--mono); font-size: 20px; color: var(--sig); }
+.cr-panel .neg, .cr-result .neg { color: #ff6b5b; } .cr-panel .pos, .cr-result .pos { color: #5fd38a; }
+.cr-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+.cr-part { display: grid; gap: 4px; padding: 10px; background: var(--plate2); }
+.cr-part small { font-size: 11px; color: var(--muted); } .cr-part em { font-family: var(--mono); font-size: 11px; color: var(--sig); font-style: normal; }
+.cr-lv { display: flex; gap: 3px; } .cr-lv i { flex: 1; height: 6px; background: #2a2c31; } .cr-lv i.on { background: var(--sig); }
+.btn.small { padding: 6px 10px; font-size: 12px; min-height: 0; }
+.cr-sponsors { display: grid; gap: 6px; margin-bottom: 10px; }
+.cr-sponsors > small { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: .12em; margin-top: 4px; }
+.cr-sp { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 10px; background: var(--plate2); }
+.cr-sp span { grid-column: 1; font-size: 12px; color: var(--muted); }
+.cr-sp em, .cr-sp .btn { grid-row: 1 / 3; grid-column: 2; font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.cr-sp.locked { opacity: .55; } .cr-none { font-size: 12px; color: var(--muted); margin: 0; }
+.cr-ledger { display: grid; gap: 2px; font-family: var(--mono); font-size: 12px; margin: 6px 0 10px; }
+.cr-ledger div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid #ffffff12; }
+.cr-ledger .sum { border-bottom: 0; font-weight: 700; }
+@media (max-width: 640px) { .cr-card { grid-template-columns: auto 1fr; } }
 .cr-hist { display: grid; gap: 2px; font-size: 12px; } .cr-hist small { font-family: var(--mono); color: var(--sig); }
 .cr-retire { margin-top: 14px; font-size: 12px; padding: 8px 14px; }
 .cr-panel h3 { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 12px 0 6px; }

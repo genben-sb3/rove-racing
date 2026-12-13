@@ -14,9 +14,10 @@ export const bossOf = (teamId) => BOSSES[teamId] || 'The team boss';
 
 /** The chapters: one per series. */
 export const CHAPTERS = [
-  { title: 'Chapter 1 · The Outsider', text: 'Nobody in the Junior paddock knows your name. A back-of-the-grid seat and one season to change that.' },
-  { title: 'Chapter 2 · The Rivalry', text: 'Formula 2. Faster cars, sharper elbows, and a familiar face who has not forgotten you.' },
-  { title: 'Chapter 3 · The Crown', text: 'The Grand Prix grid. Everything you did was for this. Now it counts.' },
+  { title: 'Chapter 1 · The Kart Kid', text: 'A borrowed trailer, one kart, sixty thousand in the bank and your name on the side. Win, find sponsors, build the team.' },
+  { title: 'Chapter 2 · The Outsider', text: 'Nobody in the Junior paddock knows your name. Your own team, a real racing car, and one season to change that.' },
+  { title: 'Chapter 3 · The Rivalry', text: 'Formula 2. Faster cars, bigger budgets, sharper elbows, and a familiar face who has not forgotten you.' },
+  { title: 'Chapter 4 · The Crown', text: 'The Grand Prix grid. Everything you built was for this. Now it counts.' },
 ];
 
 /** AI driver codes that actually race (the grid has 7 AI cars). */
@@ -35,8 +36,8 @@ export function initStory(c) {
   const rival = RACING[Math.floor(r() * RACING.length)];
   c.story = { rival: rival.code, h2h: { me: 0, them: 0 }, inbox: [], badges: [], fans: 1200, chapterSeen: -1, streak: 0 };
   const boss = bossOf(c.teamId);
-  post(c, 'boss', boss, `Welcome to the team, ${c.name}.`, `We are not the fastest car on this grid and we all know it. Beat the target I give you each weekend and people will start to notice. Bring the car home in one piece, too.`);
-  post(c, 'eng', ENGINEER, 'Your race engineer', `I will be in your ear every lap. Three things per weekend: the team target, and two bonus goals I pick for you. Hit them and the reputation follows. And if you bin it, you have three flashbacks per race. Use them wisely.`);
+  post(c, 'boss', boss, `It is your team now, ${c.name}.`, `One kart, a trailer and sixty thousand in the bank. I run the workshop, you drive and you sign the cheques. Prize money and sponsors pay the bills; every crash comes out of the budget. Spend it on the engine, the chassis and the brakes, and win us a licence for the Junior Series.`);
+  post(c, 'eng', ENGINEER, 'Your race engineer', `I will be in your ear every lap. Three things per weekend: the target, and two bonus goals I pick for you. Hit them and the reputation follows, and the big sponsors only talk to drivers with a name. If you bin it, you have three flashbacks per race. Use them wisely.`);
   post(c, 'rival', rival.name, `${rival.name} has a word for you`, `They gave the seat to a nobody? Enjoy the view of my rear wing, ${c.name}.`);
   return c.story;
 }
@@ -143,7 +144,7 @@ export function afterRace(c, d, plan) {
   // fans: results, goals, and a little for a fighting drive
   let fans = (d.finished ? [0, 6000, 3500, 2500, 1200, 800, 500, 300, 200][Math.min(8, d.pos)] : 0) + hit * 900 * mult;
   if (d.finished && d.grid - d.pos >= 3) fans += 700;
-  fans = Math.round(fans * [0.5, 1, 2][c.tier]);
+  fans = Math.round(fans * [0.3, 0.5, 1, 2][c.tier]);
   s.fans += fans;
 
   // rival duel
@@ -196,11 +197,11 @@ export function seasonStory(c, champPos) {
   const mine = table.find(([, d]) => d.player);
   const aheadOfRival = rivalRow && mine ? mine[1].pts >= rivalRow[1].pts : false;
   if (champPos === 1) {
-    if (c.tier === 2) post(c, 'press', 'Paddock Daily', `${c.name} is Grand Prix champion!`, `From a back-of-the-grid junior seat to the top of the sport. ${rv.name}: "Fine. Next year."`);
+    if (c.tier === CHAPTERS.length - 1) post(c, 'press', 'Paddock Daily', `${c.name} is Grand Prix champion!`, `From a back-of-the-grid junior seat to the top of the sport. ${rv.name}: "Fine. Next year."`);
     else post(c, 'press', 'Paddock Daily', `${c.name} takes the title`, 'A season of statements. Bigger teams are already calling.');
   } else {
     post(c, 'boss', boss, 'Season review', `Championship P${champPos}. ${champPos <= 3 ? 'Top three. We are proud of you.' : 'Not where we wanted to be, but we learned a lot.'}`);
   }
   post(c, 'rival', rv.name, aheadOfRival ? 'This is not over.' : 'Told you.', aheadOfRival ? `You beat me in the standings this year, ${c.name}. ${c.promoted ? 'See you one level up.' : 'Enjoy it.'}` : `Ahead of you in the standings. Again. ${c.promoted ? 'And yes, I am moving up too.' : ''}`);
-  if (c.promoted) post(c, 'eng', ENGINEER, 'Promotion!', `Next season: ${['', 'Formula 2', 'the Grand Prix'][c.tier + 1]}. ${rv.name} has signed for the same series. Of course.`);
+  if (c.promoted) post(c, 'eng', ENGINEER, 'Licence earned!', `We may enter ${['', 'the Junior Series', 'Formula 2', 'the Grand Prix'][c.tier + 1]} next season, if we can pay the entry fee. ${rv.name} is moving up too. Of course.`);
 }

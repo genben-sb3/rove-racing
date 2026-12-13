@@ -6,6 +6,7 @@ import { SKIN_PRESETS, SKIN_PATTERNS, SKIN_FINISHES, HELMET_DESIGNS, RIM_FINISHE
 import { badgeURL } from './emblems.js';
 import { formatTime, formatGap } from './util.js';
 import { COMPOUNDS, COMPOUND_ORDER } from './tyres.js';
+import { fmtMoney as fmtK } from './manager.js';
 
 const KEYS = [
   [['W', '↑'], 'Accelerate'], [['S', '↓'], 'Brake / reverse'], [['A', '←', 'D', '→'], 'Steer'],
@@ -552,7 +553,9 @@ export class UI {
       case 'careerOpen': cb.career('open'); break;
       case 'crStart': cb.career('start', { name: (this.root.querySelector('.cr-name') || {}).value, num: (this.root.querySelector('.cr-num') || {}).value }); break;
       case 'crRace': cb.career('race'); break;
-      case 'crSign': cb.career('sign', { team: b.dataset.v }); break;
+      case 'crSponsor': cb.career('sponsor', { id: b.dataset.v }); break;
+      case 'crUpgrade': cb.career('upgrade', { id: b.dataset.v }); break;
+      case 'crSeason': cb.career('season', { up: b.dataset.v === 'up' }); break;
       case 'crBack': cb.career('back'); break;
       case 'crRetire': cb.career('retire'); break;
       case 'skSet': cb.skin('set', { k: b.dataset.k, v: b.dataset.v }); break;
@@ -801,14 +804,16 @@ export class UI {
     const badges = (info.badges || []).map((b) => `<span class="cr-badge new">★ ${b}</span>`).join('');
     e.innerHTML = `<h3>Career weekend</h3><ul class="cr-goals">${goals}</ul>
       <div class="cr-res-row"><span>Reputation <b>${info.delta >= 0 ? '+' : ''}${info.delta}</b></span><span>Fans <b>+${(info.fans || 0).toLocaleString('en')}</b></span>${info.rival ? `<span>vs ${info.rival} <b>${info.h2h.me} : ${info.h2h.them}</b></span>` : ''}</div>
-      ${badges ? `<div class="cr-badges">${badges}</div>` : ''}<p class="cr-res-note">New messages in your career inbox.</p>`;
+      ${badges ? `<div class="cr-badges">${badges}</div>` : ''}
+      ${info.money ? `<div class="cr-ledger">${info.money.lines.map((l) => `<div><span>${l.text}</span><b class="${l.amount < 0 ? 'neg' : 'pos'}">${l.amount >= 0 ? '+' : ''}${fmtK(l.amount)}</b></div>`).join('')}${info.money.season ? `<div><span>Championship prize</span><b class="pos">+${fmtK(info.money.season)}</b></div>` : ''}<div class="sum"><span>Team budget</span><b>${info.money.total >= 0 ? '+' : ''}${fmtK(info.money.total + (info.money.season || 0))}</b></div></div>` : ''}
+      <p class="cr-res-note">New messages in your career inbox.</p>`;
     e.hidden = false;
   }
 
   renderCareer(v) {
     const W = { dry: 'Dry', dynamic: 'Changeable', rain: 'Rain' };
     if (!v) {
-      this.el.crBody.innerHTML = `<p class="cr-intro">Your own driver, three series: <b>Junior</b> → <b>Formula 2</b> → <b>Grand Prix</b>. Start in a back-of-the-grid team, beat the team's target in every race to build your reputation, finish top 3 to move up, and sign for a better team.</p>
+      this.el.crBody.innerHTML = `<p class="cr-intro">You are driver <b>and</b> team boss. Start with your own little kart team and $60k, then climb: <b>Karts</b> → <b>Junior</b> → <b>Formula 2</b> → <b>Grand Prix</b>. Race for prize money, sign sponsors, develop engine, chassis and brakes, and finish the championship in the top 3 for the licence to move up.</p>
         <div class="cr-form"><label>Driver name<input class="cr-name lb-name" maxlength="16" value="${v === null ? '' : ''}" placeholder="Your name"></label>
         <label>Race number<input class="cr-num" type="number" min="2" max="99" value="21"></label></div>
         <div class="menu"><button class="btn primary" data-act="crStart">Start career</button><button class="btn" data-act="crBack">Back</button></div>`;
@@ -817,11 +822,19 @@ export class UI {
     const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
     const card = `<div class="cr-card" style="--tc:${v.team.color}">
         <div class="cr-num-big">${v.num}</div>
-        <div class="cr-who"><b>${esc(v.name)}</b><span>${v.team.name} · team #${v.teamRank} of 8</span><span>${v.series} · season ${v.year}</span></div>
+        <div class="cr-who"><b>${esc(v.name)}</b><span>${v.team.name} · your team</span><span>${v.series} · season ${v.year}</span></div>
+        <div class="cr-money"><small>BUDGET</small><b class="${v.hq.money < 0 ? 'neg' : ''}">${v.hq.moneyText}</b></div>
         <div class="cr-rep"><small>REPUTATION</small><div class="cr-bar"><i style="width:${v.rep}%"></i></div><b>${v.rep}</b></div>
       </div>
       <div class="cr-stats"><span><b>${v.races}</b> races</span><span><b>${v.wins}</b> wins</span><span><b>${v.podiums}</b> podiums</span><span><b>${v.titles}</b> titles</span><span><b>${v.fans != null ? (v.fans >= 10000 ? `${Math.round(v.fans / 1000)}k` : v.fans.toLocaleString('en')) : 0}</b> fans</span></div>`;
-    const last = v.last ? `<p class="cr-last">Last race: <b>P${v.last.pos > 8 ? '—' : v.last.pos}</b> (target P${v.last.goal}) · reputation ${v.last.delta >= 0 ? '+' : ''}${v.last.delta}${v.last.fans ? ` · +${v.last.fans.toLocaleString('en')} fans` : ''}</p>` : '';
+    const last = v.last ? `<p class="cr-last">Last race: <b>P${v.last.pos > 8 ? '—' : v.last.pos}</b> (target P${v.last.goal}) · reputation ${v.last.delta >= 0 ? '+' : ''}${v.last.delta}${v.last.fans ? ` · +${v.last.fans.toLocaleString('en')} fans` : ''}${v.last.money != null ? ` · <b class="${v.last.money < 0 ? 'neg' : 'pos'}">${v.last.money >= 0 ? '+' : ''}${fmtK(v.last.money)}</b>` : ''}</p>` : '';
+    // team HQ: car development, sponsors, money
+    const hq = v.hq;
+    const parts = `<div class="cr-parts">${hq.parts.map((p) => `<div class="cr-part"><b>${p.name}</b><small>${p.what}</small><div class="cr-lv">${Array.from({ length: p.max }, (_, k) => `<i class="${k < p.level ? 'on' : ''}"></i>`).join('')}</div>${p.price != null ? `<button class="btn small" data-act="crUpgrade" data-v="${p.id}" ${hq.money < p.price ? 'disabled' : ''}>Upgrade ${p.priceText}</button>` : '<em>max</em>'}</div>`).join('')}</div>`;
+    const sp = (s, offer) => `<div class="cr-sp${offer && s.locked ? ' locked' : ''}"><b>${esc(s.name)}</b><span>${s.perRaceText} per race · ${s.bonusText} bonus: ${esc(s.goal)}</span>${offer ? (s.locked ? `<em>needs reputation ${s.rep}</em>` : `<button class="btn small" data-act="crSponsor" data-v="${s.id}" ${hq.sponsors.length >= hq.slots ? 'disabled' : ''}>Sign</button>`) : `<em>earned ${fmtK(s.earned)}</em>`}</div>`;
+    const sponsors = `<div class="cr-sponsors"><small>SPONSORS ${hq.sponsors.length}/${hq.slots}</small>${hq.sponsors.map((s) => sp(s, false)).join('') || '<p class="cr-none">No sponsor on the car yet.</p>'}${hq.offers.length && hq.sponsors.length < hq.slots ? `<small>OFFERS</small>${hq.offers.map((s) => sp(s, true)).join('')}` : ''}</div>`;
+    const ledger = hq.ledger.length ? `<div class="cr-ledger">${hq.ledger.map((l) => `<div><span>${esc(l.text)}</span><b class="${l.amount < 0 ? 'neg' : 'pos'}">${l.amountText}</b></div>`).join('')}</div>` : '';
+    const hqHtml = `<h3>Team HQ <small>race costs ${hq.raceCost} · a win pays ${hq.prizeWin}</small></h3>${parts}${sponsors}${ledger}`;
     const chapter = v.chapter ? `<div class="cr-chapter"><b>${v.chapter.title}</b><span>${v.chapter.text}</span></div>` : '';
     const rv = v.rival;
     const rival = rv ? `<div class="cr-rival" style="--tc:${rv.team.color}"><small>YOUR RIVAL</small><b>${esc(rv.name)}</b><span>#${rv.num} · ${rv.team.name}${rv.pos ? ` · P${rv.pos} in the championship (${rv.pts} pts)` : ''}</span><em>${rv.h2h.me} : ${rv.h2h.them}<small>head to head</small></em></div>` : '';
@@ -840,13 +853,13 @@ export class UI {
         <div class="menu cr-actions"><button class="btn primary" data-act="crRace">Race</button><button class="btn" data-act="crBack">Back</button></div>`;
     } else {
       const me = v.drivers.findIndex((d) => d.player) + 1;
-      main = `<div class="cr-next cr-end"><small>SEASON ${v.year} COMPLETE</small><b>Championship P${me}${me === 1 ? ' — CHAMPION' : ''}</b><span>${v.promoted ? 'Promoted to the next series!' : v.tier === 2 && me <= 3 ? 'Top of the sport.' : 'Finish top 3 to move up a series.'}</span></div>${last}
+      main = `<div class="cr-next cr-end"><small>SEASON ${v.year} COMPLETE</small><b>Championship P${me}${me === 1 ? ' — CHAMPION' : ''}</b><span>${hq.license ? `Licence for ${hq.nextSeries}!` : hq.nextSeries ? 'Finish top 3 for the licence to move up.' : 'Top of the sport.'}</span></div>${last}
         <h3>Offers for season ${v.year + 1}</h3>
-        <div class="cr-offers">${v.offers.map((o) => `<button class="cr-offer" data-act="crSign" data-v="${o.team.id}" style="--tc:${o.team.color}"><b>${o.team.name}</b><span>team #${o.rank} · target P${o.goal}</span><em>${o.current ? 'Stay' : 'Sign'}</em></button>`).join('')}</div>
+        <div class="cr-offers">${hq.nextSeries ? `<button class="cr-offer" data-act="crSeason" data-v="up" ${hq.moveUp.ok ? '' : 'disabled'}><b>Move up: ${hq.nextSeries}</b><span>${hq.moveUp.ok ? `entry fee ${fmtK(hq.moveUp.fee)} · a new car to develop` : hq.moveUp.why}</span><em>Go</em></button>` : ''}<button class="cr-offer" data-act="crSeason" data-v="stay"><b>Another season in ${v.seriesShort}</b><span>keep the car and its development</span><em>Stay</em></button></div>
         <div class="menu cr-actions"><button class="btn" data-act="crBack">Back</button></div>`;
     }
     const hist = v.history.length ? `<h3>History</h3><div class="cr-hist">${v.history.map((h) => `<div><small>S${h.year}</small> ${h.series} · ${h.team} · <b>P${h.pos}</b> (${h.pts} pts)</div>`).join('')}</div>` : '';
-    this.el.crBody.innerHTML = `${card}${chapter}${main}${rival}${inbox}${cal}${table}${badges}${hist}<button class="btn danger cr-retire" data-act="crRetire">${v.confirmRetire ? 'Really delete this career?' : 'Retire (delete career)'}</button>`;
+    this.el.crBody.innerHTML = `${card}${chapter}${main}${hqHtml}${rival}${inbox}${cal}${table}${badges}${hist}<button class="btn danger cr-retire" data-act="crRetire">${v.confirmRetire ? 'Really delete this career?' : 'Retire (delete career)'}</button>`;
   }
 
   /** Skins screen: car paint, driver (helmet, suit) and wheels. v: { skin (null = team livery), team, owner } */

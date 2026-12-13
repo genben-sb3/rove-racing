@@ -32,7 +32,8 @@ import { initOwner, isOwner } from './owner.js';
 import { SKIN_PRESETS, SIGNATURE_SKIN, cleanSkin } from './skins.js';
 import { DEFAULT_SETUP, clampSetup } from './setup.js';
 import { autoSetup, aiQualifying, conditionsFor } from './autosetup.js';
-import { loadCareer, newCareer, clearCareer, careerRaceSettings, recordCareerRace, careerView, nextSeason, markRead, SERIES } from './career.js';
+import { loadCareer, newCareer, clearCareer, careerRaceSettings, recordCareerRace, careerView, nextSeason, markRead, saveCareer, SERIES } from './career.js';
+import { signSponsor, upgradePart } from './manager.js';
 import { loadChamp, newChamp, clearChamp, recordRound, driverTable, teamTable, roundTrack } from './champ.js';
 
 // Saved data from before the rename (apexline.*) is carried over once.
@@ -919,14 +920,24 @@ export function createGame(container) {
     if (act === 'back') { retireArmed = false; careerRun = false; if (state === 'results') quitToTitle(); else ui.show('title'); return; }
     if (act === 'start') { newCareer({ name: v.name || settings.netName, num: v.num }); renderCareer(); return; }
     if (act === 'race') { careerRun = true; beginRace(); return; }
-    if (act === 'sign') { const c = loadCareer(); if (c && c.champ.done) { nextSeasonFor(c, v.team); renderCareer(); } return; }
+    // team HQ: sponsors, car development, the next season
+    if (act === 'sponsor' || act === 'upgrade') {
+      const c = loadCareer();
+      if (!c) return;
+      const err = act === 'sponsor' ? signSponsor(c, v.id) : upgradePart(c, v.id);
+      if (err) ui.toast(err, 'bad', 2600);
+      else { saveCareer(c); ui.toast(act === 'sponsor' ? 'Sponsor signed' : 'Upgrade ordered: on the car at the next race', 'good', 2200); }
+      renderCareer();
+      return;
+    }
+    if (act === 'season') { const c = loadCareer(); if (c && c.champ.done) { nextSeasonFor(c, v.up); renderCareer(); } return; }
     if (act === 'retire') {
       if (!retireArmed) { retireArmed = true; renderCareer(); return; }
       clearCareer(); retireArmed = false; careerRun = false; renderCareer();
     }
   }
-  function nextSeasonFor(c, teamId) {
-    nextSeason(c, teamId);
+  function nextSeasonFor(c, up) {
+    nextSeason(c, up);
     ui.toast(`Season ${c.year}: ${SERIES[c.tier].name}`, 'good', 2600);
   }
 
@@ -1114,6 +1125,7 @@ export function createGame(container) {
         const info = recordCareerRace(cr, track.id, results, race.gridPole || null, {
           grid: p.slot + 1, tl: p.tlCount || 0, flashbacks: fb.used, tyreLeft: Math.min(p.tyres.wearF, p.tyres.wearR),
           wet: !!wx && (wx.mode === 'rain' || wx.mode === 'wet' || wx.wetAvg > 0.3), trackName: track.profile.name,
+          damage: p.damage || 0,
         });
         cr = loadCareer();
         ui.showCareerResult(info);
