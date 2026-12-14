@@ -560,6 +560,7 @@ export class UI {
       case 'crRetire': cb.career('retire'); break;
       case 'skSet': cb.skin('set', { k: b.dataset.k, v: b.dataset.v }); break;
       case 'skDone': cb.skin('close'); break;
+      case 'skPreview': cb.skin('preview', { v: b.dataset.v }); break;
       case 'suStep': cb.setup('step', { field: b.dataset.f, dir: +b.dataset.v }); break;
       case 'suAuto': cb.setup('auto'); break;
       case 'suStop': cb.setup('stop'); break;
@@ -872,7 +873,9 @@ export class UI {
     const presets = [tile('team', 'Team', v.team.color, v.team.accent, !s)]
       .concat(SKIN_PRESETS.map((p) => tile(p.id, p.name, p.color, p.accent, s && s.color === p.color && s.accent === p.accent && s.pattern === p.pattern)))
       .concat(v.owner ? [tile('signature', '★ Signature', '#14101f', '#ffcf3a', s && s.pattern === 'signature')] : []);
-    this.el.skBody.innerHTML = `<div class="sk-tiles">${presets.join('')}</div>
+    const pv = (id, label) => `<button data-act="skPreview" data-v="${id}" class="${v.vehicle === id ? 'on' : ''}" aria-pressed="${v.vehicle === id}">${label}</button>`;
+    this.el.skBody.innerHTML = `<div class="sk-lab">Preview</div><div class="seg sk-seg">${pv('formula', 'Formula car')}${pv('kart', 'Kart')}</div>
+      <div class="sk-tiles">${presets.join('')}</div>
       <h3>Car</h3><div class="sk-row">${col('color', 'Main')}${col('accent', 'Accent')}</div>
       <div class="sk-lab">Pattern</div>${seg('pattern', SKIN_PATTERNS)}<div class="sk-lab">Paint</div>${seg('finish', SKIN_FINISHES)}
       <h3>Driver</h3><div class="sk-row">${col('helmet', 'Helmet')}${col('helmetAccent', 'Helmet stripe')}${col('suit', 'Race suit')}</div>

@@ -8,6 +8,7 @@ export const SKIN_PATTERNS = [
   { id: 'fade', label: 'Fade' },
   { id: 'chevron', label: 'Arrows' },
   { id: 'blackout', label: 'Blackout' },
+  { id: 'checker', label: 'Checker' },
   { id: 'signature', label: 'Signature', owner: true },
 ];
 export const SKIN_FINISHES = [
@@ -29,6 +30,8 @@ export const SKIN_PRESETS = [
   { id: 'stealth', name: 'Stealth', color: '#2a2d33', accent: '#2bd96a', pattern: 'blackout', finish: 'matte' },
   { id: 'cherry', name: 'Cherry', color: '#b0102c', accent: '#f4f6fb', pattern: 'chevron', finish: 'gloss' },
   { id: 'mint', name: 'Mint', color: '#9fe8cf', accent: '#1b1b1f', pattern: 'team', finish: 'matte' },
+  { id: 'flag', name: 'Flag', color: '#f4f6fb', accent: '#111318', pattern: 'checker', finish: 'gloss' },
+  { id: 'karting', name: 'Kart Club', color: '#ffd400', accent: '#0d47ff', pattern: 'chevron', finish: 'gloss' },
 ];
 
 const HEX = /^#[0-9a-f]{6}$/i;

@@ -270,7 +270,7 @@ function buildShared() {
 }
 
 // ------------------------------------------------------------------ livery + decals
-function liveryTexture(team, skin = null) {
+function liveryTexture(team, skin = null, sponsors = null) {
   // canvas x = around the section (0 left flank, 256 spine, 512 right flank, 768 belly), canvas y = along the car
   // (v = 0 at the rear is the bottom row, so the nose is at the top of the canvas)
   const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
@@ -309,13 +309,19 @@ function liveryTexture(team, skin = null) {
       ctx.restore();
     };
     bolt(110); bolt(402);
+  } else if (pattern === 'checker') {
+    // chequered band over the sidepods, both flanks
+    for (const x0 of [40, 330]) for (let y = 200; y < 330; y += 22) for (let x = 0; x < 140; x += 22) {
+      ctx.fillStyle = ((x + y) / 22) % 2 ? A : '#f4f6fb'; ctx.fillRect(x0 + x, y, 22, 22);
+    }
+    ctx.fillStyle = A; ctx.fillRect(246, 0, 20, 512);
   } else if (pattern === 'team') {
     ctx.fillStyle = A; ctx.fillRect(232, 0, 48, 512);                  // accent stripe along the spine
     ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(280, 0, 8, 512);
   }
   ctx.fillStyle = A; ctx.fillRect(590, 0, 10, 512); ctx.fillRect(20, 0, 10, 512);   // trim lines above the floor
   // sponsor names along both flanks, reading from the rear to the front
-  const names = [SPONSORS[(team.num || 1) % 8], SPONSORS[((team.num || 1) + 3) % 8]];
+  const names = sponsors && sponsors.length ? [sponsors[0], sponsors[1] || sponsors[0]].map((n) => n.split(' ')[0].toUpperCase()) : [SPONSORS[(team.num || 1) % 8], SPONSORS[((team.num || 1) + 3) % 8]];
   const flank = (x, mirror) => {
     ctx.save();
     ctx.translate(x, 0);
@@ -350,13 +356,17 @@ function decalTexture(draw, w = 128, h = 128) {
 }
 
 // ------------------------------------------------------------------ car
-export function createCarModel(team, num, { isPlayer = false, skin = null } = {}) {
-  if (VEHICLE === 'kart') return createKartModel(team, num, { isPlayer, skin });   // the circuit's vehicle class
+/**
+ * A car model for the circuit's vehicle class (or `vehicle` to force one, e.g. the skin preview).
+ * sponsors: names for the livery (career sponsors), else the team's stock sponsors.
+ */
+export function createCarModel(team, num, { isPlayer = false, skin = null, vehicle = null, sponsors = null } = {}) {
+  if ((vehicle || VEHICLE) === 'kart') return createKartModel(team, num, { isPlayer, skin, sponsors });
   if (!shared) shared = buildShared();
   const S = shared;
   // a skin (see skins.js) replaces the team colours, the livery pattern and the paint finish
   const P = skin ? (skin.pattern === 'blackout' ? '#15171c' : skin.color) : team.color, A = skin ? skin.accent : team.accent;
-  const livery = liveryTexture({ ...team, num: num || 1 }, skin);
+  const livery = liveryTexture({ ...team, num: num || 1 }, skin, sponsors);
   const fin = finishParams(skin ? skin.finish : 'gloss');
   const paintMat = new THREE.MeshPhysicalMaterial({ map: livery, ...fin });
   const wingMat = new THREE.MeshPhysicalMaterial({ color: P, ...fin, roughness: Math.max(fin.roughness, 0.25) });
@@ -644,13 +654,49 @@ function buildKartShared() {
   };
 }
 
-function createKartModel(team, num, { isPlayer = false, skin = null } = {}) {
+/**
+ * Kart bodywork livery (nose cone and side pods are lofts: u = around the section, v = along the kart).
+ * The same patterns as the car, laid out for the small panels, plus sponsor names on the pods.
+ */
+function kartLiveryTexture(team, skin, sponsors) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const ctx = c.getContext('2d');
+  const P = skin ? skin.color : team.color, A = skin ? skin.accent : team.accent;
+  const pattern = skin ? skin.pattern : 'team';
+  // u (canvas x): 0 = +x side, 128 = top, 256 = -x side, 384 = underside
+  ctx.fillStyle = pattern === 'blackout' ? '#15171c' : P; ctx.fillRect(0, 0, 512, 256);
+  if (pattern === 'stripes') { ctx.fillStyle = A; ctx.fillRect(100, 0, 18, 256); ctx.fillRect(138, 0, 18, 256); }
+  else if (pattern === 'team') { ctx.fillStyle = A; ctx.fillRect(110, 0, 36, 256); }
+  else if (pattern === 'split') { ctx.fillStyle = A; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(512, 0); ctx.lineTo(512, 90); ctx.lineTo(0, 160); ctx.closePath(); ctx.fill(); }
+  else if (pattern === 'fade') { const g = ctx.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, A); g.addColorStop(0.7, P); ctx.fillStyle = g; ctx.fillRect(0, 0, 512, 256); }
+  else if (pattern === 'chevron') { ctx.fillStyle = A; for (let y = 20; y < 256; y += 56) for (const cx of [0, 128, 256]) { ctx.beginPath(); ctx.moveTo(cx, y); ctx.lineTo(cx + 40, y + 30); ctx.lineTo(cx + 40, y + 44); ctx.lineTo(cx, y + 14); ctx.lineTo(cx - 40, y + 44); ctx.lineTo(cx - 40, y + 30); ctx.closePath(); ctx.fill(); } }
+  else if (pattern === 'blackout') { ctx.fillStyle = A; ctx.fillRect(122, 0, 12, 256); ctx.fillRect(0, 120, 512, 6); }
+  else if (pattern === 'checker') { for (let y = 0; y < 256; y += 32) for (let x = 0; x < 512; x += 32) { ctx.fillStyle = ((x + y) / 32) % 2 ? A : '#f4f6fb'; ctx.fillRect(x, y, 32, 32); } }
+  else if (pattern === 'signature') { ctx.fillStyle = A; ctx.fillRect(116, 0, 6, 256); ctx.fillRect(134, 0, 6, 256); }
+  if (pattern !== 'checker') { ctx.fillStyle = A; ctx.fillRect(0, 236, 512, 8); }   // trim line at the rear edge
+  // sponsor names along both outer flanks (u = 0 and u = 256), reading from the rear to the front
+  const names = sponsors && sponsors.length ? sponsors.map((n) => n.split(' ')[0].toUpperCase()) : [SPONSORS[(num0(team)) % 8]];
+  for (const x of [0, 256]) {
+    ctx.save(); ctx.translate(x === 0 ? 30 : 286, 128); ctx.rotate(-Math.PI / 2);
+    ctx.font = 'italic 900 34px "Arial Black", Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = pattern === 'checker' ? '#101216' : 'rgba(255,255,255,0.94)';
+    ctx.fillText(names[0], 0, 0);
+    ctx.restore();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+const num0 = (team) => (team.num || 1);
+
+function createKartModel(team, num, { isPlayer = false, skin = null, sponsors = null } = {}) {
   if (!shared) shared = buildShared();
   if (!kartShared) kartShared = buildKartShared();
   const S = shared, K = kartShared;
   const P = skin ? (skin.pattern === 'blackout' ? '#15171c' : skin.color) : team.color, A = skin ? skin.accent : team.accent;
   const fin = finishParams(skin ? skin.finish : 'gloss');
-  const paintMat = new THREE.MeshPhysicalMaterial({ color: P, ...fin, roughness: Math.max(fin.roughness, 0.25) });
+  const livery = kartLiveryTexture({ ...team, num: num || 1 }, skin, sponsors);
+  const paintMat = new THREE.MeshPhysicalMaterial({ map: livery, ...fin, roughness: Math.max(fin.roughness, 0.25) });
   const accentMat = new THREE.MeshStandardMaterial({ color: A, roughness: 0.45, metalness: 0.2 });
   const suitMat = new THREE.MeshStandardMaterial({ color: skin ? skin.suit : shade(P, -0.35), roughness: 0.8 });
   const frameMat = new THREE.MeshStandardMaterial({ color: shade(A === '#ffffff' || A === '#f4f4f4' ? '#b8bec8' : A, -0.1), roughness: 0.35, metalness: 0.7 });
@@ -787,7 +833,7 @@ function createKartModel(team, num, { isPlayer = false, skin = null } = {}) {
     },
     dispose() {
       ownMats.forEach((m) => m.dispose());
-      numTex.dispose(); numMat.dispose(); numGeo.dispose(); helmetGeo.dispose();
+      livery.dispose(); numTex.dispose(); numMat.dispose(); numGeo.dispose(); helmetGeo.dispose();
     },
   };
 }

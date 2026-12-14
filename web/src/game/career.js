@@ -107,6 +107,7 @@ export function careerRaceSettings(c) {
   const out = {
     mode: 'race', teamId: c.teamId, difficulty: s.difficulty, laps: s.laps, weather: wk.weather || e.weather, track: e.track,
     playerName: c.name, playerCode: c.code, playerNum: c.num, aiPace: pace, teamPerf, flashbacks: 3,
+    sponsorNames: c.mgr.sponsors.map((s) => s.name),   // livery only
   };
   if (wk.gridOrder) out.gridOrder = wk.gridOrder;
   return out;

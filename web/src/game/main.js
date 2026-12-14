@@ -453,7 +453,8 @@ export function createGame(container) {
     const settingsUsed = rs || raceSettings();
     race = new Race(track, settingsUsed);
     race.cars.forEach((car) => {
-      const m = createCarModel(car.team, car.num, { isPlayer: car.isPlayer, skin: cleanSkin(car.skin) });
+      // the skins screen can show the player's car as a kart or a formula car; career sponsors go on the livery
+      const m = createCarModel(car.team, car.num, { isPlayer: car.isPlayer, skin: cleanSkin(car.skin), vehicle: car.isPlayer && skinPreview ? previewVehicle : null, sponsors: car.isPlayer ? settingsUsed.sponsorNames || null : null });
       scene.add(m.root);
       models.set(car.id, m);
       m.update(car, 0.016, 0);
@@ -882,12 +883,14 @@ export function createGame(container) {
 
   // ------------------------------------------------------------------ skins (car, driver, wheels)
   let skinPreview = false;
+  let previewVehicle = null;   // skins screen: show the player's car as 'kart' or 'formula' (null = the circuit's)
   const teamOf = () => TEAMS.find((t) => t.id === settings.teamId) || TEAMS[0];
-  function renderSkin() { ui.renderSkin({ skin: settings.skin, team: teamOf(), owner: isOwner() }); }
+  function renderSkin() { ui.renderSkin({ skin: settings.skin, team: teamOf(), owner: isOwner(), vehicle: previewVehicle || track.vehicle || 'formula' }); }
   function skinAction(act, v) {
     audio.init();
-    if (act === 'open') { if (state !== 'title') return; skinPreview = true; renderSkin(); ui.show('skin'); return; }
-    if (act === 'close') { skinPreview = false; ui.show('title'); return; }
+    if (act === 'open') { if (state !== 'title') return; skinPreview = true; previewVehicle = null; renderSkin(); ui.show('skin'); return; }
+    if (act === 'close') { skinPreview = false; if (previewVehicle) { previewVehicle = null; setupRace(); } ui.show('title'); return; }
+    if (act === 'preview') { previewVehicle = v.v === 'kart' ? 'kart' : 'formula'; setupRace(); renderSkin(); return; }
     if (act !== 'set') return;
     const owned = (k, val) => !((k === 'pattern' && val === 'signature') || (k === 'finish' && val === 'holo')) || isOwner();
     if (v.k === 'preset') {
