@@ -140,7 +140,7 @@ export function afterRace(c, d, plan) {
   const goals = [{ text: `Team target: P${d.goal} or better`, ok: d.finished && d.pos <= d.goal, main: true }];
   let hit = 0;
   for (const k of (plan ? plan.goals : [])) { const ok = !!GOALS[k].check(d); goals.push({ text: GOALS[k].text(c), ok }); if (ok) hit++; }
-  const repBonus = hit * 2 * mult;
+  const repBonus = hit * mult;
   // fans: results, goals, and a little for a fighting drive
   let fans = (d.finished ? [0, 6000, 3500, 2500, 1200, 800, 500, 300, 200][Math.min(8, d.pos)] : 0) + hit * 900 * mult;
   if (d.finished && d.grid - d.pos >= 3) fans += 700;

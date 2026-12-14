@@ -8,7 +8,8 @@ const { buildTrack } = await import('../src/game/track.js');
 const { trackById } = await import('../src/game/tracks.js');
 const { Race } = await import('../src/game/race.js');
 const { newCareer, loadCareer, saveCareer, careerRaceSettings, recordCareerRace, nextSeason, SERIES } = await import('../src/game/career.js');
-const { signSponsor, upgradePart, partPrice, PARTS, fmtMoney, moveUpCheck } = await import('../src/game/manager.js');
+const { signSponsor, fmtMoney, moveUpCheck, LADDER } = await import('../src/game/manager.js');
+const { PART_TYPES, startDesign, designPreview, fitPart, repairPart, fittedParts, TRACK_CHARACTER } = await import('../src/game/parts.js');
 
 const seasons = +(process.argv[2] || 3), skill = +(process.argv[3] || 0.95), strategy = process.argv[4] || 'spend';
 let c = newCareer({ name: 'Tester', num: 21 });
@@ -18,13 +19,23 @@ const trackOf = (id) => { if (!tracks.has(id)) tracks.set(id, buildTrack(trackBy
 function manage() {
   // sign every sponsor offer we can (best first), then develop the cheapest part while money allows
   for (const o of (c.mgr.offers || []).slice()) signSponsor(c, o.id);
+  const base = LADDER[c.tier].part, reserve = SERIES[c.tier].raceCost * 3;
+  // fit the best part of every type (aero: the spec the next circuit wants), rebuild worn fitted parts
+  const e = c.champ.done ? null : c.champ.calendar[c.champ.round];
+  for (const t of PART_TYPES) {
+    const mine = c.mgr.inv.filter((p) => p.type === t.id);
+    const want = e && t.id === 'aero' ? TRACK_CHARACTER[e.track] : null;
+    const score = (p) => p.rating * (p.cond >= 0.5 ? 1 : 0.6 + 0.8 * p.cond) + (want && p.spec === want ? 12 : 0);
+    fitPart(c, mine.sort((a, b) => score(b) - score(a))[0].id);
+  }
+  for (const p of fittedParts(c)) if (p.cond < 0.5 && c.mgr.money > reserve) repairPart(c, base, p.id);
   if (strategy === 'spend') {
-    for (let g = 0; g < 10; g++) {
-      const cheapest = PARTS.map((p) => ({ id: p.id, lv: c.mgr.parts[p.id] })).filter((p) => p.lv < 5).sort((a, b) => a.lv - b.lv)[0];
-      if (!cheapest) break;
-      const price = partPrice(c.tier, cheapest.lv);
-      if (c.mgr.money - price < SERIES[c.tier].raceCost * 3) break;   // keep a reserve for three races
-      upgradePart(c, cheapest.id);
+    // design the weakest part type, standard budget, while the money lasts
+    const types = PART_TYPES.map((t) => ({ id: t.id, r: Math.max(...c.mgr.inv.filter((p) => p.type === t.id).map((p) => p.rating)) })).sort((a, b) => a.r - b.r);
+    for (const t of types) {
+      const pv = designPreview(c, base, t.id, 'balanced', 'standard');
+      if (c.mgr.money - pv.price < reserve) break;
+      startDesign(c, base, { type: t.id, focus: 'balanced', budget: 'standard', spec: 'downforce' });
     }
   }
   saveCareer(c);
@@ -48,8 +59,8 @@ for (let s = 0; s < seasons; s++) {
     const results = race.results();
     const info = recordCareerRace(c, track.id, results, null, { grid: race.player.slot + 1, damage: race.player.damage, trackName: track.name });
     c = loadCareer();
-    const parts = PARTS.map((p) => c.mgr.parts[p.id]).join('/');
-    console.log(`  R${c.champ.round} ${track.id.padEnd(5)} P${info.pos} money ${info.money.total >= 0 ? '+' : ''}${fmtMoney(info.money.total)} -> ${fmtMoney(c.mgr.money)} | parts ${parts} | rep ${c.rep}`);
+    const parts = fittedParts(c).map((p) => `${p.rating}@${Math.round(p.cond * 100)}`).join(' ');
+    console.log(`  R${c.champ.round} ${track.id.padEnd(5)} P${info.pos}${info.money.issue ? ` (${info.money.issue} issue)` : ''} money ${info.money.total >= 0 ? '+' : ''}${fmtMoney(info.money.total)} -> ${fmtMoney(c.mgr.money)} | parts ${parts} | rep ${c.rep}`);
     if (info.seasonOver) console.log(`  season over: championship P${info.champPos}, licence ${c.license}, prize ${fmtMoney(info.money.season || 0)}, move up: ${JSON.stringify(moveUpCheck(c))}`);
   }
   nextSeason(c, true);

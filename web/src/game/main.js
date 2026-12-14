@@ -33,7 +33,8 @@ import { SKIN_PRESETS, SIGNATURE_SKIN, cleanSkin } from './skins.js';
 import { DEFAULT_SETUP, clampSetup } from './setup.js';
 import { autoSetup, aiQualifying, conditionsFor } from './autosetup.js';
 import { loadCareer, newCareer, clearCareer, careerRaceSettings, recordCareerRace, careerView, nextSeason, markRead, saveCareer, SERIES } from './career.js';
-import { signSponsor, upgradePart } from './manager.js';
+import { signSponsor, LADDER } from './manager.js';
+import { startDesign, fitPart, repairPart, scrapPart } from './parts.js';
 import { loadChamp, newChamp, clearChamp, recordRound, driverTable, teamTable, roundTrack } from './champ.js';
 
 // Saved data from before the rename (apexline.*) is carried over once.
@@ -924,12 +925,18 @@ export function createGame(container) {
     if (act === 'start') { newCareer({ name: v.name || settings.netName, num: v.num }); renderCareer(); return; }
     if (act === 'race') { careerRun = true; beginRace(); return; }
     // team HQ: sponsors, car development, the next season
-    if (act === 'sponsor' || act === 'upgrade') {
+    if (['sponsor', 'design', 'fit', 'repair', 'scrap'].includes(act)) {
       const c = loadCareer();
       if (!c) return;
-      const err = act === 'sponsor' ? signSponsor(c, v.id) : upgradePart(c, v.id);
+      const base = LADDER[c.tier].part;
+      let err = '', ok = '';
+      if (act === 'sponsor') { err = signSponsor(c, v.id); ok = 'Sponsor signed'; }
+      if (act === 'design') { err = startDesign(c, base, v); ok = 'Design started: the part arrives after the next race(s)'; }
+      if (act === 'fit') { err = fitPart(c, v.id); ok = 'Part fitted'; }
+      if (act === 'repair') { err = repairPart(c, base, v.id); ok = 'Part rebuilt'; }
+      if (act === 'scrap') { const r = scrapPart(c, base, v.id); err = r.err; ok = `Part sold for $${r.value || 0}k`; }
       if (err) ui.toast(err, 'bad', 2600);
-      else { saveCareer(c); ui.toast(act === 'sponsor' ? 'Sponsor signed' : 'Upgrade ordered: on the car at the next race', 'good', 2200); }
+      else { saveCareer(c); ui.toast(ok, 'good', 2200); }
       renderCareer();
       return;
     }

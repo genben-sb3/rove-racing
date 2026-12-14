@@ -7,8 +7,9 @@ import { TRACKS, FORMULA_TRACKS } from './tracks.js';
 import { TEAMS } from './config.js';
 import { seasonState, bookRound, driverTable, teamTable, roundTrack } from './champ.js';
 import { mulberry32 } from './util.js';
-import { LADDER, initManager, settleRace, settleSeason, newSeasonManager, perfOf, aiLevels, moveUpCheck, partPrice, PARTS, MAX_LEVEL, objectiveText, fmtMoney } from './manager.js';
-import { initStory, weekendPlan, weekendSettings, afterRace, seasonStory, rivalInfo, rivalTeam, goalText, eventInfo, bossOf, ENGINEER, CHAPTERS } from './story.js';
+import { LADDER, initManager, migrateManager, settleRace, settleSeason, newSeasonManager, aiPerf, aiLevels, moveUpCheck, objectiveText, fmtMoney } from './manager.js';
+import { PART_TYPES, FOCUS, BUDGETS, AERO_SPECS, TRACK_CHARACTER, designPreview, fittedMap, perfFromParts, reliabilityCheck, repairPrice } from './parts.js';
+import { initStory, weekendPlan, weekendSettings, afterRace, seasonStory, rivalInfo, rivalTeam, goalText, eventInfo, bossOf, post, ENGINEER, CHAPTERS } from './story.js';
 
 const STORE = 'rove.career.v1';
 
@@ -38,6 +39,7 @@ export function loadCareer() {
         c.license = false; c.offers = null;
         saveCareer(c);
       }
+      if (c.mgr.parts && !c.mgr.inv) { migrateManager(c); saveCareer(c); }   // v0.14 upgrade levels -> designed parts
       return c;
     }
   } catch (e) { /* ignore */ }
@@ -102,8 +104,9 @@ export function careerRaceSettings(c) {
   // cars: your developed parts, the AI teams' development by strength and progress through the season
   const ranks = TEAM_RANK.filter((id) => id !== c.teamId);
   const lv = aiLevels(ranks, c.champ.round, c.champ.calendar.length);
-  const teamPerf = Object.fromEntries(Object.entries(lv).map(([id, l]) => [id, perfOf(l)]));
-  teamPerf[c.teamId] = perfOf(c.mgr.parts);
+  const teamPerf = Object.fromEntries(Object.entries(lv).map(([id, l]) => [id, aiPerf(l)]));
+  // a worn part may give trouble in this race (deterministic for the round: the results screen tells why)
+  teamPerf[c.teamId] = perfFromParts(fittedMap(c), reliabilityCheck(c));
   const out = {
     mode: 'race', teamId: c.teamId, difficulty: s.difficulty, laps: s.laps, weather: wk.weather || e.weather, track: e.track,
     playerName: c.name, playerCode: c.code, playerNum: c.num, aiPace: pace, teamPerf, flashbacks: 3,
@@ -131,13 +134,20 @@ export function recordCareerRace(c, trackId, results, pole, extra = {}) {
     beatRival: !!(me && me.finished && (!rv || !rv.finished || me.pos < rv.pos)),
   };
   bookRound(c.champ, trackId, results, pole);
+  const issue = reliabilityCheck(c);   // (before settleRace counts the race)
   const money = settleRace(c, d, extra.damage || 0);
+  money.issue = issue;
+  for (const p of money.delivered) post(c, 'eng', 'Design office', `${p.name} is ready`, `Rating ${p.rating}, reliability ${p.rel} %. Fit it in the team HQ before the next race.`);
+  if (issue) {
+    const what = { engine: ['We lost power', 'The engine was down on power all race'], aero: ['Aero trouble', 'A worn wing element cost us grip all race'], suspension: ['Suspension problem', 'A tired damper cost us grip all race'], brakes: ['Brake problem', 'The brakes were fading all race'] }[issue];
+    post(c, 'eng', ENGINEER, what[0], `${what[1]}: the part is worn out. Rebuild it or fit a fresh one in the team HQ.`);
+  }
   // reputation: beating the target counts more than missing it costs; a win is always worth something
   let delta = pos <= goal ? 2 + (goal - pos) * 2 : -(pos - goal) * 3;
   if (pos === 1) delta += 3;
   if (!me || !me.finished) delta -= 4;
   // the junior series counts less than the top series; a bad day costs at most 8, bonus goals come on top
-  delta = Math.round(Math.max(-8, Math.min(12, delta)) * [0.5, 0.6, 0.8, 1][c.tier]);
+  delta = Math.round(Math.max(-8, Math.min(7, delta)) * [0.5, 0.6, 0.8, 1][c.tier]);
   const story = afterRace(c, d, plan);
   delta += story.repBonus;
   c.rep = Math.max(0, Math.min(100, c.rep + delta));
@@ -154,7 +164,7 @@ export function recordCareerRace(c, trackId, results, pole, extra = {}) {
     c.history.push({ year: c.year, series: SERIES[c.tier].name, team: teamById(c.teamId).name, pos: champPos, pts: (table[champPos - 1] || {}).pts || 0 });
     c.license = champPos <= 3 && c.tier < SERIES.length - 1;
     c.promoted = c.license;   // (story wording: a licence for the next series)
-    c.rep = Math.max(0, Math.min(100, c.rep + (champion ? 12 : champPos <= 3 ? 6 : champPos >= 6 ? -6 : 0)));
+    c.rep = Math.max(0, Math.min(100, c.rep + (champion ? 8 : champPos <= 3 ? 4 : champPos >= 6 ? -6 : 0)));
     money.season = settleSeason(c, champPos);
     seasonStory(c, champPos);
   }
@@ -198,14 +208,34 @@ export function careerView(c) {
   };
 }
 
+/** Design office + garage: per part type the fitted part, spares, the project in the works, design previews. */
+function partsView(c, sel = {}) {
+  const m = c.mgr, base = LADDER[c.tier].part;
+  const e = c.champ && !c.champ.done ? c.champ.calendar[c.champ.round] : null;
+  const pv = (p) => ({ id: p.id, name: p.name, rating: p.rating, rel: p.rel, cond: Math.round(p.cond * 100), spec: p.spec ? AERO_SPECS.find((s) => s.id === p.spec).name : '',
+    fitted: m.fitted[p.type] === p.id, repair: p.cond < 0.99 ? fmtMoney(repairPrice(base, p)) : '' });
+  return {
+    advice: e ? { track: (TRACKS.find((t) => t.id === e.track) || {}).name, aero: (AERO_SPECS.find((s) => s.id === TRACK_CHARACTER[e.track]) || { name: 'either aero' }).name } : null,
+    types: PART_TYPES.map((t) => {
+      const proj = m.projects.find((p) => p.type === t.id);
+      return {
+        id: t.id, name: t.name, what: t.what,
+        parts: m.inv.filter((p) => p.type === t.id).sort((a, b) => b.rating - a.rating).map(pv),
+        project: proj ? { racesLeft: proj.racesLeft, lo: proj.lo, hi: proj.hi, focus: FOCUS.find((f) => f.id === proj.focus).name, budget: BUDGETS.find((b) => b.id === proj.budget).name } : null,
+        designs: FOCUS.map((f) => ({ focus: f.id, focusName: f.name, budgets: BUDGETS.map((b) => ({ budget: b.id, name: b.name, ...designPreview(c, base, t.id, f.id, b.id), priceText: fmtMoney(designPreview(c, base, t.id, f.id, b.id).price) })) })),
+      };
+    }),
+    busy: m.projects.length >= 2, specs: AERO_SPECS.map((s) => ({ id: s.id, name: s.name })),
+  };
+}
+
 /** Team HQ: budget, car parts, sponsors, the next series. */
 function hqView(c) {
   const m = c.mgr;
   const L = SERIES[c.tier];
   return {
     money: m.money, moneyText: fmtMoney(m.money),
-    parts: PARTS.map((p) => ({ id: p.id, name: p.name, what: p.what, level: m.parts[p.id], max: MAX_LEVEL,
-      price: m.parts[p.id] < MAX_LEVEL ? partPrice(c.tier, m.parts[p.id]) : null, priceText: m.parts[p.id] < MAX_LEVEL ? fmtMoney(partPrice(c.tier, m.parts[p.id])) : '' })),
+    parts: partsView(c),
     sponsors: m.sponsors.map((s) => ({ ...s, goal: objectiveText(s), perRaceText: fmtMoney(s.perRace), bonusText: fmtMoney(s.bonus) })),
     offers: (m.offers || []).map((s) => ({ ...s, goal: objectiveText(s), perRaceText: fmtMoney(s.perRace), bonusText: fmtMoney(s.bonus), locked: c.rep < s.rep })),
     slots: L.slots, raceCost: fmtMoney(L.raceCost), prizeWin: fmtMoney(L.prize[0]),

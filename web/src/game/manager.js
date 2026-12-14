@@ -1,8 +1,9 @@
 // Manager career: the player is driver AND team boss. Money comes from prize money and sponsors and goes
-// into race costs, repairs and car development (engine, chassis, brakes). The car parts turn into
-// settings.teamPerf factors on the simulated car (physics.js), the AI teams develop their cars through the
-// season too. Everything here is pure data + functions on the career object (career.js stores it).
+// into race costs, repairs and car development (parts.js: designed parts with ratings, reliability and
+// wear). The fitted parts turn into settings.teamPerf factors on the simulated car (physics.js), the AI
+// teams develop their cars through the season too. Pure data + functions on the career object (career.js).
 import { mulberry32 } from './util.js';
+import { initParts, advanceProjects, wearParts, perfFromParts } from './parts.js';
 
 /** Money is counted in thousands; fmtMoney(1250) -> "$1.25M". */
 export const fmtMoney = (k) => {
@@ -26,22 +27,10 @@ export const LADDER = [
     raceCost: 120, prize: [380, 250, 180, 125, 90, 62, 42, 26], season: [2000, 1200, 700], entry: 1100, part: 260, repair: 220, slots: 3 },
 ];
 
-// ------------------------------------------------------------------ car parts
-export const PARTS = [
-  { id: 'engine', name: 'Engine', what: 'more power on the straights', step: 0.015 },
-  { id: 'chassis', name: 'Chassis & aero', what: 'more grip in the corners', step: 0.012 },
-  { id: 'brakes', name: 'Brakes', what: 'shorter braking zones', step: 0.03 },
-];
+// ------------------------------------------------------------------ AI car development
 export const MAX_LEVEL = 5;
-/** Price of the next development step of a part (in thousands). */
-export const partPrice = (tier, level) => Math.round(LADDER[tier].part * (1 + level * 0.6));
-/** Car levels -> simulation factors (settings.teamPerf entry). */
-export const perfOf = (lv) => ({
-  power: +(1 + PARTS[0].step * (lv.engine || 0)).toFixed(4),
-  grip: +(1 + PARTS[1].step * (lv.chassis || 0)).toFixed(4),
-  brake: +(1 + PARTS[2].step * (lv.brakes || 0)).toFixed(4),
-});
-const freshParts = () => ({ engine: 0, chassis: 0, brakes: 0 });
+/** An AI team's development level -> simulation factors (a level is worth about 20 rating points). */
+export const aiPerf = (lv) => perfFromParts({ engine: lv.engine * 20, aero: lv.chassis * 20, suspension: lv.chassis * 20, brakes: lv.brakes * 20 });
 
 /**
  * The AI teams' car levels this round: by team strength (rank 0 = best), growing through the season.
@@ -104,11 +93,21 @@ export const objectiveText = (s) => OBJECTIVES[s.objective].text(s.n);
 
 // ------------------------------------------------------------------ career state
 /** Manager state for a career (new or migrated). */
-export function initManager(c, money = 60) {
-  c.mgr = { money, parts: freshParts(), sponsors: [], offers: null, ledger: [], debtWarned: false };
+export function initManager(c, money = 60, levels = null) {
+  c.mgr = { money, sponsors: [], offers: null, ledger: [], debtWarned: false, nextId: 1 };
+  initParts(c, levels);
   c.mgr.offers = sponsorOffers(c);
   return c.mgr;
 }
+/** Careers from v0.14 kept upgrade levels: they become designed parts of the same strength. */
+export function migrateManager(c) {
+  if (c.mgr && c.mgr.parts && !c.mgr.inv) { c.mgr.nextId = 1; initParts(c, c.mgr.parts); }
+}
+export const ledger = (c, text, amount) => {
+  const m = c.mgr;
+  m.ledger.unshift({ year: c.year, round: c.champ ? c.champ.round : 0, text, amount });
+  if (m.ledger.length > 30) m.ledger.length = 30;
+};
 
 /** Sign a sponsor offer (needs a free slot and the reputation). Returns an error text or ''. */
 export function signSponsor(c, id) {
@@ -121,19 +120,6 @@ export function signSponsor(c, id) {
   return '';
 }
 
-/** Buy the next development step of a part. Returns an error text or ''. */
-export function upgradePart(c, partId) {
-  const m = c.mgr, lv = m.parts[partId];
-  if (lv == null) return 'Unknown part.';
-  if (lv >= MAX_LEVEL) return 'Fully developed for this series.';
-  const price = partPrice(c.tier, lv);
-  if (m.money < price) return `Not enough money (${fmtMoney(price)}).`;
-  m.money -= price;
-  m.parts[partId] = lv + 1;
-  m.ledger.unshift({ year: c.year, round: c.champ ? c.champ.round : 0, text: `${PARTS.find((p) => p.id === partId).name} step ${lv + 1}`, amount: -price });
-  if (m.ledger.length > 30) m.ledger.length = 30;
-  return '';
-}
 
 /**
  * Money after a race. d: race data (career.js), damage: the player's car damage 0..1.
@@ -156,9 +142,12 @@ export function settleRace(c, d, damage) {
   if (repair > 0) lines.push({ text: 'Repairs', amount: -repair });
   const total = lines.reduce((a, l) => a + l.amount, 0);
   m.money += total;
+  // the parts wear, the design office delivers what is finished
+  wearParts(c, damage);
+  const delivered = advanceProjects(c);
   m.ledger.unshift({ year: c.year, round: c.champ ? c.champ.round : 0, text: `Race at ${d.trackName}`, amount: total });
   if (m.ledger.length > 30) m.ledger.length = 30;
-  return { lines, total };
+  return { lines, total, delivered };
 }
 
 /** End of season: championship prize money, sponsor contracts end. Returns the prize. */
@@ -188,7 +177,7 @@ export function newSeasonManager(c, movedUp) {
     const fee = LADDER[c.tier].entry;
     m.money -= fee;
     m.ledger.unshift({ year: c.year, round: 0, text: `Entry fee ${LADDER[c.tier].short}`, amount: -fee });
-    m.parts = freshParts();
+    initParts(c);   // a new car: stock parts, the design office starts over
   }
   m.sponsors = [];
   m.offers = sponsorOffers(c);

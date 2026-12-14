@@ -554,7 +554,11 @@ export class UI {
       case 'crStart': cb.career('start', { name: (this.root.querySelector('.cr-name') || {}).value, num: (this.root.querySelector('.cr-num') || {}).value }); break;
       case 'crRace': cb.career('race'); break;
       case 'crSponsor': cb.career('sponsor', { id: b.dataset.v }); break;
-      case 'crUpgrade': cb.career('upgrade', { id: b.dataset.v }); break;
+      case 'crFit': cb.career('fit', { id: b.dataset.v }); break;
+      case 'crRepair': cb.career('repair', { id: b.dataset.v }); break;
+      case 'crScrap': cb.career('scrap', { id: b.dataset.v }); break;
+      case 'crDsel': { const d = this.crDesign || (this.crDesign = { focus: 'balanced', budget: 'standard', spec: 'downforce' }); d[b.dataset.k] = b.dataset.v; if (this.lastCareer) this.renderCareer(this.lastCareer); break; }
+      case 'crDesign': { const d = this.crDesign; cb.career('design', { type: b.dataset.v, focus: d.focus, budget: d.budget, spec: d.spec }); d.type = null; break; }
       case 'crSeason': cb.career('season', { up: b.dataset.v === 'up' }); break;
       case 'crBack': cb.career('back'); break;
       case 'crRetire': cb.career('retire'); break;
@@ -812,6 +816,7 @@ export class UI {
   }
 
   renderCareer(v) {
+    this.lastCareer = v;
     const W = { dry: 'Dry', dynamic: 'Changeable', rain: 'Rain' };
     if (!v) {
       this.el.crBody.innerHTML = `<p class="cr-intro">You are driver <b>and</b> team boss. Start with your own little kart team and $60k, then climb: <b>Karts</b> → <b>Junior</b> → <b>Formula 2</b> → <b>Grand Prix</b>. Race for prize money, sign sponsors, develop engine, chassis and brakes, and finish the championship in the top 3 for the licence to move up.</p>
@@ -831,7 +836,27 @@ export class UI {
     const last = v.last ? `<p class="cr-last">Last race: <b>P${v.last.pos > 8 ? '—' : v.last.pos}</b> (target P${v.last.goal}) · reputation ${v.last.delta >= 0 ? '+' : ''}${v.last.delta}${v.last.fans ? ` · +${v.last.fans.toLocaleString('en')} fans` : ''}${v.last.money != null ? ` · <b class="${v.last.money < 0 ? 'neg' : 'pos'}">${v.last.money >= 0 ? '+' : ''}${fmtK(v.last.money)}</b>` : ''}</p>` : '';
     // team HQ: car development, sponsors, money
     const hq = v.hq;
-    const parts = `<div class="cr-parts">${hq.parts.map((p) => `<div class="cr-part"><b>${p.name}</b><small>${p.what}</small><div class="cr-lv">${Array.from({ length: p.max }, (_, k) => `<i class="${k < p.level ? 'on' : ''}"></i>`).join('')}</div>${p.price != null ? `<button class="btn small" data-act="crUpgrade" data-v="${p.id}" ${hq.money < p.price ? 'disabled' : ''}>Upgrade ${p.priceText}</button>` : '<em>max</em>'}</div>`).join('')}</div>`;
+    // garage + design office (parts.js): per part type the fitted part, spares, the project, a design form
+    const P = hq.parts, ds = this.crDesign || (this.crDesign = { type: null, focus: 'balanced', budget: 'standard', spec: 'downforce' });
+    const bar = (val, cls = '') => `<div class="cr-bar2 ${cls}"><i style="width:${Math.max(0, Math.min(100, val))}%"></i></div>`;
+    const partRow = (p) => `<div class="cr-pt${p.fitted ? ' fit' : ''}"><b>${esc(p.name)}${p.spec ? ` <small>${p.spec}</small>` : ''}</b>
+        <span>rating ${p.rating}</span>${bar(p.rating)}<span>condition ${p.cond} %</span>${bar(p.cond, p.cond < 45 ? 'bad' : p.cond < 70 ? 'warn' : '')}<span>reliability ${p.rel} %</span>
+        <div class="cr-pt-act">${p.fitted ? '<em>fitted</em>' : `<button class="btn small" data-act="crFit" data-v="${p.id}">Fit</button><button class="btn small" data-act="crScrap" data-v="${p.id}">Sell</button>`}${p.repair ? `<button class="btn small" data-act="crRepair" data-v="${p.id}">Rebuild ${p.repair}</button>` : ''}</div></div>`;
+    const form = (t) => {
+      const f = t.designs.find((x) => x.focus === ds.focus), pv = f.budgets.find((x) => x.budget === ds.budget);
+      const chip = (k, id, label) => `<button class="${ds[k] === id ? 'on' : ''}" data-act="crDsel" data-k="${k}" data-v="${id}">${label}</button>`;
+      return `<div class="cr-dform"><div class="seg">${t.designs.map((x) => chip('focus', x.focus, x.focusName)).join('')}</div>
+        <div class="seg">${f.budgets.map((b) => chip('budget', b.budget, `${b.name} ${b.priceText}`)).join('')}</div>
+        ${t.id === 'aero' ? `<div class="seg">${P.specs.map((s) => chip('spec', s.id, s.name)).join('')}</div>` : ''}
+        <p>Expected rating <b>${pv.lo}-${pv.hi}</b> · reliability <b>${pv.rel} %</b> · ready after <b>${pv.races}</b> race${pv.races > 1 ? 's' : ''}</p>
+        <button class="btn primary small" data-act="crDesign" data-v="${t.id}" ${hq.money < pv.price ? 'disabled' : ''}>Start design · ${pv.priceText}</button></div>`;
+    };
+    const parts = `${P.advice ? `<p class="cr-advice">Next: <b>${esc(P.advice.track)}</b> rewards <b>${P.advice.aero}</b> aero.</p>` : ''}<div class="cr-parts">${P.types.map((t) => `<div class="cr-part">
+        <div class="cr-part-h"><b>${t.name}</b><small>${t.what}</small></div>
+        ${t.parts.map(partRow).join('')}
+        ${t.project ? `<div class="cr-proj">In the design office: ${t.project.focus} / ${t.project.budget}, rating ${t.project.lo}-${t.project.hi}, ready in <b>${t.project.racesLeft}</b> race${t.project.racesLeft > 1 ? 's' : ''}</div>`
+          : ds.type === t.id ? form(t) : `<button class="btn small" data-act="crDsel" data-k="type" data-v="${t.id}" ${P.busy ? 'disabled title="Two projects at a time"' : ''}>Design new ${t.name.toLowerCase()}</button>`}
+      </div>`).join('')}</div>`;
     const sp = (s, offer) => `<div class="cr-sp${offer && s.locked ? ' locked' : ''}"><b>${esc(s.name)}</b><span>${s.perRaceText} per race · ${s.bonusText} bonus: ${esc(s.goal)}</span>${offer ? (s.locked ? `<em>needs reputation ${s.rep}</em>` : `<button class="btn small" data-act="crSponsor" data-v="${s.id}" ${hq.sponsors.length >= hq.slots ? 'disabled' : ''}>Sign</button>`) : `<em>earned ${fmtK(s.earned)}</em>`}</div>`;
     const sponsors = `<div class="cr-sponsors"><small>SPONSORS ${hq.sponsors.length}/${hq.slots}</small>${hq.sponsors.map((s) => sp(s, false)).join('') || '<p class="cr-none">No sponsor on the car yet.</p>'}${hq.offers.length && hq.sponsors.length < hq.slots ? `<small>OFFERS</small>${hq.offers.map((s) => sp(s, true)).join('')}` : ''}</div>`;
     const ledger = hq.ledger.length ? `<div class="cr-ledger">${hq.ledger.map((l) => `<div><span>${esc(l.text)}</span><b class="${l.amount < 0 ? 'neg' : 'pos'}">${l.amountText}</b></div>`).join('')}</div>` : '';
