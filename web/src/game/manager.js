@@ -4,6 +4,9 @@
 // teams develop their cars through the season too. Pure data + functions on the career object (career.js).
 import { mulberry32 } from './util.js';
 import { initParts, advanceProjects, wearParts, perfFromParts } from './parts.js';
+import { hqOf, advanceBuilding, runningCost, sponsorFactor, extraSponsorSlots } from './facilities.js';
+/** Sponsor slots on the car: the series' plus the commercial office's. */
+export const sponsorSlots = (c) => LADDER[c.tier].slots + extraSponsorSlots(c);
 
 /** Money is counted in thousands; fmtMoney(1250) -> "$1.25M". */
 export const fmtMoney = (k) => {
@@ -113,7 +116,7 @@ export const ledger = (c, text, amount) => {
 export function signSponsor(c, id) {
   const m = c.mgr, o = (m.offers || []).find((x) => x.id === id);
   if (!o) return 'That offer is gone.';
-  if (m.sponsors.length >= LADDER[c.tier].slots) return 'No free sponsor space on the car.';
+  if (m.sponsors.length >= sponsorSlots(c)) return 'No free sponsor space on the car.';
   if (c.rep < o.rep) return `${o.name} wants a reputation of ${o.rep}.`;
   m.sponsors.push({ ...o, earned: 0 });
   m.offers = m.offers.filter((x) => x.id !== id);
@@ -134,10 +137,13 @@ export function settleRace(c, d, damage) {
     let pay = s.perRace;
     const ok = OBJECTIVES[s.objective].check(d, s.n);
     if (ok) pay += s.bonus;
+    pay = Math.round(pay * sponsorFactor(c));   // the commercial office negotiates more
     s.earned += pay;
     lines.push({ text: `${s.name}${ok ? ' + bonus' : ''}`, amount: pay });
   }
   lines.push({ text: 'Race costs', amount: -L.raceCost });
+  const run = runningCost(hqOf(c), c.tier);
+  if (run > 0) lines.push({ text: 'HQ running costs', amount: -run });
   const repair = Math.round(L.repair * Math.min(1, Math.max(0, damage || 0)) + (d.finished ? 0 : L.repair * 0.3));
   if (repair > 0) lines.push({ text: 'Repairs', amount: -repair });
   const total = lines.reduce((a, l) => a + l.amount, 0);
@@ -145,9 +151,10 @@ export function settleRace(c, d, damage) {
   // the parts wear, the design office delivers what is finished
   wearParts(c, damage);
   const delivered = advanceProjects(c);
+  const built = advanceBuilding(c);
   m.ledger.unshift({ year: c.year, round: c.champ ? c.champ.round : 0, text: `Race at ${d.trackName}`, amount: total });
   if (m.ledger.length > 30) m.ledger.length = 30;
-  return { lines, total, delivered };
+  return { lines, total, delivered, built };
 }
 
 /** End of season: championship prize money, sponsor contracts end. Returns the prize. */

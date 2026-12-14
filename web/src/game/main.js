@@ -35,6 +35,7 @@ import { autoSetup, aiQualifying, conditionsFor } from './autosetup.js';
 import { loadCareer, newCareer, clearCareer, careerRaceSettings, recordCareerRace, careerView, nextSeason, markRead, saveCareer, SERIES } from './career.js';
 import { signSponsor, LADDER } from './manager.js';
 import { startDesign, fitPart, repairPart, scrapPart } from './parts.js';
+import { startBuilding } from './facilities.js';
 import { loadChamp, newChamp, clearChamp, recordRound, driverTable, teamTable, roundTrack } from './champ.js';
 
 // Saved data from before the rename (apexline.*) is carried over once.
@@ -925,7 +926,7 @@ export function createGame(container) {
     if (act === 'start') { newCareer({ name: v.name || settings.netName, num: v.num }); renderCareer(); return; }
     if (act === 'race') { careerRun = true; beginRace(); return; }
     // team HQ: sponsors, car development, the next season
-    if (['sponsor', 'design', 'fit', 'repair', 'scrap'].includes(act)) {
+    if (['sponsor', 'design', 'fit', 'repair', 'scrap', 'build'].includes(act)) {
       const c = loadCareer();
       if (!c) return;
       const base = LADDER[c.tier].part;
@@ -933,6 +934,7 @@ export function createGame(container) {
       if (act === 'sponsor') { err = signSponsor(c, v.id); ok = 'Sponsor signed'; }
       if (act === 'design') { err = startDesign(c, base, v); ok = 'Design started: the part arrives after the next race(s)'; }
       if (act === 'fit') { err = fitPart(c, v.id); ok = 'Part fitted'; }
+      if (act === 'build') { err = startBuilding(c, v.id); ok = 'Construction started'; }
       if (act === 'repair') { err = repairPart(c, base, v.id); ok = 'Part rebuilt'; }
       if (act === 'scrap') { const r = scrapPart(c, base, v.id); err = r.err; ok = `Part sold for $${r.value || 0}k`; }
       if (err) ui.toast(err, 'bad', 2600);

@@ -555,6 +555,7 @@ export class UI {
       case 'crRace': cb.career('race'); break;
       case 'crSponsor': cb.career('sponsor', { id: b.dataset.v }); break;
       case 'crFit': cb.career('fit', { id: b.dataset.v }); break;
+      case 'crBuild': cb.career('build', { id: b.dataset.v }); break;
       case 'crRepair': cb.career('repair', { id: b.dataset.v }); break;
       case 'crScrap': cb.career('scrap', { id: b.dataset.v }); break;
       case 'crDsel': { const d = this.crDesign || (this.crDesign = { focus: 'balanced', budget: 'standard', spec: 'downforce' }); d[b.dataset.k] = b.dataset.v; if (this.lastCareer) this.renderCareer(this.lastCareer); break; }
@@ -860,7 +861,11 @@ export class UI {
     const sp = (s, offer) => `<div class="cr-sp${offer && s.locked ? ' locked' : ''}"><b>${esc(s.name)}</b><span>${s.perRaceText} per race · ${s.bonusText} bonus: ${esc(s.goal)}</span>${offer ? (s.locked ? `<em>needs reputation ${s.rep}</em>` : `<button class="btn small" data-act="crSponsor" data-v="${s.id}" ${hq.sponsors.length >= hq.slots ? 'disabled' : ''}>Sign</button>`) : `<em>earned ${fmtK(s.earned)}</em>`}</div>`;
     const sponsors = `<div class="cr-sponsors"><small>SPONSORS ${hq.sponsors.length}/${hq.slots}</small>${hq.sponsors.map((s) => sp(s, false)).join('') || '<p class="cr-none">No sponsor on the car yet.</p>'}${hq.offers.length && hq.sponsors.length < hq.slots ? `<small>OFFERS</small>${hq.offers.map((s) => sp(s, true)).join('')}` : ''}</div>`;
     const ledger = hq.ledger.length ? `<div class="cr-ledger">${hq.ledger.map((l) => `<div><span>${esc(l.text)}</span><b class="${l.amount < 0 ? 'neg' : 'pos'}">${l.amountText}</b></div>`).join('')}</div>` : '';
-    const hqHtml = `<h3>Team HQ <small>race costs ${hq.raceCost} · a win pays ${hq.prizeWin}</small></h3>${parts}${sponsors}${ledger}`;
+    const buildings = `<div class="cr-blds">${hq.buildings.map((b) => `<div class="cr-bld"><b>${b.name}</b><small>${b.what}</small>
+        <div class="cr-lv">${Array.from({ length: b.max }, (_, k) => `<i class="${k < b.level ? 'on' : ''}"></i>`).join('')}</div><span>${b.effect}</span>
+        ${b.building ? `<em>under construction: ${b.building} race${b.building > 1 ? 's' : ''}</em>` : b.next ? `<button class="btn small" data-act="crBuild" data-v="${b.id}" ${hq.builders || hq.money < b.next.price ? 'disabled' : ''} title="${b.next.effect}">Build level ${b.level + 1} · ${b.next.priceText}</button>` : '<em>fully built</em>'}</div>`).join('')}</div>`;
+    const hqHtml = `<h3>Team HQ <small>race costs ${hq.raceCost} · HQ running costs ${hq.running} a race · a win pays ${hq.prizeWin}</small></h3>
+      <div class="sk-lab">Garage &amp; design office</div>${parts}<div class="sk-lab">Facilities</div>${buildings}<div class="sk-lab">Commercial</div>${sponsors}${ledger}`;
     const chapter = v.chapter ? `<div class="cr-chapter"><b>${v.chapter.title}</b><span>${v.chapter.text}</span></div>` : '';
     const rv = v.rival;
     const rival = rv ? `<div class="cr-rival" style="--tc:${rv.team.color}"><small>YOUR RIVAL</small><b>${esc(rv.name)}</b><span>#${rv.num} · ${rv.team.name}${rv.pos ? ` · P${rv.pos} in the championship (${rv.pts} pts)` : ''}</span><em>${rv.h2h.me} : ${rv.h2h.them}<small>head to head</small></em></div>` : '';

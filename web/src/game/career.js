@@ -7,8 +7,11 @@ import { TRACKS, FORMULA_TRACKS } from './tracks.js';
 import { TEAMS } from './config.js';
 import { seasonState, bookRound, driverTable, teamTable, roundTrack } from './champ.js';
 import { mulberry32 } from './util.js';
+import { BUILDINGS, hqOf, buildPrice, buildRaces, runningCost } from './facilities.js';
+import { sponsorSlots } from './manager.js';
 import { LADDER, initManager, migrateManager, settleRace, settleSeason, newSeasonManager, aiPerf, aiLevels, moveUpCheck, objectiveText, fmtMoney } from './manager.js';
 import { PART_TYPES, FOCUS, BUDGETS, AERO_SPECS, TRACK_CHARACTER, designPreview, fittedMap, perfFromParts, reliabilityCheck, repairPrice } from './parts.js';
+import { projectSlots } from './facilities.js';
 import { initStory, weekendPlan, weekendSettings, afterRace, seasonStory, rivalInfo, rivalTeam, goalText, eventInfo, bossOf, post, ENGINEER, CHAPTERS } from './story.js';
 
 const STORE = 'rove.career.v1';
@@ -137,6 +140,7 @@ export function recordCareerRace(c, trackId, results, pole, extra = {}) {
   const issue = reliabilityCheck(c);   // (before settleRace counts the race)
   const money = settleRace(c, d, extra.damage || 0);
   money.issue = issue;
+  if (money.built) post(c, 'boss', bossOf(c.teamId), `${money.built} finished`, 'The builders are gone, the new facility is working. Have a look in the HQ.');
   for (const p of money.delivered) post(c, 'eng', 'Design office', `${p.name} is ready`, `Rating ${p.rating}, reliability ${p.rel} %. Fit it in the team HQ before the next race.`);
   if (issue) {
     const what = { engine: ['We lost power', 'The engine was down on power all race'], aero: ['Aero trouble', 'A worn wing element cost us grip all race'], suspension: ['Suspension problem', 'A tired damper cost us grip all race'], brakes: ['Brake problem', 'The brakes were fading all race'] }[issue];
@@ -213,7 +217,7 @@ function partsView(c, sel = {}) {
   const m = c.mgr, base = LADDER[c.tier].part;
   const e = c.champ && !c.champ.done ? c.champ.calendar[c.champ.round] : null;
   const pv = (p) => ({ id: p.id, name: p.name, rating: p.rating, rel: p.rel, cond: Math.round(p.cond * 100), spec: p.spec ? AERO_SPECS.find((s) => s.id === p.spec).name : '',
-    fitted: m.fitted[p.type] === p.id, repair: p.cond < 0.99 ? fmtMoney(repairPrice(base, p)) : '' });
+    fitted: m.fitted[p.type] === p.id, repair: p.cond < 0.99 ? fmtMoney(repairPrice(c, base, p)) : '' });
   return {
     advice: e ? { track: (TRACKS.find((t) => t.id === e.track) || {}).name, aero: (AERO_SPECS.find((s) => s.id === TRACK_CHARACTER[e.track]) || { name: 'either aero' }).name } : null,
     types: PART_TYPES.map((t) => {
@@ -225,7 +229,7 @@ function partsView(c, sel = {}) {
         designs: FOCUS.map((f) => ({ focus: f.id, focusName: f.name, budgets: BUDGETS.map((b) => ({ budget: b.id, name: b.name, ...designPreview(c, base, t.id, f.id, b.id), priceText: fmtMoney(designPreview(c, base, t.id, f.id, b.id).price) })) })),
       };
     }),
-    busy: m.projects.length >= 2, specs: AERO_SPECS.map((s) => ({ id: s.id, name: s.name })),
+    busy: m.projects.length >= projectSlots(c), specs: AERO_SPECS.map((s) => ({ id: s.id, name: s.name })),
   };
 }
 
@@ -238,7 +242,11 @@ function hqView(c) {
     parts: partsView(c),
     sponsors: m.sponsors.map((s) => ({ ...s, goal: objectiveText(s), perRaceText: fmtMoney(s.perRace), bonusText: fmtMoney(s.bonus) })),
     offers: (m.offers || []).map((s) => ({ ...s, goal: objectiveText(s), perRaceText: fmtMoney(s.perRace), bonusText: fmtMoney(s.bonus), locked: c.rep < s.rep })),
-    slots: L.slots, raceCost: fmtMoney(L.raceCost), prizeWin: fmtMoney(L.prize[0]),
+    slots: sponsorSlots(c), raceCost: fmtMoney(L.raceCost), prizeWin: fmtMoney(L.prize[0]),
+    buildings: BUILDINGS.map((b) => { const hq = hqOf(c), lv = hq.levels[b.id]; return { id: b.id, name: b.name, what: b.what, level: lv, max: b.max, effect: lv ? b.effect(lv) : 'not built yet',
+      next: lv < b.max ? { price: buildPrice(lv), priceText: fmtMoney(buildPrice(lv)), races: buildRaces(lv), effect: b.effect(lv + 1) } : null,
+      building: hq.building && hq.building.id === b.id ? hq.building.racesLeft : 0 }; }),
+    builders: !!hqOf(c).building, running: fmtMoney(runningCost(hqOf(c), c.tier)),
     ledger: m.ledger.slice(0, 6).map((l) => ({ ...l, amountText: `${l.amount >= 0 ? '+' : ''}${fmtMoney(l.amount)}` })),
     license: !!c.license, moveUp: moveUpCheck(c), nextSeries: SERIES[c.tier + 1] ? SERIES[c.tier + 1].name : null,
   };

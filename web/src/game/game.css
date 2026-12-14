@@ -712,6 +712,10 @@
 .cr-dform { display: grid; gap: 6px; padding: 8px; background: #ffffff08; } .cr-dform p { margin: 0; font-size: 12px; color: var(--muted); } .cr-dform p b { color: var(--paper); }
 .cr-dform .seg button { font-size: 11px; padding: 6px 8px; }
 .cr-advice { font-size: 12px; color: var(--muted); margin: 4px 0; } .cr-advice b { color: var(--paper); }
+.cr-blds { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+.cr-bld { display: grid; gap: 4px; padding: 10px; background: var(--plate2); font-size: 12px; }
+.cr-bld small { color: var(--muted); font-size: 11px; } .cr-bld span { color: var(--paper); font-family: var(--mono); font-size: 11px; }
+.cr-bld em { font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--sig); }
 .btn.small { padding: 6px 10px; font-size: 12px; min-height: 0; }
 .cr-sponsors { display: grid; gap: 6px; margin-bottom: 10px; }
 .cr-sponsors > small { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: .12em; margin-top: 4px; }

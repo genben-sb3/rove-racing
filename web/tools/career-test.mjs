@@ -9,6 +9,7 @@ const { trackById } = await import('../src/game/tracks.js');
 const { Race } = await import('../src/game/race.js');
 const { newCareer, loadCareer, saveCareer, careerRaceSettings, recordCareerRace, nextSeason, SERIES } = await import('../src/game/career.js');
 const { signSponsor, fmtMoney, moveUpCheck, LADDER } = await import('../src/game/manager.js');
+const { startBuilding, hqOf, buildPrice } = await import('../src/game/facilities.js');
 const { PART_TYPES, startDesign, designPreview, fitPart, repairPart, fittedParts, TRACK_CHARACTER } = await import('../src/game/parts.js');
 
 const seasons = +(process.argv[2] || 3), skill = +(process.argv[3] || 0.95), strategy = process.argv[4] || 'spend';
@@ -37,13 +38,19 @@ function manage() {
       if (c.mgr.money - pv.price < reserve) break;
       startDesign(c, base, { type: t.id, focus: 'balanced', budget: 'standard', spec: 'downforce' });
     }
+    // facilities when there is money to spare: commercial office and design centre first
+    const hq = hqOf(c);
+    for (const id of ['commercial', 'design', 'workshop', 'factory', 'tunnel']) {
+      if (hq.building) break;
+      if (c.mgr.money - buildPrice(hq.levels[id]) > reserve * 2) startBuilding(c, id);
+    }
   }
   saveCareer(c);
 }
 
 for (let s = 0; s < seasons; s++) {
   manage();
-  console.log(`== season ${c.year} ${SERIES[c.tier].short}: money ${fmtMoney(c.mgr.money)}, rep ${c.rep}, sponsors ${c.mgr.sponsors.map((x) => x.name).join(', ') || '-'}`);
+  console.log(`== season ${c.year} ${SERIES[c.tier].short}: money ${fmtMoney(c.mgr.money)}, rep ${c.rep}, sponsors ${c.mgr.sponsors.map((x) => x.name).join(', ') || '-'}, HQ ${JSON.stringify(hqOf(c).levels)}`);
   while (!c.champ.done) {
     manage();
     const rs = careerRaceSettings(c);

@@ -4,6 +4,7 @@
 // take money and races to build; the result varies around what the budget and focus promise.
 // Pure data + functions on the career's manager state (c.mgr); manager.js and career.js call them.
 import { mulberry32 } from './util.js';
+import { designSkill, aeroBonus, buildTimeCut, projectSlots, wearFactor, repairFactor } from './facilities.js';
 
 export const PART_TYPES = [
   { id: 'engine', name: 'Engine', what: 'power: straights and exits' },
@@ -59,24 +60,25 @@ export function initParts(c, levels = null) {
 export const designPrice = (partBase, budget) => Math.round(partBase * BUDGETS.find((b) => b.id === budget).price);
 const best = (m, type) => Math.max(0, ...m.inv.filter((p) => p.type === type).map((p) => p.rating));
 /** What a design would bring: { price, races, lo, hi, rel } (rating range over the best part of that type). */
-export function designPreview(c, partBase, type, focus, budget, skill = 0) {
+export function designPreview(c, partBase, type, focus, budget) {
   const m = c.mgr, b = BUDGETS.find((x) => x.id === budget), f = FOCUS.find((x) => x.id === focus);
-  const centre = best(m, type) + b.gain * f.gain * (1 + skill * 0.3);
+  const skill = designSkill(c);   // design centre (facilities.js); the wind tunnel adds to aero designs
+  const centre = best(m, type) + b.gain * f.gain * (1 + skill * 0.3) + (type === 'aero' ? aeroBonus(c) : 0);
   const spread = 5 * (1 - skill * 0.5);
   return {
-    price: designPrice(partBase, budget), races: b.races,
+    price: designPrice(partBase, budget), races: Math.max(1, b.races - buildTimeCut(c)),
     lo: Math.round(clamp(centre - spread, 0, 100)), hi: Math.round(clamp(centre + spread, 0, 100)),
     rel: Math.round(clamp(72 + f.rel + BUDGETS.indexOf(b) * 4 + skill * 8, 40, 99)),
   };
 }
 
 /** Start a design project. opts: { type, focus, budget, spec }. Returns an error text or ''. */
-export function startDesign(c, partBase, opts, skill = 0) {
+export function startDesign(c, partBase, opts) {
   const m = c.mgr;
   if (!PART_TYPES.some((t) => t.id === opts.type)) return 'Unknown part.';
-  if (m.projects.length >= 2) return 'The design office is busy (two projects at a time).';
+  if (m.projects.length >= projectSlots(c)) return `The design office is busy (${projectSlots(c)} projects at a time).`;
   if (m.projects.some((p) => p.type === opts.type)) return `A new ${typeName(opts.type).toLowerCase()} is already in the works.`;
-  const pv = designPreview(c, partBase, opts.type, opts.focus, opts.budget, skill);
+  const pv = designPreview(c, partBase, opts.type, opts.focus, opts.budget);
   if (m.money < pv.price) return 'Not enough money.';
   m.money -= pv.price;
   m.projects.push({ type: opts.type, focus: opts.focus, budget: opts.budget, spec: opts.type === 'aero' ? opts.spec || 'downforce' : null, racesLeft: pv.races, lo: pv.lo, hi: pv.hi, rel: pv.rel, seed: (c.seed + m.nextId * 7717) >>> 0 });
@@ -104,12 +106,12 @@ export function fitPart(c, id) {
   m.fitted[p.type] = p.id;
   return '';
 }
-export const repairPrice = (partBase, p) => Math.max(1, Math.round(partBase * 0.35 * (1 - p.cond)));
+export const repairPrice = (c, partBase, p) => Math.max(1, Math.round(partBase * 0.35 * (1 - p.cond) * repairFactor(c)));
 export function repairPart(c, partBase, id) {
   const m = c.mgr, p = m.inv.find((x) => x.id === id);
   if (!p) return 'Unknown part.';
   if (p.cond >= 0.99) return 'The part is as good as new.';
-  const price = repairPrice(partBase, p);
+  const price = repairPrice(c, partBase, p);
   if (m.money < price) return 'Not enough money.';
   m.money -= price;
   p.cond = 1;
@@ -163,6 +165,6 @@ export function reliabilityCheck(c) {
 export function wearParts(c, damage) {
   const r = mulberry32((c.seed + c.races * 2333 + 7) >>> 0);
   for (const p of fittedParts(c)) {
-    p.cond = +clamp(p.cond - (0.07 + 0.05 * r()) * (1.35 - p.rel / 100) - (p.type !== 'engine' ? (damage || 0) * 0.25 : 0), 0, 1).toFixed(3);
+    p.cond = +clamp(p.cond - (0.07 + 0.05 * r()) * (1.35 - p.rel / 100) * wearFactor(c) - (p.type !== 'engine' ? (damage || 0) * 0.25 : 0), 0, 1).toFixed(3);
   }
 }
