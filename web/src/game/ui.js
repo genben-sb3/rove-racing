@@ -24,7 +24,7 @@ const TOUCH_HELP = [
   ['⟲', 'Puts you back on track if you get stuck. HB = handbrake for tight hairpins.'],
 ];
 const touchHelp = () => `<div class="touch-help">${TOUCH_HELP.map(([k, d]) => `<div class="keyrow"><span><kbd>${k}</kbd></span><em>${d}</em></div>`).join('')}</div>`;
-const BOOL_KEYS = ['sound', 'autoGas', 'line', 'damage', 'music'];
+const BOOL_KEYS = ['sound', 'autoGas', 'line', 'damage', 'music', 'coach'];
 const CONTROL_LABEL = { tilt: 'Tilt', swipe: 'Swipe', buttons: 'Buttons' };
 const WHEEL_SVG = '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="19" fill="none" stroke="currentColor" stroke-width="5"/><path d="M5 24h38M24 24v19" stroke="currentColor" stroke-width="5"/><circle cx="24" cy="24" r="5" fill="currentColor"/><rect x="21" y="2" width="6" height="7" rx="2" fill="#ff3b30"/></svg>';
 
@@ -129,7 +129,7 @@ const TEMPLATE = `
 </div>
 
 <section class="screen title" aria-labelledby="ttl">
-  <div class="panel title-panel">
+  <div class="panel title-panel hub-mode">
     <header class="logo">
       <div class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><path d="M0 0H50L64 14V64H0Z" fill="#f5d000"/><path d="M10 14h9v9h-9zM28 14h9v9h-9zM19 23h9v9h-9zM37 23h9v9h-9zM10 32h9v9h-9zM28 32h9v9h-9zM19 41h9v9h-9zM37 41h9v9h-9z" fill="#101113"/></svg></div>
       <div>
@@ -137,6 +137,20 @@ const TEMPLATE = `
         <p class="tag">Open-wheel racing — 8 cars, one lap record to beat</p>
       </div>
     </header>
+
+    <nav class="hub" aria-label="Play">
+      <button class="hub-tile play" data-act="quick"><small>PLAY NOW</small><b>Quick race</b><span class="hub-quick">Rove Park · 3 laps</span><i aria-hidden="true">▶</i></button>
+      <button class="hub-tile" data-act="careerOpen"><small>YOUR TEAM</small><b>Career</b><span class="hub-career">Start in karts, climb to the Grand Prix</span></button>
+      <button class="hub-tile" data-act="lbOpen"><small>WITH FRIENDS</small><b>Multiplayer</b><span>Race friends with a room code</span></button>
+      <button class="hub-tile" data-act="custom"><small>YOUR RULES</small><b>Custom race</b><span>Track, mode, weather, opponents, time trial</span></button>
+      <div class="hub-small">
+        <button class="btn" data-act="skinOpen">Skins</button>
+        <button class="btn" data-act="hubSettings">Settings</button>
+        <button class="btn" data-act="howto" aria-expanded="false">Controls</button>
+        <button class="btn" data-act="welcome">How to play</button>
+      </div>
+    </nav>
+    <div class="custom-head"><button class="btn small" data-act="hubBack">‹ Back</button><b>Custom race</b></div>
 
     <div class="grid2">
       <div class="field">
@@ -247,6 +261,12 @@ const TEMPLATE = `
         </div>
       </div>
       <div class="field">
+        <label id="lbl-coach">Driving tips</label>
+        <div class="seg" role="radiogroup" aria-labelledby="lbl-coach" data-seg="coach">
+          <button role="radio" data-v="on">On</button><button role="radio" data-v="off">Off</button>
+        </div>
+      </div>
+      <div class="field">
         <label id="lbl-damage">Damage</label>
         <div class="seg" role="radiogroup" aria-labelledby="lbl-damage" data-seg="damage">
           <button role="radio" data-v="on">On</button><button role="radio" data-v="off">Off</button>
@@ -349,6 +369,9 @@ const TEMPLATE = `
   </div>
 </section>
 
+<section class="screen welcome" hidden role="dialog" aria-modal="true" aria-labelledby="wcttl">
+  <div class="panel menu-panel wc-panel"><h2 id="wcttl">Welcome</h2><div class="wc-body"></div></div>
+</section>
 <section class="screen setup" hidden role="dialog" aria-modal="true" aria-labelledby="suttl">
   <div class="panel menu-panel su-panel">
     <h2 id="suttl">Car setup <small class="su-track"></small></h2>
@@ -459,7 +482,7 @@ export class UI {
       minimap: q('.minimap'), tower: q('.tower'), revs: q('.revs'), gear: q('.gear'), speed: q('.speed b'),
       bPit: q('.b-pit'), bTow: q('.b-tow'), bCam: q('.b-cam'), banner: q('.banner'), toast: q('.toast'), cp: q('.cp'),
       lights: q('.lights'), lamps: qa('.lamps i'), lightsMsg: q('.lights-msg'),
-      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'), lobby: q('.lobby'), lbBody: q('.lb-body'), setup: q('.setup'), career: q('.career'), crBody: q('.cr-body'), skin: q('.skinscr'), skBody: q('.sk-body'), suBody: q('.su-body'), suTrack: q('.su-track'), quali: q('.quali'), qBody: q('.q-body'), champMini: q('.champ-mini'), champTable: q('.champ-table'), crResult: q('.cr-result'), fbBtn: q('.fb-btn'), fbN: q('.fb-n'), againBtn: q('[data-act="again"]'),
+      touch: q('.touch'), title: q('.title'), pause: q('.pause'), results: q('.results'), pitmenu: q('.pitmenu'), pmBody: q('.pm-body'), resumeCd: q('.resume-cd'), lobby: q('.lobby'), lbBody: q('.lb-body'), setup: q('.setup'), career: q('.career'), crBody: q('.cr-body'), skin: q('.skinscr'), welcome: q('.welcome'), wcBody: q('.wc-body'), skBody: q('.sk-body'), suBody: q('.su-body'), suTrack: q('.su-track'), quali: q('.quali'), qBody: q('.q-body'), champMini: q('.champ-mini'), champTable: q('.champ-table'), crResult: q('.cr-result'), fbBtn: q('.fb-btn'), fbN: q('.fb-n'), againBtn: q('[data-act="again"]'),
       lapsVal: q('.laps-val'), recVal: q('.rec-val'), camName: q('.cam-name'), sndName: q('.snd-name'),
       ctlName: q('.ctl-name'), agName: q('.ag-name'), lineName: q('.line-name'), sensName: q('.sens-name'), padStatus: q('.pad-status'), padMaps: Object.fromEntries(qa('.pad-map').map((el) => [el.dataset.map, el])), musName: q('.mus-name'), musicFile: q('.music-file'), musicPick: q('.music-pick'),
       tyrebox: q('.tyrebox'), tyCmp: q('.tyrebox .cmp'), axF: q('.ax-f'), axR: q('.ax-r'), ttF: q('.tt-f'), ttR: q('.tt-r'),
@@ -540,6 +563,16 @@ export class UI {
     const { cb } = this;
     switch (act) {
       case 'start': this.mobileFullscreen(); cb.start(); break;
+      case 'quick': this.mobileFullscreen(); cb.quick(); break;
+      case 'custom': this.setTitleView('custom'); cb.click(); break;
+      case 'hubBack': this.setTitleView('hub'); cb.click(); break;
+      case 'hubSettings': { this.setTitleView('custom'); const box = this.el.options; box.hidden = false; box.scrollIntoView({ block: 'start' }); cb.click(); break; }
+      case 'welcome': cb.welcome('open'); break;
+      case 'wcNext': cb.welcome('next'); break;
+      case 'wcBack': cb.welcome('back'); break;
+      case 'wcSkip': cb.welcome('skip'); break;
+      case 'wcStart': this.mobileFullscreen(); cb.welcome('start'); break;
+      case 'wcCtl': cb.welcome('controls', { v: b.dataset.v }); break;
       case 'laps-': this.settings.laps = Math.max(1, this.settings.laps - 1); this.syncSettings(); cb.settingsChanged(this.settings, 'laps'); cb.click(); break;
       case 'laps+': this.settings.laps = Math.min(15, this.settings.laps + 1); this.syncSettings(); cb.settingsChanged(this.settings, 'laps'); cb.click(); break;
       case 'pitplan': cb.pitPlan(); b.blur(); break;
@@ -1065,6 +1098,57 @@ export class UI {
   }
 
   setSettings(s) { this.settings = s; this.syncSettings(); }
+  /**
+   * First-start welcome: what the game is, how to steer on this device, how to drive fast; then the first race.
+   * v: { step 0..2, device: 'touch' | 'keys' | 'pad', controls: 'swipe' | 'tilt' | 'buttons', autoGas }
+   */
+  renderWelcome(v) {
+    const dots = `<div class="wc-dots">${[0, 1, 2].map((k) => `<i class="${k === v.step ? 'on' : ''}"></i>`).join('')}</div>`;
+    let body = '';
+    if (v.step === 0) {
+      body = `<p class="wc-lead">Race open-wheel cars and karts against seven opponents, build your own team in the career, or race your friends.</p>
+        <ul class="wc-list"><li><b>Quick race</b> gets you on track in one tap.</li><li><b>Career</b>: your own team, from karts to the Grand Prix.</li><li><b>Multiplayer</b>: share a room code with friends.</li></ul>
+        <p class="wc-note">Two quick tips and you are racing. It takes a minute.</p>
+        <div class="menu"><button class="btn primary" data-act="wcNext">Let's go</button><button class="btn" data-act="wcSkip">Skip, I know how it works</button></div>`;
+    } else if (v.step === 1) {
+      if (v.device === 'touch') {
+        const opt = (id, name, text, rec) => `<button class="wc-opt${v.controls === id ? ' on' : ''}" data-act="wcCtl" data-v="${id}"><b>${name}${rec ? ' <small>recommended</small>' : ''}</b><span>${text}</span></button>`;
+        body = `<p class="wc-lead">How do you want to steer?</p><div class="wc-opts">
+          ${opt('swipe', 'Swipe', 'Thumb on the left half of the screen, slide left / right.', true)}
+          ${opt('tilt', 'Tilt', 'Hold the phone like a steering wheel.')}
+          ${opt('buttons', 'Buttons', 'Classic ◀ ▶ buttons on the left.')}</div>
+          <p class="wc-note"><b>Auto gas is on:</b> the car accelerates by itself. Press <b>BRAKE</b> on the right side to slow down for corners. You can change all of this later in Settings.</p>`;
+      } else {
+        body = `<p class="wc-lead">${v.device === 'pad' ? 'Controller found: left stick steers, RT is gas, LT is brake.' : 'You drive with the keyboard:'}</p>
+          <div class="wc-keys"><div><kbd>↑</kbd><kbd>W</kbd><span>Gas</span></div><div><kbd>↓</kbd><kbd>S</kbd><span>Brake</span></div><div><kbd>←</kbd><kbd>→</kbd><span>Steer</span></div><div><kbd>R</kbd><span>Back on track</span></div><div><kbd>Esc</kbd><span>Pause</span></div></div>
+          <p class="wc-note">A controller or steering wheel works too: just plug it in.</p>`;
+      }
+      body += `<div class="menu"><button class="btn primary" data-act="wcNext">Next</button><button class="btn" data-act="wcBack">Back</button></div>`;
+    } else {
+      body = `<p class="wc-lead">Three things make you fast:</p>
+        <ul class="wc-list big"><li><i class="wc-line g"></i><div><b>Follow the line on the road.</b> Green: full speed. Yellow: lift. <span class="r">Red: brake now.</span></div></li>
+          <li><i class="wc-ico">⤵</i><div><b>Brake before the corner</b>, in a straight line, then steer in.</div></li>
+          <li><i class="wc-ico">⟲</i><div><b>Off the track or stuck?</b> ${v.device === 'touch' ? 'Tap ⟲' : 'Press R'} and you are back on the road.</div></li></ul>
+        <p class="wc-note">Your first race: <b>Rove Park, 2 laps, Rookie opponents</b>, all driving aids on. The engineer gives you tips on the radio.</p>
+        <div class="menu"><button class="btn primary" data-act="wcStart">Start my first race</button><button class="btn" data-act="wcBack">Back</button></div>`;
+    }
+    this.el.wcBody.innerHTML = `${dots}${body}`;
+  }
+
+  /** Title screen: the hub (big choices) or the full custom-race settings. */
+  setTitleView(v) {
+    const p = this.root.querySelector('.title-panel');
+    p.classList.toggle('hub-mode', v !== 'custom');
+    p.classList.toggle('custom-mode', v === 'custom');
+    p.scrollTop = 0;
+  }
+  /** Subtitles of the hub tiles: what Quick race will be, where the career stands. */
+  setHubInfo({ quick, career }) {
+    const q = this.root.querySelector('.hub-quick'), c = this.root.querySelector('.hub-career');
+    if (q && quick) q.textContent = quick;
+    if (c && career) c.textContent = career;
+  }
+
   syncSettings() {
     const s = this.settings;
     this.el.lapsVal.textContent = s.laps;
@@ -1121,10 +1205,10 @@ export class UI {
 
   // ------------------------------------------------------------- screens
   show(name) {
-    ['title', 'pause', 'results', 'pitmenu', 'lobby', 'setup', 'quali', 'skin', 'career'].forEach((n) => { this.el[n].hidden = n !== name; });
+    ['title', 'pause', 'results', 'pitmenu', 'lobby', 'setup', 'quali', 'skin', 'career', 'welcome'].forEach((n) => { this.el[n].hidden = n !== name; });
     const target = name && this.el[name];
     if (target) {
-      const first = target.querySelector('[data-act="start"], [data-act="resume"], [data-act="again"], [data-act="pmDone"], [data-act="qStart"], [data-act="suDone"], [data-act="skDone"], [data-act="crRace"], [data-act="crStart"]');
+      const first = target.querySelector('[data-act="wcNext"], [data-act="wcStart"], [data-act="quick"], [data-act="start"], [data-act="resume"], [data-act="again"], [data-act="pmDone"], [data-act="qStart"], [data-act="suDone"], [data-act="skDone"], [data-act="crRace"], [data-act="crStart"]');
       requestAnimationFrame(() => first && first.focus({ preventScroll: true }));
     } else if (document.activeElement && this.root.contains(document.activeElement)) document.activeElement.blur();
   }

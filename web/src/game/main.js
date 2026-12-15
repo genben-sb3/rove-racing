@@ -64,7 +64,7 @@ function loadSettings() {
     laps: 3, difficulty: 'normal', teamId: TEAMS[0].id, quality: 'auto', sound: true, controls: 'swipe', autoGas: true,
     mode: 'race', line: true, tod: 'day', tiltSens: 'normal', music: true, track: DEFAULT_TRACK,
     physics: 'sim', tc: true, abs: true, stab: true, wear: 'race', damage: true, startTyre: 'medium', gearbox: 'auto',
-    padRange: 'full', pad: null, weather: 'dry', setups: {}, autoSetup: false, quali: 'off',
+    padRange: 'full', pad: null, weather: 'dry', setups: {}, autoSetup: false, quali: 'off', coach: true,
   };
   try {
     const s = JSON.parse(localStorage.getItem(STORE_SETTINGS) || '{}');
@@ -76,7 +76,7 @@ function loadSettings() {
       line: typeof s.line === 'boolean' ? s.line : def.line,
       mode: ['trial', 'champ'].includes(s.mode) ? s.mode : 'race',
       setups: s.setups && typeof s.setups === 'object' ? s.setups : {},
-      autoSetup: s.autoSetup === true, quali: s.quali === 'on' ? 'on' : 'off',
+      autoSetup: s.autoSetup === true, quali: s.quali === 'on' ? 'on' : 'off', coach: s.coach !== false,
       skin: cleanSkin(s.skin),
       track: TRACKS.some((t) => t.id === s.track) ? s.track : DEFAULT_TRACK,
       tod: s.tod === 'sunset' ? 'sunset' : 'day',
@@ -144,6 +144,9 @@ export function createGame(container) {
 
   const cb = {
     start: () => beginRace(),
+    // the hub's big button: a race with the current settings (never a time trial / championship round)
+    quick: () => { if (settings.mode !== 'race') { settings.mode = 'race'; saveSettings(settings); ui.syncSettings(); syncChamp(); } beginRace(); },
+    welcome: (act, v) => welcomeAction(act, v),
     restart: () => { audio.init(); if (netGame || (lobby && lobby.status === 'lobby')) { netBackToLobby(); return; } if (careerRun) { careerAction('open'); return; } beginRace(); },
     career: (act, v) => careerAction(act, v),
     setup: (act, v) => setupAction(act, v),
@@ -179,6 +182,7 @@ export function createGame(container) {
     },
     padReset: () => { settings.pad = null; saveSettings(settings); applyPad(); ui.toast('Gamepad default mapping restored', '', 1500); padStatus(); },
     settingsChanged: (s, key) => {
+      if (key === 'track' || key === 'laps' || key === 'difficulty') syncHub();
       saveSettings(s);
       if (key === 'controls') { input.mode = s.controls; input.clear(); if (s.controls === 'tilt') enableTilt(true); }
       if (key === 'autoGas') input.autoGas = s.autoGas;
@@ -473,6 +477,7 @@ export function createGame(container) {
     ui.setTrial(race.trial, ghost ? ghost.time : Infinity, loadTrialBest());
     updateLineVisibility();
     if (state === 'title') rig.pos.set(0, 0, 0);
+    startCoach();
   }
 
   function startRace(rs = null) {
@@ -911,6 +916,47 @@ export function createGame(container) {
     renderSkin();
   }
 
+  // ------------------------------------------------------------------ hub + first-start welcome
+  const STORE_WELCOME = 'rove.welcome.v1';
+  /** The hub tiles' subtitles: what Quick race will be, where the career stands. */
+  function syncHub() {
+    const name = (TRACKS.find((t) => t.id === settings.track) || TRACKS[0]).name;
+    const lvl = (DIFFICULTY[settings.difficulty] || DIFFICULTY.normal).label;
+    const c = loadCareer();
+    let career = 'Start in karts, climb to the Grand Prix';
+    if (c) career = c.champ.done ? `Season ${c.year} over: choose what comes next` : `${SERIES[c.tier].short} · season ${c.year} · round ${c.champ.round + 1} of ${c.champ.calendar.length}`;
+    ui.setHubInfo({ quick: `${name} · ${settings.laps} lap${settings.laps > 1 ? 's' : ''} · ${lvl} opponents`, career });
+  }
+  {
+    const show0 = ui.show.bind(ui);
+    ui.show = (name) => { if (name === 'title') { syncHub(); ui.setTitleView('hub'); } show0(name); };
+  }
+  let wc = null;   // { step } while the welcome is open
+  const wcDevice = () => (ui.touchMode ? 'touch' : input.padId ? 'pad' : 'keys');
+  function renderWelcome() { ui.renderWelcome({ step: wc.step, device: wcDevice(), controls: settings.controls, autoGas: settings.autoGas }); }
+  function welcomeAction(act, v = {}) {
+    audio.init();
+    if (act === 'open') { wc = { step: 0 }; renderWelcome(); ui.show('welcome'); return; }
+    if (!wc) return;
+    if (act === 'next') { wc.step = Math.min(2, wc.step + 1); renderWelcome(); return; }
+    if (act === 'back') { wc.step = Math.max(0, wc.step - 1); renderWelcome(); return; }
+    if (act === 'controls') {
+      settings.controls = v.v; saveSettings(settings); ui.syncSettings(); cb.settingsChanged(settings, 'controls'); renderWelcome(); return;
+    }
+    try { localStorage.setItem(STORE_WELCOME, '1'); } catch (e) { /* ignore */ }
+    if (act === 'skip') { wc = null; ui.show('title'); return; }
+    if (act === 'start') {
+      // the first race: an easy one with every help on, and the engineer's tips on the radio
+      wc = null;
+      Object.assign(settings, { mode: 'race', track: 'park', laps: 2, difficulty: 'easy', weather: 'dry', quali: 'off', line: true, tc: true, abs: true, stab: true, physics: 'sim', coach: true });
+      if (ui.touchMode) settings.autoGas = true;
+      saveSettings(settings); ui.syncSettings(); cb.settingsChanged(settings, 'autoGas');
+      if (track.id !== 'park') { loadTrack('park'); setupRace(); }
+      beginRace();
+    }
+  }
+  const welcomeDone = () => { try { return localStorage.getItem(STORE_WELCOME) === '1' || loadStats().races > 0; } catch (e) { return true; } };
+
   // ------------------------------------------------------------------ career
   let careerRun = false;       // the current / next race is a career round
   let retireArmed = false;
@@ -1204,9 +1250,44 @@ export function createGame(container) {
       else if (neutralBanner()) ui.banner(neutralBanner(), 'yellow');
       else if (p.blue) ui.banner('BLUE FLAG  •  LET THE LEADERS PASS', 'blue');
       else if (p.stuckTimer > 4) ui.banner(ui.touchMode ? 'TAP ⟲ TO RESET ON TRACK' : 'PRESS R TO RESET ON TRACK', 'info');
+      else if (coachHint(p, dt)) ui.banner(coach.msg, 'coach');
       else if (pitHint(p)) ui.banner(pitHint(p), 'info');
       else if (!ui.el.banner.textContent.startsWith('FINAL')) ui.banner('');
     }
+  }
+
+  /**
+   * Does a corner ahead need the brakes now? The racing line's speed profile already contains the braking
+   * zones: brake when the car is faster than the line will be after a short reaction time.
+   */
+  function mustBrake(tr, p) {
+    const line = tr.line, N = tr.N, ds = tr.length / N;
+    const vl = line.speed[(p.q.i + Math.round((p.speed * 0.45) / ds)) % N];
+    return p.speed > vl * 1.04 + 1;
+  }
+  // ---- beginner coach: the engineer's tips on the radio in the first races (settings.coach, Settings)
+  const coach = { on: false, msg: '', hold: 0, brakes: 0, offT: 0 };
+  function startCoach() {
+    coach.on = !!settings.coach && !netGame && loadStats().races < 3;
+    coach.msg = ''; coach.hold = 0; coach.brakes = 0; coach.offT = 0;
+  }
+  /** A tip for this frame, or '' (a tip stays up for a moment so it can be read). */
+  function coachHint(p, dt) {
+    if (!coach.on || p.finished) return '';
+    coach.hold = Math.max(0, coach.hold - dt);
+    const say = (msg, t = 1.6) => { coach.msg = msg; coach.hold = t; return msg; };
+    if (coach.hold > 0 && coach.msg) return coach.msg;
+    coach.msg = '';
+    const t = race.time;
+    if (t < 7) return say(ui.touchMode ? (settings.autoGas ? 'GAS IS AUTOMATIC  •  STEER WITH YOUR LEFT THUMB' : 'HOLD GAS ON THE RIGHT  •  STEER WITH YOUR LEFT THUMB') : 'HOLD ↑ FOR GAS  •  STEER WITH ← →', 0.5);
+    // off the road: back onto the asphalt
+    coach.offT = p.surface === 'grass' || p.surface === 'gravel' ? coach.offT + dt : 0;
+    if (coach.offT > 0.8) return say('OFF THE TRACK  •  STEER BACK ONTO THE ROAD', 1.2);
+    // a corner is coming much faster than the car can take it, and the player is not braking: brake now
+    if (p.lapsDone < 2 && p.brake < 0.3 && p.speed > 12) {
+      if (mustBrake(track, p)) { coach.brakes++; return say(ui.touchMode ? 'BRAKE NOW  •  THE LINE TURNS RED' : 'BRAKE NOW (↓)  •  THE LINE TURNS RED', 1.1); }
+    }
+    return '';
   }
 
   /** "Box this lap" call from the pit wall when tyres are gone or the wing is broken. */
@@ -1658,6 +1739,7 @@ export function createGame(container) {
   // ------------------------------------------------------------------ boot
   setupRace();
   ui.show('title');
+  if (!welcomeDone()) welcomeAction('open');   // first start: a short welcome, then the first race
   booted = true;
   syncChamp();
   rig.updateOrbit(0.016, gridCenter, 40);
