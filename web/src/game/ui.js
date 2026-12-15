@@ -975,8 +975,20 @@ export class UI {
       ${sb.building ? `<em>under construction: ${sb.building} race${sb.building > 1 ? 's' : ''}</em>` : sb.next ? `<button class="btn primary small" data-act="crBuild" data-v="${sb.id}" ${hq.builders || hq.money < sb.next.price ? 'disabled' : ''}>Build level ${sb.level + 1} · ${sb.next.priceText}</button>${hq.builders ? '<small>The builders are busy elsewhere.</small>' : ''}` : '<em>fully built</em>'}</div>`;
     const hqTab = `<p class="cr-advice">HQ running costs <b>${hq.running}</b> a race · race costs <b>${hq.raceCost}</b> · a win pays <b>${hq.prizeWin}</b></p><div class="cr-hqview">${mapSvg}${bldPanel}</div><h3>Ledger</h3>${ledger || '<p class="cr-none">Nothing booked yet.</p>'}`;
 
+    // "what now?": the few things worth doing before the next race, each with a button to the right tab
+    const todo = [];
+    if (!v.done) {
+      const free = hq.sponsors.length < hq.slots && hq.offers.some((o) => !o.locked);
+      if (free) todo.push(['spons', 'Sign a sponsor', 'They pay every race, more when you hit their goal.']);
+      const worn = P.types.map((t) => t.parts.find((p) => p.fitted)).filter((p) => p && p.cond < 50);
+      if (worn.length) todo.push(['car', `Rebuild your ${worn.map((p) => p.name.split(' ')[0].toLowerCase()).join(' and ')}`, 'Worn parts lose speed and can fail in the race.']);
+      const cheapest = Math.min(...P.types.flatMap((t) => t.designs.flatMap((f) => f.budgets.map((b) => b.price))));
+      if (!P.types.some((t) => t.project) && hq.money >= cheapest) todo.push(['car', 'Design a new part', 'Tap a part on the car: a better one arrives after a race or two.']);
+      if (hq.money >= 35 && !hq.builders && hq.buildings.every((b) => !b.level)) todo.push(['hq', 'Build your first facility', 'The commercial office pays for itself: sponsors pay more.']);
+    }
+    const nextSteps = todo.length ? `<div class="cr-todo"><small>WHAT NOW?</small>${todo.slice(0, 3).map(([tab, t, why], k) => `<button class="cr-todo-i" data-act="crTab" data-v="${tab}"><i>${k + 1}</i><b>${t}</b><span>${why}</span></button>`).join('')}<p>Then press <b>Race</b> below.</p></div>` : '';
     const panes = {
-      home: `${chapter}${main}${rival}`,
+      home: `${chapter}${nextSteps}${main}${rival}`,
       car: carTab,
       hq: hqTab,
       spons: sponsors,

@@ -851,3 +851,11 @@
   .hub-small .btn { padding: 8px; min-height: 0; font-size: 12px; }
   .title-panel.hub-mode .title-actions .record { display: none; } .title-panel .logo .tag { display: none; }
 }
+
+/* career: "what now?" steps on the overview */
+.cr-todo { display: grid; gap: 6px; padding: 10px; background: #f5d00012; border-left: 4px solid var(--sig); }
+.cr-todo > small { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; color: var(--sig); }
+.cr-todo p { margin: 0; font-size: 12px; color: var(--muted); } .cr-todo p b { color: var(--paper); }
+.cr-todo-i { display: grid; grid-template-columns: 26px 1fr; gap: 0 8px; align-items: center; text-align: left; padding: 8px 10px; background: var(--plate2); color: var(--paper); border: 0; cursor: pointer; }
+.cr-todo-i i { grid-row: 1 / 3; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 12px; background: var(--sig); color: #111; font-style: normal; font-weight: 700; }
+.cr-todo-i span { font-size: 12px; color: var(--muted); } .cr-todo-i:hover { background: #ffffff14; }
