@@ -6,6 +6,8 @@
 import { mulberry32 } from './util.js';
 import { designSkill, aeroBonus, buildTimeCut, projectSlots, wearFactor, repairFactor } from './facilities.js';
 
+const book = (c, text, amount) => { const l = c.mgr.ledger; l.unshift({ year: c.year, round: c.champ ? c.champ.round : 0, text, amount }); if (l.length > 30) l.length = 30; };
+
 export const PART_TYPES = [
   { id: 'engine', name: 'Engine', what: 'power: straights and exits' },
   { id: 'aero', name: 'Aero', what: 'grip in fast corners' },
@@ -81,6 +83,7 @@ export function startDesign(c, partBase, opts) {
   const pv = designPreview(c, partBase, opts.type, opts.focus, opts.budget);
   if (m.money < pv.price) return 'Not enough money.';
   m.money -= pv.price;
+  book(c, `Design: ${typeName(opts.type).toLowerCase()}`, -pv.price);
   m.projects.push({ type: opts.type, focus: opts.focus, budget: opts.budget, spec: opts.type === 'aero' ? opts.spec || 'downforce' : null, racesLeft: pv.races, lo: pv.lo, hi: pv.hi, rel: pv.rel, seed: (c.seed + m.nextId * 7717) >>> 0 });
   return '';
 }
@@ -114,6 +117,7 @@ export function repairPart(c, partBase, id) {
   const price = repairPrice(c, partBase, p);
   if (m.money < price) return 'Not enough money.';
   m.money -= price;
+  book(c, `Rebuild: ${p.name}`, -price);
   p.cond = 1;
   return '';
 }
@@ -125,6 +129,7 @@ export function scrapPart(c, partBase, id) {
   m.inv = m.inv.filter((x) => x !== p);
   const value = Math.round(partBase * 0.15 * (p.rating / 50) * p.cond);
   m.money += value;
+  book(c, `Sold: ${p.name}`, value);
   return { err: '', value };
 }
 

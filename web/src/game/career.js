@@ -205,7 +205,7 @@ export function careerView(c) {
     next: e ? { track: tname(e.track), trackId: e.track, weather: e.weather } : null,
     calendar: ch.calendar.map((x, k) => ({ track: tname(x.track), weather: x.weather, done: k < ch.round, podium: ch.rounds[k] ? ch.rounds[k].podium : null })),
     drivers: driverTable(ch), teams: teamTable(ch), last: c.last,
-    hq: hqView(c),
+    hq: hqView(c), vehicle: SERIES[c.tier].vehicle,
     promoted: !!c.promoted, history: c.history, titles: c.titles, wins: c.wins, podiums: c.podiums, races: c.races,
     nextTrackId: roundTrack(ch),
     ...storyView(c),

@@ -21,6 +21,8 @@ export const buildRaces = (lv) => [1, 2, 2, 3][lv] || 1;
 /** Running cost per race (thousands): every level costs a little, more in the big series. */
 export const runningCost = (hq, tier) => Math.round(Object.values(hq.levels).reduce((a, l) => a + l, 0) * [0.4, 1.2, 3, 8][tier] * 10) / 10;
 
+const book = (c, text, amount) => { const l = c.mgr.ledger; l.unshift({ year: c.year, round: c.champ ? c.champ.round : 0, text, amount }); if (l.length > 30) l.length = 30; };
+
 export function initHQ() {
   return { levels: Object.fromEntries(BUILDINGS.map((b) => [b.id, 0])), building: null };   // building: { id, racesLeft }
 }
@@ -37,6 +39,7 @@ export function startBuilding(c, id) {
   const price = buildPrice(lv);
   if (c.mgr.money < price) return 'Not enough money.';
   c.mgr.money -= price;
+  book(c, `${b.name} level ${lv + 1}`, -price);
   hq.building = { id, racesLeft: buildRaces(lv) };
   return '';
 }

@@ -483,7 +483,7 @@ export class UI {
 
     // events
     root.addEventListener('click', (e) => {
-      const b = e.target.closest('button');
+      const b = e.target.closest('button, [data-act]');   // (SVG hotspots in the career screens carry data-act too)
       if (!b) return;
       const act = b.dataset.act;
       if (b.dataset.tog) { const k = b.dataset.tog; this.settings[k] = !this.settings[k]; this.syncSettings(); cb.settingsChanged(this.settings, k); cb.click(); return; }
@@ -555,6 +555,9 @@ export class UI {
       case 'crRace': cb.career('race'); break;
       case 'crSponsor': cb.career('sponsor', { id: b.dataset.v }); break;
       case 'crFit': cb.career('fit', { id: b.dataset.v }); break;
+      case 'crTab': this.crTab = b.dataset.v; if (this.lastCareer) this.renderCareer(this.lastCareer); this.el.crBody.scrollTop = 0; break;
+      case 'crPart': this.crPart = b.dataset.v; if (this.crDesign) this.crDesign.type = null; if (this.lastCareer) this.renderCareer(this.lastCareer); break;
+      case 'crBldSel': this.crBld = b.dataset.v; if (this.lastCareer) this.renderCareer(this.lastCareer); break;
       case 'crBuild': cb.career('build', { id: b.dataset.v }); break;
       case 'crRepair': cb.career('repair', { id: b.dataset.v }); break;
       case 'crScrap': cb.career('scrap', { id: b.dataset.v }); break;
@@ -852,20 +855,10 @@ export class UI {
         <p>Expected rating <b>${pv.lo}-${pv.hi}</b> · reliability <b>${pv.rel} %</b> · ready after <b>${pv.races}</b> race${pv.races > 1 ? 's' : ''}</p>
         <button class="btn primary small" data-act="crDesign" data-v="${t.id}" ${hq.money < pv.price ? 'disabled' : ''}>Start design · ${pv.priceText}</button></div>`;
     };
-    const parts = `${P.advice ? `<p class="cr-advice">Next: <b>${esc(P.advice.track)}</b> rewards <b>${P.advice.aero}</b> aero.</p>` : ''}<div class="cr-parts">${P.types.map((t) => `<div class="cr-part">
-        <div class="cr-part-h"><b>${t.name}</b><small>${t.what}</small></div>
-        ${t.parts.map(partRow).join('')}
-        ${t.project ? `<div class="cr-proj">In the design office: ${t.project.focus} / ${t.project.budget}, rating ${t.project.lo}-${t.project.hi}, ready in <b>${t.project.racesLeft}</b> race${t.project.racesLeft > 1 ? 's' : ''}</div>`
-          : ds.type === t.id ? form(t) : `<button class="btn small" data-act="crDsel" data-k="type" data-v="${t.id}" ${P.busy ? 'disabled title="Two projects at a time"' : ''}>Design new ${t.name.toLowerCase()}</button>`}
-      </div>`).join('')}</div>`;
     const sp = (s, offer) => `<div class="cr-sp${offer && s.locked ? ' locked' : ''}"><b>${esc(s.name)}</b><span>${s.perRaceText} per race · ${s.bonusText} bonus: ${esc(s.goal)}</span>${offer ? (s.locked ? `<em>needs reputation ${s.rep}</em>` : `<button class="btn small" data-act="crSponsor" data-v="${s.id}" ${hq.sponsors.length >= hq.slots ? 'disabled' : ''}>Sign</button>`) : `<em>earned ${fmtK(s.earned)}</em>`}</div>`;
     const sponsors = `<div class="cr-sponsors"><small>SPONSORS ${hq.sponsors.length}/${hq.slots}</small>${hq.sponsors.map((s) => sp(s, false)).join('') || '<p class="cr-none">No sponsor on the car yet.</p>'}${hq.offers.length && hq.sponsors.length < hq.slots ? `<small>OFFERS</small>${hq.offers.map((s) => sp(s, true)).join('')}` : ''}</div>`;
     const ledger = hq.ledger.length ? `<div class="cr-ledger">${hq.ledger.map((l) => `<div><span>${esc(l.text)}</span><b class="${l.amount < 0 ? 'neg' : 'pos'}">${l.amountText}</b></div>`).join('')}</div>` : '';
-    const buildings = `<div class="cr-blds">${hq.buildings.map((b) => `<div class="cr-bld"><b>${b.name}</b><small>${b.what}</small>
-        <div class="cr-lv">${Array.from({ length: b.max }, (_, k) => `<i class="${k < b.level ? 'on' : ''}"></i>`).join('')}</div><span>${b.effect}</span>
-        ${b.building ? `<em>under construction: ${b.building} race${b.building > 1 ? 's' : ''}</em>` : b.next ? `<button class="btn small" data-act="crBuild" data-v="${b.id}" ${hq.builders || hq.money < b.next.price ? 'disabled' : ''} title="${b.next.effect}">Build level ${b.level + 1} · ${b.next.priceText}</button>` : '<em>fully built</em>'}</div>`).join('')}</div>`;
-    const hqHtml = `<h3>Team HQ <small>race costs ${hq.raceCost} · HQ running costs ${hq.running} a race · a win pays ${hq.prizeWin}</small></h3>
-      <div class="sk-lab">Garage &amp; design office</div>${parts}<div class="sk-lab">Facilities</div>${buildings}<div class="sk-lab">Commercial</div>${sponsors}${ledger}`;
+
     const chapter = v.chapter ? `<div class="cr-chapter"><b>${v.chapter.title}</b><span>${v.chapter.text}</span></div>` : '';
     const rv = v.rival;
     const rival = rv ? `<div class="cr-rival" style="--tc:${rv.team.color}"><small>YOUR RIVAL</small><b>${esc(rv.name)}</b><span>#${rv.num} · ${rv.team.name}${rv.pos ? ` · P${rv.pos} in the championship (${rv.pts} pts)` : ''}</span><em>${rv.h2h.me} : ${rv.h2h.them}<small>head to head</small></em></div>` : '';
@@ -890,7 +883,74 @@ export class UI {
         <div class="menu cr-actions"><button class="btn" data-act="crBack">Back</button></div>`;
     }
     const hist = v.history.length ? `<h3>History</h3><div class="cr-hist">${v.history.map((h) => `<div><small>S${h.year}</small> ${h.series} · ${h.team} · <b>P${h.pos}</b> (${h.pts} pts)</div>`).join('')}</div>` : '';
-    this.el.crBody.innerHTML = `${card}${chapter}${main}${hqHtml}${rival}${inbox}${cal}${table}${badges}${hist}<button class="btn danger cr-retire" data-act="crRetire">${v.confirmRetire ? 'Really delete this career?' : 'Retire (delete career)'}</button>`;
+
+    // ---- tabs: overview, car, HQ, sponsors, season, inbox
+    const tab = this.crTab || 'home';
+    const tabs = [['home', 'Overview'], ['car', 'Car'], ['hq', 'HQ'], ['spons', 'Sponsors'], ['season', 'Season'], ['inbox', `Inbox${v.unread ? ` <i class="cr-dot">${v.unread}</i>` : ''}`]];
+    const tabBar = `<nav class="cr-tabs" role="tablist">${tabs.map(([id, label]) => `<button role="tab" data-act="crTab" data-v="${id}" class="${tab === id ? 'on' : ''}" aria-selected="${tab === id}">${label}</button>`).join('')}</nav>`;
+
+    // car view: a top-down drawing of the car / kart, tap a part to see it (car diagram + part panel)
+    const selPart = this.crPart || 'engine';
+    const typeOf = (id) => P.types.find((t) => t.id === id);
+    const fittedOf = (id) => (typeOf(id).parts.find((p) => p.fitted) || { rating: 0, cond: 100 });
+    const spot = (id, x, y, label, anchor = 'middle') => {
+      const f = fittedOf(id), cls = f.cond < 45 ? 'bad' : f.cond < 70 ? 'warn' : 'ok';
+      const t = typeOf(id);
+      return `<g class="cr-spot ${cls}${selPart === id ? ' sel' : ''}${t.project ? ' busy' : ''}" data-act="crPart" data-v="${id}" tabindex="0" role="button">
+        <circle cx="${x}" cy="${y}" r="17"></circle><text x="${x}" y="${y + 5}" text-anchor="middle" class="r">${f.rating}</text>
+        <text x="${anchor === 'start' ? x + 24 : anchor === 'end' ? x - 24 : x}" y="${anchor === 'middle' ? y - 24 : y + 5}" text-anchor="${anchor}" class="l">${label}</text></g>`;
+    };
+    const kart = v.vehicle === 'kart', tc = v.team.color;
+    const body = kart
+      ? `<rect x="118" y="40" width="24" height="230" rx="10" class="frame"/><rect x="70" y="250" width="120" height="16" rx="6" class="dark"/>
+         <path d="M92 40 Q130 10 168 40 L160 70 L100 70 Z" fill="${tc}"/><rect x="62" y="120" width="22" height="80" rx="10" fill="${tc}"/><rect x="176" y="120" width="22" height="80" rx="10" fill="${tc}"/>
+         <rect x="104" y="150" width="52" height="56" rx="10" class="dark"/><circle cx="130" cy="120" r="14" fill="${tc}" stroke="#fff" stroke-width="2"/>
+         ${[[58, 70, 22, 38], [180, 70, 22, 38], [48, 215, 30, 44], [182, 215, 30, 44]].map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" class="tyre"/>`).join('')}`
+      : `<path d="M110 20 L150 20 L156 80 L172 120 L176 230 L160 280 L100 280 L84 230 L88 120 L104 80 Z" fill="${tc}"/>
+         <rect x="60" y="18" width="140" height="14" rx="4" class="dark"/><rect x="74" y="266" width="112" height="18" rx="4" class="dark"/>
+         <ellipse cx="130" cy="150" rx="16" ry="26" class="dark"/><circle cx="130" cy="148" r="10" fill="#fff"/>
+         ${[[52, 60, 26, 48], [182, 60, 26, 48], [46, 205, 32, 56], [182, 205, 32, 56]].map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" class="tyre"/>`).join('')}`;
+    const carSvg = `<svg class="cr-carsvg" viewBox="-60 0 380 300" role="img" aria-label="${kart ? 'Kart' : 'Car'} from above">${body}
+      ${spot('aero', 130, kart ? 50 : 30, 'Aero')}${spot('engine', 130, kart ? 230 : 210, 'Engine', 'end')}${spot('suspension', kart ? 73 : 68, 90, 'Suspension', 'end')}${spot('brakes', kart ? 197 : 198, 236, 'Brakes', 'start')}</svg>`;
+    const st = typeOf(selPart);
+    const partPanel = `<div class="cr-partpanel"><div class="cr-part-h"><b>${st.name}</b><small>${st.what}</small></div>
+      ${st.parts.map(partRow).join('')}
+      ${st.project ? `<div class="cr-proj">In the design office: ${st.project.focus} / ${st.project.budget}, rating ${st.project.lo}-${st.project.hi}, ready in <b>${st.project.racesLeft}</b> race${st.project.racesLeft > 1 ? 's' : ''}</div>`
+        : ds.type === st.id ? form(st) : `<button class="btn small" data-act="crDsel" data-k="type" data-v="${st.id}" ${P.busy ? 'disabled title="The design office is full"' : ''}>Design new ${st.name.toLowerCase()}</button>`}</div>`;
+    const carTab = `${P.advice ? `<p class="cr-advice">Next: <b>${esc(P.advice.track)}</b> rewards <b>${P.advice.aero}</b> aero.</p>` : ''}<div class="cr-carview">${carSvg}${partPanel}</div>`;
+
+    // HQ map: the team's grounds from above, tap a building
+    const selB = this.crBld || 'design';
+    const LAYOUT = { design: [30, 40, 120, 70], tunnel: [180, 30, 150, 50], factory: [30, 150, 150, 80], workshop: [210, 120, 120, 60], commercial: [210, 210, 120, 50] };
+    const bShape = (b) => {
+      const [x, y, w, h] = LAYOUT[b.id];
+      const lv = b.level, cls = `${lv ? 'built' : 'plot'}${b.building ? ' crane' : ''}${selB === b.id ? ' sel' : ''}`;
+      return `<g class="cr-bldg ${cls}" data-act="crBldSel" data-v="${b.id}" tabindex="0" role="button">
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" style="--lv:${lv / b.max}"></rect>
+        ${lv ? Array.from({ length: lv }, (_, k) => `<rect x="${x + 8 + k * 14}" y="${y + 8}" width="10" height="10" class="pip"/>`).join('') : ''}
+        <text x="${x + w / 2}" y="${y + h / 2 + 5}" text-anchor="middle">${b.name}</text>
+        ${b.building ? `<text x="${x + w / 2}" y="${y + h - 8}" text-anchor="middle" class="sm">building · ${b.building}</text>` : !lv ? `<text x="${x + w / 2}" y="${y + h - 8}" text-anchor="middle" class="sm">empty plot</text>` : ''}</g>`;
+    };
+    const mapSvg = `<svg class="cr-hqmap" viewBox="0 0 360 290" role="img" aria-label="Team headquarters">
+      <rect x="0" y="0" width="360" height="290" class="ground"/><path d="M0 120 L360 105 M190 0 L195 290" class="road"/>
+      <rect x="10" y="250" width="160" height="30" class="park"/><text x="90" y="270" text-anchor="middle" class="sm">${esc(v.team.name)}</text>
+      ${hq.buildings.map(bShape).join('')}</svg>`;
+    const sb = hq.buildings.find((b) => b.id === selB);
+    const bldPanel = `<div class="cr-bld cr-bldpanel"><b>${sb.name}</b><small>${sb.what}</small>
+      <div class="cr-lv">${Array.from({ length: sb.max }, (_, k) => `<i class="${k < sb.level ? 'on' : ''}"></i>`).join('')}</div><span>Now: ${sb.effect}</span>
+      ${sb.next ? `<span>Level ${sb.level + 1}: ${sb.next.effect} · ${sb.next.races} race${sb.next.races > 1 ? 's' : ''} to build</span>` : ''}
+      ${sb.building ? `<em>under construction: ${sb.building} race${sb.building > 1 ? 's' : ''}</em>` : sb.next ? `<button class="btn primary small" data-act="crBuild" data-v="${sb.id}" ${hq.builders || hq.money < sb.next.price ? 'disabled' : ''}>Build level ${sb.level + 1} · ${sb.next.priceText}</button>${hq.builders ? '<small>The builders are busy elsewhere.</small>' : ''}` : '<em>fully built</em>'}</div>`;
+    const hqTab = `<p class="cr-advice">HQ running costs <b>${hq.running}</b> a race · race costs <b>${hq.raceCost}</b> · a win pays <b>${hq.prizeWin}</b></p><div class="cr-hqview">${mapSvg}${bldPanel}</div><h3>Ledger</h3>${ledger || '<p class="cr-none">Nothing booked yet.</p>'}`;
+
+    const panes = {
+      home: `${chapter}${main}${rival}`,
+      car: carTab,
+      hq: hqTab,
+      spons: sponsors,
+      season: `${cal}${table}${badges}${hist}<button class="btn danger cr-retire" data-act="crRetire">${v.confirmRetire ? 'Really delete this career?' : 'Retire (delete career)'}</button>`,
+      inbox: inbox || '<p class="cr-none">No messages.</p>',
+    };
+    this.el.crBody.innerHTML = `${card}${tabBar}<div class="cr-pane">${panes[tab]}</div>`;
   }
 
   /** Skins screen: car paint, driver (helmet, suit) and wheels. v: { skin (null = team livery), team, owner } */

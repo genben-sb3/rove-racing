@@ -716,6 +716,31 @@
 .cr-bld { display: grid; gap: 4px; padding: 10px; background: var(--plate2); font-size: 12px; }
 .cr-bld small { color: var(--muted); font-size: 11px; } .cr-bld span { color: var(--paper); font-family: var(--mono); font-size: 11px; }
 .cr-bld em { font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--sig); }
+/* career tabs + car diagram + HQ map (own design, manager-game layout) */
+.cr-tabs { display: flex; gap: 2px; margin: 10px 0 8px; overflow-x: auto; scrollbar-width: none; position: sticky; top: -1px; z-index: 2; background: var(--coal, #0f1013); padding-top: 4px; }
+.cr-tabs button { flex: 1 0 auto; padding: 10px 12px; background: var(--plate2); color: var(--muted); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; font-size: 12px; border: 0; border-bottom: 3px solid transparent; cursor: pointer; }
+.cr-tabs button.on { color: var(--paper); border-bottom-color: var(--sig); background: #ffffff10; }
+.cr-dot { display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 4px; border-radius: 8px; background: var(--sig); color: var(--coal, #111); font-style: normal; font-size: 10px; }
+.cr-pane { display: grid; gap: 8px; }
+.cr-carview, .cr-hqview { display: grid; grid-template-columns: minmax(220px, 1.1fr) 1fr; gap: 10px; align-items: start; }
+@media (max-width: 680px) { .cr-carview, .cr-hqview { grid-template-columns: 1fr; } }
+.cr-carsvg, .cr-hqmap { width: 100%; height: auto; background: radial-gradient(ellipse at 50% 40%, #23262d, #121317); border: 1px solid #ffffff14; }
+.cr-carsvg .tyre { fill: #0b0b0d; stroke: #3a3d44; stroke-width: 2; } .cr-carsvg .dark { fill: #1b1c20; } .cr-carsvg .frame { fill: #8d939c; }
+.cr-spot { cursor: pointer; } .cr-spot circle { fill: #111318; stroke: #5fd38a; stroke-width: 3; transition: r .15s; }
+.cr-spot.warn circle { stroke: #ffb020; } .cr-spot.bad circle { stroke: #ff6b5b; }
+.cr-spot.sel circle { fill: var(--sig); stroke: #fff; } .cr-spot.sel text.r { fill: #111; }
+.cr-spot.busy circle { stroke-dasharray: 5 4; }
+.cr-spot text { font: 700 12px var(--mono, monospace); fill: #fff; pointer-events: none; } .cr-spot text.l { font-size: 11px; fill: var(--muted); letter-spacing: .06em; text-transform: uppercase; }
+.cr-spot:hover circle, .cr-spot:focus circle { r: 20; }
+.cr-partpanel { display: grid; gap: 6px; padding: 10px; background: var(--plate2); }
+.cr-hqmap .ground { fill: #1f2a20; } .cr-hqmap .road { stroke: #3a3d44; stroke-width: 14; fill: none; } .cr-hqmap .park { fill: #2b2e35; }
+.cr-hqmap text { font: 700 11px Arial, sans-serif; fill: #fff; pointer-events: none; } .cr-hqmap text.sm { font-size: 9px; fill: #b8bec8; font-weight: 400; }
+.cr-bldg { cursor: pointer; } .cr-bldg rect:first-child { fill: color-mix(in srgb, var(--sig) calc(var(--lv) * 70%), #3b4048); stroke: #00000080; stroke-width: 2; }
+.cr-bldg.plot rect:first-child { fill: #26322a; stroke: #8fa392; stroke-dasharray: 6 5; }
+.cr-bldg.crane rect:first-child { stroke: #ffb020; stroke-width: 3; stroke-dasharray: 8 4; }
+.cr-bldg.sel rect:first-child { stroke: #fff; stroke-width: 3; stroke-dasharray: none; }
+.cr-bldg .pip { fill: #fff; } .cr-bldg text { paint-order: stroke; stroke: #000000b0; stroke-width: 3px; }
+.cr-bldpanel span { font-family: var(--mono); font-size: 11px; color: var(--paper); }
 .btn.small { padding: 6px 10px; font-size: 12px; min-height: 0; }
 .cr-sponsors { display: grid; gap: 6px; margin-bottom: 10px; }
 .cr-sponsors > small { font-family: var(--mono); font-size: 10px; color: var(--muted); letter-spacing: .12em; margin-top: 4px; }
