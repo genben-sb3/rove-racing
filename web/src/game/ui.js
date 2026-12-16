@@ -139,15 +139,14 @@ const TEMPLATE = `
     </header>
 
     <nav class="hub" aria-label="Play">
-      <button class="hub-tile play" data-act="quick"><small>PLAY NOW</small><b>Quick race</b><span class="hub-quick">Rove Park · 3 laps</span><i aria-hidden="true">▶</i></button>
-      <button class="hub-tile" data-act="careerOpen"><small>YOUR TEAM</small><b>Career</b><span class="hub-career">Start in karts, climb to the Grand Prix</span></button>
-      <button class="hub-tile" data-act="lbOpen"><small>WITH FRIENDS</small><b>Multiplayer</b><span>Race friends with a room code</span></button>
-      <button class="hub-tile" data-act="custom"><small>YOUR RULES</small><b>Custom race</b><span>Track, mode, weather, opponents, time trial</span></button>
+      <button class="hub-tile play" data-act="quick"><b>Play</b><span class="hub-quick">Rove Park · 3 laps</span><i aria-hidden="true">▶</i></button>
+      <button class="hub-tile" data-act="careerOpen"><b>Career</b><span class="hub-career">Start in karts, climb to the Grand Prix</span></button>
+      <button class="hub-tile" data-act="lbOpen"><b>Multiplayer</b><span>Race your friends</span></button>
       <div class="hub-small">
-        <button class="btn" data-act="skinOpen">Skins</button>
-        <button class="btn" data-act="hubSettings">Settings</button>
-        <button class="btn" data-act="howto" aria-expanded="false">Controls</button>
-        <button class="btn" data-act="welcome">How to play</button>
+        <button data-act="custom">Custom race</button>
+        <button data-act="skinOpen">Skins</button>
+        <button data-act="hubSettings">Settings</button>
+        <button data-act="welcome">Tutorial</button>
       </div>
     </nav>
     <div class="custom-head"><button class="btn small" data-act="hubBack">‹ Back</button><b>Custom race</b></div>
@@ -563,14 +562,15 @@ export class UI {
     const { cb } = this;
     switch (act) {
       case 'start': this.mobileFullscreen(); cb.start(); break;
-      case 'quick': this.mobileFullscreen(); cb.quick(); break;
-      case 'custom': this.setTitleView('custom'); cb.click(); break;
+      case 'quick': if (this.locked) { cb.welcome('open'); break; } this.mobileFullscreen(); cb.quick(); break;
+      case 'custom': if (this.locked) { cb.welcome('open'); break; } this.setTitleView('custom'); cb.click(); break;
       case 'hubBack': this.setTitleView('hub'); cb.click(); break;
       case 'hubSettings': { this.setTitleView('custom'); const box = this.el.options; box.hidden = false; box.scrollIntoView({ block: 'start' }); cb.click(); break; }
       case 'welcome': cb.welcome('open'); break;
       case 'wcNext': cb.welcome('next'); break;
       case 'wcBack': cb.welcome('back'); break;
-      case 'wcSkip': cb.welcome('skip'); break;
+      case 'wcMenu': cb.welcome('menu'); break;
+      case 'wcFirstRace': this.mobileFullscreen(); cb.welcome('firstRace'); break;
       case 'wcStart': this.mobileFullscreen(); cb.welcome('start'); break;
       case 'wcCtl': cb.welcome('controls', { v: b.dataset.v }); break;
       case 'laps-': this.settings.laps = Math.max(1, this.settings.laps - 1); this.syncSettings(); cb.settingsChanged(this.settings, 'laps'); cb.click(); break;
@@ -579,11 +579,11 @@ export class UI {
       case 'pitmenu': cb.pitPlan(); break;
       case 'pmTyre': case 'pmFix': case 'pmBox': cb.pitMenuAction(act, b.dataset.v); break;
       case 'pmDone': cb.pitMenuClose(true); break;
-      case 'lbOpen': cb.lobby('open'); break;
+      case 'lbOpen': if (this.locked) { cb.welcome('open'); break; } cb.lobby('open'); break;
       case 'download': cb.download && cb.download(); break;
       case 'setupOpen': cb.setup('open'); break;
       case 'skinOpen': cb.skin('open'); break;
-      case 'careerOpen': cb.career('open'); break;
+      case 'careerOpen': if (this.locked) { cb.welcome('open'); break; } cb.career('open'); break;
       case 'crStart': cb.career('start', { name: (this.root.querySelector('.cr-name') || {}).value, num: (this.root.querySelector('.cr-num') || {}).value }); break;
       case 'crRace': cb.career('race'); break;
       case 'crSponsor': cb.career('sponsor', { id: b.dataset.v }); break;
@@ -1115,13 +1115,13 @@ export class UI {
    * v: { step 0..2, device: 'touch' | 'keys' | 'pad', controls: 'swipe' | 'tilt' | 'buttons', autoGas }
    */
   renderWelcome(v) {
-    const dots = `<div class="wc-dots">${[0, 1, 2].map((k) => `<i class="${k === v.step ? 'on' : ''}"></i>`).join('')}</div>`;
+    const dots = v.step > 2 ? '' : `<div class="wc-dots">${[0, 1, 2].map((k) => `<i class="${k === v.step ? 'on' : ''}"></i>`).join('')}</div>`;
     let body = '';
     if (v.step === 0) {
       body = `<p class="wc-lead">Race open-wheel cars and karts against seven opponents, build your own team in the career, or race your friends.</p>
         <ul class="wc-list"><li><b>Quick race</b> gets you on track in one tap.</li><li><b>Career</b>: your own team, from karts to the Grand Prix.</li><li><b>Multiplayer</b>: share a room code with friends.</li></ul>
-        <p class="wc-note">Two quick tips and you are racing. It takes a minute.</p>
-        <div class="menu"><button class="btn primary" data-act="wcNext">Let's go</button><button class="btn" data-act="wcSkip">Skip, I know how it works</button></div>`;
+        <p class="wc-note">First a short tutorial: one guided lap, about two minutes. Then the game is yours.</p>
+        <div class="menu"><button class="btn primary" data-act="wcNext">Let's go</button></div>`;
     } else if (v.step === 1) {
       if (v.device === 'touch') {
         const opt = (id, name, text, rec) => `<button class="wc-opt${v.controls === id ? ' on' : ''}" data-act="wcCtl" data-v="${id}"><b>${name}${rec ? ' <small>recommended</small>' : ''}</b><span>${text}</span></button>`;
@@ -1136,15 +1136,28 @@ export class UI {
           <p class="wc-note">A controller or steering wheel works too: just plug it in.</p>`;
       }
       body += `<div class="menu"><button class="btn primary" data-act="wcNext">Next</button><button class="btn" data-act="wcBack">Back</button></div>`;
-    } else {
+    } else if (v.step === 2) {
       body = `<p class="wc-lead">Three things make you fast:</p>
         <ul class="wc-list big"><li><i class="wc-line g"></i><div><b>Follow the line on the road.</b> Green: full speed. Yellow: lift. <span class="r">Red: brake now.</span></div></li>
           <li><i class="wc-ico">⤵</i><div><b>Brake before the corner</b>, in a straight line, then steer in.</div></li>
           <li><i class="wc-ico">⟲</i><div><b>Off the track or stuck?</b> ${v.device === 'touch' ? 'Tap ⟲' : 'Press R'} and you are back on the road.</div></li></ul>
-        <p class="wc-note">Your first race: <b>Rove Park, 2 laps, Rookie opponents</b>, all driving aids on. The engineer gives you tips on the radio.</p>
-        <div class="menu"><button class="btn primary" data-act="wcStart">Start my first race</button><button class="btn" data-act="wcBack">Back</button></div>`;
+        <p class="wc-note">Now the tutorial: one lap alone on <b>Rove Park</b>. Do what the instructions at the top say.</p>
+        <div class="menu"><button class="btn primary" data-act="wcStart">Start the tutorial</button><button class="btn" data-act="wcBack">Back</button></div>`;
+    } else {
+      body = `<p class="wc-lead">Tutorial complete. You are ready.</p>
+        <ul class="wc-list"><li><b>Play</b>: a race against seven opponents.</li><li><b>Career</b>: your own team, from karts to the Grand Prix.</li><li><b>Multiplayer</b>: race your friends with a room code.</li></ul>
+        <div class="menu"><button class="btn primary" data-act="wcFirstRace">My first race</button><button class="btn" data-act="wcMenu">Main menu</button></div>`;
     }
     this.el.wcBody.innerHTML = `${dots}${body}`;
+  }
+
+  /** Until the tutorial is done every choice on the hub leads to it. */
+  setLocked(on) {
+    this.locked = !!on;
+    const p = this.root.querySelector('.title-panel');
+    if (p) p.classList.toggle('locked', this.locked);
+    const q = this.root.querySelector('.hub-quick');
+    if (q && this.locked) q.textContent = 'Start with the tutorial: one guided lap';
   }
 
   /** Title screen: the hub (big choices) or the full custom-race settings. */

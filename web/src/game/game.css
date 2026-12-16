@@ -859,3 +859,160 @@
 .cr-todo-i { display: grid; grid-template-columns: 26px 1fr; gap: 0 8px; align-items: center; text-align: left; padding: 8px 10px; background: var(--plate2); color: var(--paper); border: 0; cursor: pointer; }
 .cr-todo-i i { grid-row: 1 / 3; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 12px; background: var(--sig); color: #111; font-style: normal; font-weight: 700; }
 .cr-todo-i span { font-size: 12px; color: var(--muted); } .cr-todo-i:hover { background: #ffffff14; }
+
+/* ============================================================================================
+   BROADCAST — the realistic look (overrides the Pit Wall layer above).
+   Smoked-glass panels with soft shadows and rounded corners, clean sans-serif type, one warm red
+   accent for actions, white for "selected", timing numbers in tabular figures. No cut corners.
+   ============================================================================================ */
+.gx {
+  --ink: #f2f4f8; --paper: #f2f4f8; --muted: #a2abba; --coal: #0c0e13;
+  --plate: rgba(255, 255, 255, .05); --plate2: rgba(255, 255, 255, .075);
+  --sig: #ff4433; --alert: #ff4433; --accent: #ff4433; --accent2: #ffb84d;
+  --panel: rgba(14, 16, 22, .74); --line: rgba(255, 255, 255, .12);
+  --glass: linear-gradient(180deg, rgba(28, 32, 41, .78), rgba(12, 14, 19, .86));
+  --font: "Inter", "SF Pro Display", "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --r: 14px; --r-s: 10px;
+  font-stretch: 100%; font-variant-numeric: tabular-nums;
+}
+.gx *, .gx *::before, .gx *::after { clip-path: none !important; }
+.gx .panel, .gx .pos, .gx .timer, .gx .minimap, .gx .tower, .gx .lapbox, .gx .speed, .gx .gear, .gx .icon-btn, .gx .banner, .gx .toast, .gx .btn, .gx .tbtn, .gx .t-knob-base, .gx .hub-tile {
+  -webkit-backdrop-filter: blur(16px) saturate(140%) !important; backdrop-filter: blur(16px) saturate(140%) !important; }
+
+/* ---- screens and panels: smoked glass */
+.gx .screen { background: radial-gradient(ellipse at 30% 40%, rgba(6, 8, 12, .35), rgba(6, 8, 12, .7)); }
+.gx .screen.title { background: linear-gradient(90deg, rgba(5, 7, 11, .82) 0%, rgba(5, 7, 11, .45) 42%, rgba(5, 7, 11, 0) 70%); }
+.gx .panel { background: var(--glass); border: 1px solid rgba(255, 255, 255, .1); border-radius: 20px;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .08); }
+.gx .menu-panel h2, .gx .results-panel h2, .gx .panel h2 { font-weight: 800; font-size: 28px; letter-spacing: -.01em; text-transform: none; }
+.gx .menu-panel h2::before, .gx .results-panel h2::before { display: none; }
+.gx .panel h3 { font-family: var(--font); font-weight: 700; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+/* ---- logo */
+.gx .logo h1 { font-weight: 800; letter-spacing: -.02em; text-transform: none; font-size: clamp(34px, 6.8vh, 56px); }
+.gx .logo h1 span { color: var(--paper); -webkit-text-stroke: 0; font-weight: 300; }
+.gx .logo-mark svg path:first-child { fill: var(--sig); }
+.gx .tag { font-family: var(--font); letter-spacing: .04em; }
+
+/* ---- field labels: no numbering */
+.gx .field > label { font-family: var(--font); font-weight: 600; font-size: 11px; letter-spacing: .1em; color: var(--muted); }
+.gx .field > label::before { content: none; }
+
+/* ---- segmented controls: a pill with the chosen option raised */
+.gx .seg { gap: 3px; padding: 3px; border-radius: 12px; background: rgba(255, 255, 255, .05); border: 1px solid var(--line) !important; }
+.gx .seg button { border-radius: 9px; background: transparent; color: var(--muted); font-weight: 600; }
+.gx .seg button:hover { background: rgba(255, 255, 255, .08); color: var(--paper); }
+.gx .seg button[aria-checked="true"], .gx .seg button.on, .gx .sk-seg button.on {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, .14)); color: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+
+/* ---- buttons: glass, the primary action warm red */
+.gx .btn { border-radius: 12px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(255, 255, 255, .08); color: var(--paper);
+  font-weight: 650; font-size: 15px; letter-spacing: .01em; text-transform: none; box-shadow: 0 6px 18px -8px rgba(0, 0, 0, .6); }
+.gx .btn:hover { background: rgba(255, 255, 255, .15); color: #fff; border-color: rgba(255, 255, 255, .24); }
+.gx .btn.primary { background: linear-gradient(180deg, #ff6a4d, #e2321f); color: #fff; border-color: transparent; box-shadow: 0 12px 30px -10px rgba(255, 68, 51, .8); }
+.gx .btn.primary::after { content: ''; }
+.gx .btn.primary:hover { background: linear-gradient(180deg, #ff7b60, #ea3b27); filter: none; }
+.gx .btn.danger { color: #ff7a6b; }
+.gx .btn[disabled] { opacity: .45; }
+.gx button:focus-visible, .gx .team:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.gx .menu .btn { text-align: center; }
+.gx .stepper button { border-radius: 10px; background: rgba(255, 255, 255, .08); }
+.gx .stepper button:hover { background: rgba(255, 255, 255, .16); color: #fff; }
+.gx .stepper output { font-family: var(--font); font-weight: 700; }
+.gx .title-panel .title-actions { background: transparent; box-shadow: none; }
+.gx .record, .gx .record b { font-family: var(--font); }
+.gx .record b { color: #fff; }
+
+/* ---- teams, tiles, tables */
+.gx .team { border-radius: 12px; background: rgba(255, 255, 255, .06); }
+.gx .team[aria-checked="true"] { background: rgba(255, 255, 255, .14); box-shadow: inset 0 -3px 0 var(--tc); }
+.gx .team img { border-radius: 8px; }
+.gx .sk-tile, .gx .lb-player, .gx .su-auto, .gx .sk-tile i { border-radius: 12px; }
+.gx .sk-tile.on { border-color: #fff; box-shadow: 0 0 0 2px #fff; }
+.gx .res-scroll { border-radius: 14px; border: 1px solid var(--line); overflow: hidden; }
+.gx .res-table, .gx .res-table th { font-family: var(--font); }
+.gx .res-table th { background: rgba(255, 255, 255, .05); }
+.gx .res-table tr.me td { background: rgba(255, 68, 51, .16); }
+.gx .res-pos { border-radius: 14px; font-family: var(--font); font-weight: 800; background: rgba(255, 255, 255, .08); }
+.gx .res-pos.p1 { background: linear-gradient(180deg, #ffd36b, #e5a92a); color: #1a1406; }
+
+/* ---- HUD: rounded glass plates */
+.gx .pos, .gx .lapbox, .gx .timer, .gx .gear, .gx .speed, .gx .revs, .gx .tower, .gx .minimap, .gx .badge, .gx .icon-btn {
+  border-radius: var(--r); background: rgba(12, 14, 19, .58); border: 1px solid rgba(255, 255, 255, .1);
+  box-shadow: 0 10px 30px -12px rgba(0, 0, 0, .7); }
+.gx .pos { border-left: 1px solid rgba(255, 255, 255, .1); }
+.gx .pos-n, .gx .lapbox, .gx .timer, .gx .lapinfo, .gx .gear, .gx .speed b, .gx .trow, .gx .badge, .gx .icon-btn, .gx .cp, .gx .toast { font-family: var(--font); }
+.gx .timer { border-bottom: 1px solid rgba(255, 255, 255, .1); }
+.gx .gear { border-bottom: 1px solid rgba(255, 255, 255, .1); color: #fff; }
+.gx .speed { border-bottom: 1px solid rgba(255, 255, 255, .1); }
+.gx .speed b { font-weight: 800; letter-spacing: -.02em; }
+.gx .revs i { border-radius: 3px; }
+.gx .tower, .gx .minimap { border-top: 1px solid rgba(255, 255, 255, .1); }
+.gx .trow { border-radius: 8px; font-weight: 600; }
+.gx .trow.me { background: rgba(255, 255, 255, .9); } .gx .trow.me, .gx .trow.me .tc, .gx .trow.me .tp, .gx .trow.me .tg { color: #0c0e13; }
+.gx .trow i { border-radius: 2px; }
+.gx .icon-btn { font-weight: 700; color: var(--paper); }
+.gx .icon-btn:hover { background: rgba(255, 255, 255, .18); color: #fff; }
+.gx .b-pit { background: var(--sig); color: #fff; }
+
+/* ---- messages */
+.gx .banner { border-radius: 999px; font-weight: 700; letter-spacing: .03em; background: rgba(12, 14, 19, .72); border: 1px solid rgba(255, 255, 255, .14); border-left: 1px solid rgba(255, 255, 255, .14); padding-left: 22px; padding-right: 22px; }
+.gx .banner.info { background: rgba(242, 244, 248, .92); color: #0c0e13; border-color: transparent; }
+.gx .banner.warn { background: rgba(226, 50, 31, .92); color: #fff; border-color: transparent; }
+.gx .banner.yellow { background: rgba(255, 196, 0, .94); color: #1a1406; border-color: transparent; }
+.gx .banner.blue { background: rgba(40, 120, 255, .9); color: #fff; }
+.gx .banner.coach { background: rgba(20, 90, 200, .86); color: #fff; border-color: rgba(255, 255, 255, .25); }
+.gx .toast { border-radius: 14px; font-weight: 600; background: rgba(12, 14, 19, .78); border: 1px solid rgba(255, 255, 255, .12); border-left: 4px solid #fff; }
+.gx .cp { border-radius: 12px; background: rgba(12, 14, 19, .72); }
+.gx .lamps { border-radius: 16px; background: rgba(12, 14, 19, .82); border: 1px solid rgba(255, 255, 255, .1); }
+
+/* ---- touch controls: round, soft */
+.gx .tbtn { border-radius: 50%; background: rgba(12, 14, 19, .42); border: 1px solid rgba(255, 255, 255, .22); font-weight: 700; box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .8); }
+.gx .tbtn.small { border-radius: 50%; }
+.gx .t-knob-base { border-radius: 50%; background: rgba(12, 14, 19, .32); border: 1px solid rgba(255, 255, 255, .2); }
+.gx .t-knob { border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #c9cfd8); box-shadow: 0 6px 16px rgba(0, 0, 0, .5); }
+.gx kbd { border-radius: 6px; background: #f2f4f8; color: #0c0e13; box-shadow: 0 2px 0 #8e96a3; font-family: var(--font); }
+
+/* ---- career + hub + welcome pieces drawn in the old style */
+.gx .cr-next { border-radius: 14px; background: rgba(255, 255, 255, .92); }
+.gx .cr-card, .gx .cr-part, .gx .cr-pt, .gx .cr-sp, .gx .cr-bld, .gx .cr-cal div, .gx .cr-offer, .gx .cr-msg, .gx .cr-rival, .gx .cr-event, .gx .cr-partpanel, .gx .cr-todo, .gx .cr-todo-i, .gx .cr-dform, .gx .cr-proj,
+.gx .wc-list li, .gx .wc-opt, .gx .wc-keys div, .gx .cr-carsvg, .gx .cr-hqmap { border-radius: 12px; }
+.gx .cr-tabs { gap: 4px; background: transparent; }
+.gx .cr-tabs button { border-radius: 10px; text-transform: none; letter-spacing: .01em; font-size: 13px; border-bottom: 0; }
+.gx .cr-tabs button.on { background: rgba(255, 255, 255, .16); color: #fff; }
+.gx .cr-dot { background: var(--sig); color: #fff; }
+.gx .cr-todo { background: rgba(255, 68, 51, .1); border-left: 0; box-shadow: inset 3px 0 0 var(--sig); }
+.gx .cr-todo-i i { background: var(--sig); color: #fff; }
+.gx .wc-dots i { border-radius: 2px; }
+.gx .wc-dots i.on { background: #fff; }
+.gx .wc-opt.on { border-left-color: var(--sig); }
+
+/* ---- the main menu, very plain: logo, three big choices, a line of small links (no box around it) */
+.gx .title-panel.hub-mode { background: transparent; border: 0; box-shadow: none; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  width: min(440px, 92vw); padding-left: clamp(18px, 5vw, 64px); }
+.gx .title-panel.hub-mode .logo .tag { display: none; }
+.gx .hub { grid-template-columns: 1fr; gap: 10px; margin-top: clamp(18px, 6vh, 48px); }
+.gx .hub-tile { grid-row: auto !important; grid-column: auto !important; min-height: 0; padding: 16px 20px; border-radius: 16px; align-content: center;
+  background: linear-gradient(180deg, rgba(30, 34, 44, .72), rgba(14, 16, 22, .8)); border: 1px solid rgba(255, 255, 255, .12);
+  box-shadow: 0 14px 34px -16px rgba(0, 0, 0, .8); transition: transform .12s, background .12s; }
+.gx .hub-tile b { font-size: 22px; font-weight: 750; text-transform: none; letter-spacing: -.01em; }
+.gx .hub-tile span { display: block !important; font-size: 13px; color: var(--muted); }
+.gx .hub-tile:hover, .gx .hub-tile:focus-visible { transform: translateX(4px); background: linear-gradient(180deg, rgba(44, 50, 64, .78), rgba(20, 23, 31, .84)); border-color: rgba(255, 255, 255, .22); }
+.gx .hub-tile.play { min-height: 0; padding: 20px 22px; background: linear-gradient(180deg, #ff6a4d, #df2f1c); border-color: transparent; box-shadow: 0 18px 40px -14px rgba(255, 68, 51, .85); color: #fff; }
+.gx .hub-tile.play b { font-size: 30px; } .gx .hub-tile.play span { color: rgba(255, 255, 255, .85); }
+.gx .hub-tile.play i { position: absolute; right: 22px; top: 50%; transform: translateY(-50%); font-size: 28px; color: #fff; }
+.gx .hub-small { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 6px; padding-left: 4px; }
+.gx .hub-small button { background: none; border: 0; padding: 6px 0; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.gx .hub-small button:hover { color: #fff; text-decoration: underline; text-underline-offset: 4px; }
+.gx .title-panel.hub-mode .title-actions { border-top: 0; }
+@media (max-height: 480px) {
+  .gx .hub { grid-template-columns: 1fr 1fr; margin-top: 8px; gap: 8px; } .gx .hub-tile.play { grid-column: 1 / -1 !important; padding: 12px 18px; }
+  .gx .hub-tile { padding: 10px 14px; } .gx .hub-tile b { font-size: 18px; } .gx .hub-tile.play b { font-size: 24px; } .gx .hub-tile span { font-size: 11px; }
+  .gx .title-panel.hub-mode { width: min(560px, 70vw); }
+}
+
+/* hub before the tutorial: the other choices are dimmed, Play leads to the tutorial */
+.gx .title-panel.locked .hub-tile:not(.play) { opacity: .45; }
+
+/* the tutorial's HUD: no timing tower, no ghost box, no pit board */
+.gx.tutorial .tower, .gx.tutorial .trialbox, .gx.tutorial .pitbox, .gx.tutorial .wx { display: none !important; }

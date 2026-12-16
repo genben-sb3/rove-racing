@@ -514,6 +514,8 @@ export function createGame(container) {
     if (lobby && lobby.status !== 'closed' && lobby.status !== 'idle') { ui.show('lobby'); ui.renderLobby(lobbyView(lobby)); }
   }
   function quitToTitle(keepCareer = false) {
+    tut = null;   // an unfinished tutorial starts over next time
+    ui.root.classList.remove('tutorial');
     quali = null; qView = null;
     if (!keepCareer) careerRun = false;
     if (netGame) { endNetRace(); if (lobby) { lobby.close(); lobby = null; } }
@@ -732,6 +734,7 @@ export function createGame(container) {
     if (state !== 'racing' || race.player.finished) return;
     race.respawn(race.player);
     rig.snapTo(race.player);
+    if (tut) tut.resetUsed = true;
   }
 
   // ------------------------------------------------------------------ simulation
@@ -918,6 +921,8 @@ export function createGame(container) {
 
   // ------------------------------------------------------------------ hub + first-start welcome
   const STORE_WELCOME = 'rove.welcome.v1';
+  const STORE_TUTORIAL = 'rove.tutorial.v1';
+  const tutorialDone = () => { try { return localStorage.getItem(STORE_TUTORIAL) === '1'; } catch (e) { return true; } };
   /** The hub tiles' subtitles: what Quick race will be, where the career stands. */
   function syncHub() {
     const name = (TRACKS.find((t) => t.id === settings.track) || TRACKS[0]).name;
@@ -926,6 +931,7 @@ export function createGame(container) {
     let career = 'Start in karts, climb to the Grand Prix';
     if (c) career = c.champ.done ? `Season ${c.year} over: choose what comes next` : `${SERIES[c.tier].short} · season ${c.year} · round ${c.champ.round + 1} of ${c.champ.calendar.length}`;
     ui.setHubInfo({ quick: `${name} · ${settings.laps} lap${settings.laps > 1 ? 's' : ''} · ${lvl} opponents`, career });
+    ui.setLocked(!tutorialDone());   // everything waits for the tutorial
   }
   {
     const show0 = ui.show.bind(ui);
@@ -939,23 +945,73 @@ export function createGame(container) {
     if (act === 'open') { wc = { step: 0 }; renderWelcome(); ui.show('welcome'); return; }
     if (!wc) return;
     if (act === 'next') { wc.step = Math.min(2, wc.step + 1); renderWelcome(); return; }
+    if (act === 'menu') { wc = null; ui.show('title'); return; }
     if (act === 'back') { wc.step = Math.max(0, wc.step - 1); renderWelcome(); return; }
     if (act === 'controls') {
       settings.controls = v.v; saveSettings(settings); ui.syncSettings(); cb.settingsChanged(settings, 'controls'); renderWelcome(); return;
     }
     try { localStorage.setItem(STORE_WELCOME, '1'); } catch (e) { /* ignore */ }
-    if (act === 'skip') { wc = null; ui.show('title'); return; }
-    if (act === 'start') {
-      // the first race: an easy one with every help on, and the engineer's tips on the radio
+    if (act === 'start') { wc = null; startTutorial(); return; }
+    if (act === 'firstRace') {
+      // after the tutorial: the first real race, an easy one with every help on and the engineer's tips
       wc = null;
       Object.assign(settings, { mode: 'race', track: 'park', laps: 2, difficulty: 'easy', weather: 'dry', quali: 'off', line: true, tc: true, abs: true, stab: true, physics: 'sim', coach: true });
-      if (ui.touchMode) settings.autoGas = true;
-      saveSettings(settings); ui.syncSettings(); cb.settingsChanged(settings, 'autoGas');
+      saveSettings(settings); ui.syncSettings();
       if (track.id !== 'park') { loadTrack('park'); setupRace(); }
       beginRace();
     }
   }
-  const welcomeDone = () => { try { return localStorage.getItem(STORE_WELCOME) === '1' || loadStats().races > 0; } catch (e) { return true; } };
+  const welcomeDone = () => tutorialDone();
+
+  // ---- the tutorial (mandatory before anything else): a guided lap alone on Rove Park
+  let tut = null;   // { step, t, brakeV, missed, resetUsed, msgT }
+  function startTutorial() {
+    Object.assign(settings, { track: 'park', weather: 'dry', line: true, tc: true, abs: true, stab: true, physics: 'sim', coach: true });
+    if (ui.touchMode) settings.autoGas = true;
+    saveSettings(settings); ui.syncSettings(); cb.settingsChanged(settings, 'autoGas');
+    if (track.id !== 'park') loadTrack('park');
+    careerRun = false;
+    startRace({ ...raceSettings(), mode: 'trial', track: 'park', weather: 'dry' });
+    disposeGhostCar(); ghost = null;
+    tut = { step: 0, t: 0, brakeV: 0, missed: 0, resetUsed: false, done: 0 };
+    ui.root.classList.add('tutorial');   // a clean HUD: no timing tower, no ghost box
+  }
+  const TUT_STEPS = 5;
+  /** The tutorial's instruction for this frame; moves on when the player has done it. */
+  function tutorialStep(p, dt) {
+    tut.t += dt;
+    const touch = ui.touchMode, n = `${tut.step + 1}/${TUT_STEPS}  •  `;
+    const next = () => { tut.step++; tut.t = 0; audio.beep(880, 0.12, 0.12); vibrate(25); };
+    switch (tut.step) {
+      case 0:   // gas
+        if (p.speed * 3.6 > 90) next();
+        return n + (touch && settings.autoGas ? 'THE CAR ACCELERATES BY ITSELF  •  LET IT RUN' : touch ? 'HOLD THE GAS BUTTON ON THE RIGHT' : 'HOLD ↑ TO ACCELERATE');
+      case 1:   // steer, until the first braking point comes up
+        if (mustBrake(track, p)) { tut.brakeV = p.speed; next(); }
+        return n + (touch ? (settings.controls === 'tilt' ? 'TILT THE PHONE TO STEER  •  STAY ON THE ROAD' : 'STEER WITH YOUR LEFT THUMB  •  STAY ON THE ROAD') : 'STEER WITH ← →  •  STAY ON THE ROAD');
+      case 2: {   // brake for a corner
+        if (p.brake > 0.5 && p.speed < tut.brakeV * 0.8) { next(); ui.toast('GOOD BRAKING!', 'good', 1600); }
+        else if (!mustBrake(track, p) && p.brake < 0.2 && tut.t > 2.5) { tut.step = 1; tut.missed++; ui.toast('TOO LATE  •  BRAKE AT THE NEXT CORNER', 'bad', 1800); }
+        return n + (touch ? 'BRAKE NOW  •  PRESS BRAKE ON THE RIGHT' : 'BRAKE NOW  •  HOLD ↓');
+      }
+      case 3:   // finish the lap on the racing line
+        if (p.lapsDone >= 1) next();
+        return n + 'FOLLOW THE LINE  •  GREEN GO  •  RED BRAKE  •  FINISH THE LAP';
+      case 4:   // reset
+        if (tut.resetUsed) { next(); endTutorial(); return ''; }
+        return n + (touch ? 'IF YOU EVER GET STUCK: TAP ⟲  •  TRY IT NOW' : 'IF YOU EVER GET STUCK: PRESS R  •  TRY IT NOW');
+      default: return '';
+    }
+  }
+  function endTutorial() {
+    tut = null;
+    ui.root.classList.remove('tutorial');
+    try { localStorage.setItem(STORE_TUTORIAL, '1'); } catch (e) { /* ignore */ }
+    setTimeout(() => {
+      quitToTitle();
+      wc = { step: 3 }; renderWelcome(); ui.show('welcome');
+    }, 900);
+  }
 
   // ------------------------------------------------------------------ career
   let careerRun = false;       // the current / next race is a career round
@@ -1242,7 +1298,8 @@ export function createGame(container) {
       const q = p.q;
       const diff = Math.abs(wrapAngle(p.heading - Math.atan2(q.tx, q.tz)));
       if (diff > 2.1 && p.speed > 3) wrongWay += dt; else wrongWay = Math.max(0, wrongWay - dt * 2);
-      if (wrongWay > 1.0) ui.banner('WRONG WAY', 'warn');
+      if (tut) ui.banner(tutorialStep(p, dt), 'coach');
+      else if (wrongWay > 1.0) ui.banner('WRONG WAY', 'warn');
       else if (p.giveBack && p.giveBack.length) {
         const g = p.giveBack[0];
         ui.banner(`GIVE THE PLACE BACK TO ${g.car.code}  •  ${Math.max(0, Math.ceil(g.deadline - race.time))}s`, 'warn');
@@ -1268,7 +1325,7 @@ export function createGame(container) {
   // ---- beginner coach: the engineer's tips on the radio in the first races (settings.coach, Settings)
   const coach = { on: false, msg: '', hold: 0, brakes: 0, offT: 0 };
   function startCoach() {
-    coach.on = !!settings.coach && !netGame && loadStats().races < 3;
+    coach.on = !!settings.coach && !netGame && loadStats().races < 3 && !tut;
     coach.msg = ''; coach.hold = 0; coach.brakes = 0; coach.offT = 0;
   }
   /** A tip for this frame, or '' (a tip stays up for a moment so it can be read). */
