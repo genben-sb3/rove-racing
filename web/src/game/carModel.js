@@ -9,6 +9,7 @@ import { drawEmblemShape, shade } from './emblems.js';
 import { finishParams } from './skins.js';
 import { createCockpit } from './cockpit.js';
 import { VEHICLE } from './config.js';
+import { gltfReady, createGltfCarModel } from './carGltf.js';
 
 const CARBON = '#15161a';
 const SPONSORS = ['VOLTARA', 'KINETIX', 'HELIX', 'ARCLIGHT', 'NORDMARK', 'PARALLAX', 'SOLENNE', 'ZENITH-9'];
@@ -360,8 +361,11 @@ function decalTexture(draw, w = 128, h = 128) {
  * A car model for the circuit's vehicle class (or `vehicle` to force one, e.g. the skin preview).
  * sponsors: names for the livery (career sponsors), else the team's stock sponsors.
  */
-export function createCarModel(team, num, { isPlayer = false, skin = null, vehicle = null, sponsors = null } = {}) {
-  if ((vehicle || VEHICLE) === 'kart') return createKartModel(team, num, { isPlayer, skin, sponsors });
+export function createCarModel(team, num, { isPlayer = false, skin = null, vehicle = null, sponsors = null, procedural = false } = {}) {
+  const veh = vehicle || VEHICLE;
+  // the realistic CC0 models once they are loaded (carGltf.js); the procedural cars below are the fallback
+  if (!procedural && gltfReady(veh)) return createGltfModel(team, num, { isPlayer, skin, vehicle: veh });
+  if (veh === 'kart') return createKartModel(team, num, { isPlayer, skin, sponsors });
   if (!shared) shared = buildShared();
   const S = shared;
   // a skin (see skins.js) replaces the team colours, the livery pattern and the paint finish
@@ -689,7 +693,43 @@ function kartLiveryTexture(team, skin, sponsors) {
 }
 const num0 = (team) => (team.num || 1);
 
-function createKartModel(team, num, { isPlayer = false, skin = null, sponsors = null } = {}) {
+/**
+ * A glTF car with what the file does not have: the kart's driver and helmet (the formula model has its own
+ * driver), the formula car's cockpit view for the player, and the soft shadow blob.
+ */
+function createGltfModel(team, num, { isPlayer, skin, vehicle }) {
+  if (!shared) shared = buildShared();
+  const S = shared;
+  let kartDriver = null, cockpitRig = null, cockpitGroup = null;
+  const api = createGltfCarModel(team, num, {
+    isPlayer, skin, vehicle,
+    extras: (visual, root) => {
+      if (vehicle === 'kart') {
+        kartDriver = createKartModel(team, num, { isPlayer, skin, driverOnly: true });
+        kartDriver.group.position.set(0, 0.02, 0.02);
+        visual.add(kartDriver.group);
+      } else if (isPlayer) {
+        cockpitRig = createCockpit(skin ? { ...team, color: skin.color, accent: skin.helmetAccent } : team, { carbonMat: S.carbonMat, haloMat: S.haloMat, paintMat: S.carbonMat, suit: skin ? skin.suit : null });
+        cockpitGroup = new THREE.Group(); cockpitGroup.visible = false; cockpitGroup.add(cockpitRig.group); visual.add(cockpitGroup);
+      }
+      const blob = new THREE.Mesh(new THREE.PlaneGeometry(vehicle === 'kart' ? 1.7 : 3.2, vehicle === 'kart' ? 2.3 : 6.4), new THREE.MeshBasicMaterial({ map: S.shadowTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, opacity: 0.8 }));
+      blob.rotation.x = -Math.PI / 2; blob.position.y = 0.02; blob.userData.blob = true;
+      root.add(blob);
+    },
+  });
+  api.cockpitRig = cockpitRig;
+  api.onCockpit = (on) => {
+    if (kartDriver) kartDriver.group.visible = !on;
+    if (cockpitGroup) cockpitGroup.visible = on;
+  };
+  api.onUpdate = (car, dt, time, cockpit) => {
+    if (cockpit && cockpitRig) cockpitRig.update(car);
+  };
+  api.onDispose = () => { if (kartDriver) kartDriver.dispose(); if (cockpitRig) cockpitRig.dispose(); };
+  return api;
+}
+
+function createKartModel(team, num, { isPlayer = false, skin = null, sponsors = null, driverOnly = false } = {}) {
   if (!shared) shared = buildShared();
   if (!kartShared) kartShared = buildKartShared();
   const S = shared, K = kartShared;
@@ -742,6 +782,13 @@ function createKartModel(team, num, { isPlayer = false, skin = null, sponsors = 
   swInner.add(new THREE.Mesh(K.swGeo, S.carbonMat));
   steerGroup.add(swInner);
   visual.add(steerGroup);
+
+  // only the driver (for the glTF kart, which has its own steering wheel)
+  if (driverOnly) {
+    const group = new THREE.Group();
+    group.add(driverMesh, helmet);
+    return { group, dispose() { ownMats.forEach((m) => m.dispose()); livery.dispose(); helmetGeo.dispose(); } };
+  }
 
   // wheels
   const RIM = { satin: [0.62, 0.45], gloss: [0.25, 0.5], chrome: [0.08, 1] };

@@ -9,7 +9,12 @@ All teams, drivers, liveries and sponsors are fictional.
 | `sim/` | Engine-independent C++ simulation core (car physics, tyres, AI, race, pits), ported from the web version and tested headless. |
 | `unreal/` | Unreal Engine 5.6 project (realistic graphics) built on top of `sim/`. |
 
-## Third-party car model (not in this repo)
+## Car models
+
+The web version uses public-domain (CC0) models of a formula car and a kart from mint.gg, see
+[web/src/game/models/README.md](web/src/game/models/README.md).
+
+## Third-party car model for Unreal (not in this repo)
 
 The Unreal version currently uses the free *F1 2022 Monopost* model by
 [Peter Kiss](https://www.instagram.com/peterkissdesign), via [The Pixel Lab](https://www.thepixellab.net/free-3d-model-f1-2022-monopost-car).

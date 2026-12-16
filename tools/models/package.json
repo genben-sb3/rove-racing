@@ -1,0 +1,13 @@
+{
+  "name": "rove-models",
+  "private": true,
+  "type": "module",
+  "description": "Prepares the CC0 car models for the web game (see prepare-models.mjs)",
+  "dependencies": {
+    "@gltf-transform/core": "^4.0.0",
+    "@gltf-transform/extensions": "^4.0.0",
+    "@gltf-transform/functions": "^4.0.0",
+    "meshoptimizer": "^0.22.0",
+    "sharp": "^0.34.0"
+  }
+}

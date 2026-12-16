@@ -7,6 +7,7 @@ import { buildTrack, wrapAngle } from './track.js';
 import { buildWorld } from './world.js';
 import { Race } from './race.js';
 import { createCarModel } from './carModel.js';
+import { preloadCarModels } from './carGltf.js';
 import { SAFETY_CAR_TEAM } from './raceControl.js';
 import { CameraRig } from './camera.js';
 import { CarEffects } from './fx.js';
@@ -1796,7 +1797,9 @@ export function createGame(container) {
   // ------------------------------------------------------------------ boot
   setupRace();
   ui.show('title');
-  if (!welcomeDone()) welcomeAction('open');   // first start: a short welcome, then the first race
+  if (!welcomeDone()) welcomeAction('open');
+  // the realistic car models load in the background; the grid is rebuilt with them when they are ready
+  preloadCarModels().then(() => { if (state === 'title') setupRace(); }).catch((e) => console.warn('car models', e));   // first start: a short welcome, then the first race
   booted = true;
   syncChamp();
   rig.updateOrbit(0.016, gridCenter, 40);
