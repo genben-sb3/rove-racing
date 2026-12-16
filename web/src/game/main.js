@@ -246,7 +246,7 @@ export function createGame(container) {
     storeSuffix = profile.id === DEFAULT_TRACK ? '' : `.${profile.id}`;
     ui.buildMinimap(track);
     ui.setMedals(medalsOf(profile));
-    world = buildWorld(scene, track, { shadows: settings.quality !== 'low' && shadowsOn, shadowSize: IS_MOBILE ? 1024 : 2048 });
+    world = buildWorld(scene, track, { shadows: settings.quality !== 'low' && shadowsOn, shadowSize: IS_MOBILE ? 1024 : 2048, renderer });
     racingLine = createRacingLine(scene, track);
     gridCenter = track.pointAt(-42, 0);
     applyTimeOfDay();
