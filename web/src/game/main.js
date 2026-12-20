@@ -845,7 +845,7 @@ export function createGame(container) {
           if (me(e.car)) { ui.toast('PLACE RETURNED  •  NO PENALTY', 'good', 2200); audio.beep(880, 0.2, 0.18); }
           break;
         case 'trackLimits':
-          if (me(e.car)) ui.toast(e.warning ? `TRACK LIMITS  •  WARNING ${e.count}/${TL_FREE}  •  LAP TIME DELETED` : 'TRACK LIMITS  •  LAP TIME DELETED', 'yellow', 3000);
+          if (me(e.car)) ui.toast(e.warning ? `TRACK LIMITS  •  WARNING ${e.count}/${TL_FREE}` : 'TRACK LIMITS', 'yellow', 3000);
           break;
         case 'puncture':
           if (me(e.car)) { ui.toast('PUNCTURE!  BOX THIS LAP', 'bad', 3000); vibrate(120); }
