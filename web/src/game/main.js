@@ -1320,7 +1320,7 @@ export function createGame(container) {
       const q = p.q;
       const diff = Math.abs(wrapAngle(p.heading - Math.atan2(q.tx, q.tz)));
       if (diff > 2.1 && p.speed > 3) wrongWay += dt; else wrongWay = Math.max(0, wrongWay - dt * 2);
-      if (tut) ui.banner(tutorialStep(p, dt), 'coach');
+      if (tut) tutorialStep(p, dt);   // advances silently: no hint banner at the top
       else if (wrongWay > 1.0) ui.banner('WRONG WAY', 'warn');
       else if (p.giveBack && p.giveBack.length) {
         const g = p.giveBack[0];
@@ -1329,7 +1329,6 @@ export function createGame(container) {
       else if (neutralBanner()) ui.banner(neutralBanner(), 'yellow');
       else if (p.blue) ui.banner('BLUE FLAG  •  LET THE LEADERS PASS', 'blue');
       else if (p.stuckTimer > 4) ui.banner(ui.touchMode ? 'TAP ⟲ TO RESET ON TRACK' : 'PRESS R TO RESET ON TRACK', 'info');
-      else if (coachHint(p, dt)) ui.banner(coach.msg, 'coach');
       else if (pitHint(p)) ui.banner(pitHint(p), 'info');
       else if (!ui.el.banner.textContent.startsWith('FINAL')) ui.banner('');
     }

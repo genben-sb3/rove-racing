@@ -1043,3 +1043,12 @@
 .tutorial .screen.pause .tut-only { display: block; }
 .keybinds .seg button { min-width: 64px; font-family: var(--mono); }
 @media (max-height: 520px) { .pick-row { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } .pick-card { padding: 6px 8px; } .pick-card span { display: none; } }
+
+/* ---- bigger speed, gear and damage readouts */
+.speed { min-width: clamp(170px, 30vh, 260px); }
+.speed b, .gx .speed b { font-size: clamp(52px, 11vh, 96px); }
+.speed small { font-size: clamp(13px, 2.2vh, 18px); }
+.gear, .gx .gear { width: clamp(58px, 10.5vh, 86px); font-size: clamp(40px, 7.5vh, 64px); }
+.dmgcar { width: 50px; height: 92px; padding: 5px; }
+.touch-on .speed b { font-size: clamp(40px, 9vh, 68px); }
+@media (max-height: 520px) { .speed b { font-size: 52px !important; } .speed { min-width: 150px; } .gear { font-size: 40px; width: 58px; } .dmgcar { width: 42px; height: 76px; } }
