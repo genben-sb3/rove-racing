@@ -233,7 +233,7 @@ export function createGame(container) {
   ui.setRecord(loadRecord());
   ui.setTrialRecord(loadTrialBest());
   ui.setStats(loadStats());
-  const refreshGuide = () => ui.setTyreGuide(tyreGuide(track, settings.laps, wearMultiplier(settings.wear, settings.laps)), settings.wear !== 'off' && settings.laps >= 2);
+  const refreshGuide = () => ui.setTyreGuide(tyreGuide(track, settings.laps, wearMultiplier(settings.wear, settings.laps)), settings.wear !== 'off' && settings.laps >= 3);
 
   const renderer = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
