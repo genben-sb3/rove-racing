@@ -195,6 +195,7 @@ export function createGame(container) {
       });
     },
     keyReset: () => { settings.keys = null; saveSettings(settings); setKeyBinds(null); keyStatus(); ui.toast('Default keys restored', '', 1500); },
+    forecastGo: () => closeForecast(),
     skipTutorial: () => {
       try { localStorage.setItem(STORE_TUTORIAL, '1'); localStorage.setItem(STORE_WELCOME, '1'); } catch (e) { /* ignore */ }
       wc = null; ui.setLocked(false);
@@ -502,6 +503,33 @@ export function createGame(container) {
     startCoach();
   }
 
+  // ---- weather forecast on the grid (anything but dry): the lights wait until the player has read it
+  function showForecast() {
+    const wx = race.weather;
+    if (!wx || wx.mode === 'dry' || tut || netGame) { ui.showForecast(null); return; }
+    const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    const lvl = (r) => (r > 0.75 ? 'heavy rain' : r > 0.3 ? 'rain' : r > 0.02 ? 'drizzle' : 'dry');
+    const prof = trackById(track.id || settings.track);
+    const lap = (prof.medals && prof.medals[2]) || 80;   // rough lap time for the race length
+    const len = race.laps ? race.laps * lap * 1.1 : 600;
+    const rows = [];
+    let tip = '';
+    if (wx.mode === 'rain') { rows.push(['Start', 'rain', 'Steady rain the whole race']); tip = 'Full wets (W). Brake earlier, smooth on the throttle.'; }
+    else if (wx.mode === 'wet') { rows.push(['Start', 'wet', 'Soaked track, no more rain']); rows.push(['Later', 'dry', 'The racing line dries first']); tip = 'Intermediates (I) at the start, slicks once the line is dry.'; }
+    else {
+      rows.push(['Start', wx.rain > 0.02 ? 'rain' : 'dry', wx.rain > 0.02 ? `Starts with ${lvl(wx.rain)}` : 'Dry at the start']);
+      for (const p of wx.plan || []) {
+        if (p.at > len) break;
+        rows.push([`≈ ${mmss(p.at)}`, p.target > 0.02 ? 'rain' : 'dry', p.target > 0.02 ? `Shower: ${lvl(p.target)}` : 'Rain stops, track dries']);
+      }
+      if (rows.length === 1) rows.push(['Race', rows[0][1], 'No change expected']);
+      tip = 'Changeable: watch the forecast on the HUD and pit for the right tyres (B).';
+    }
+    cd.wait = true;
+    ui.showForecast({ track: prof.name, rows, tip, tyre: settings.startTyre });
+  }
+  function closeForecast() { cd.wait = false; ui.showForecast(null); }
+
   function startRace(rs = null) {
     audio.init();
     audio.setMuted(!settings.sound);
@@ -510,8 +538,9 @@ export function createGame(container) {
     quali = null;
     setupRace(rs);
     state = 'countdown';
-    cd = { t: 0, hold: 0.8 + Math.random() * 1.0, lights: 0, out: false };
+    cd = { t: 0, hold: 0.8 + Math.random() * 1.0, lights: 0, out: false, wait: false };
     ui.show(null);
+    showForecast();
     ui.showHUD(true);
     ui.hideLights();
     ui.setLights(0, `Grid P${race.player.slot + 1} — hold ↑ to rev`);
@@ -536,6 +565,7 @@ export function createGame(container) {
     if (lobby && lobby.status !== 'closed' && lobby.status !== 'idle') { ui.show('lobby'); ui.renderLobby(lobbyView(lobby)); }
   }
   function quitToTitle(keepCareer = false) {
+    ui.showForecast(null);
     tut = null;   // an unfinished tutorial starts over next time
     ui.root.classList.remove('tutorial');
     quali = null; qView = null;
@@ -1673,7 +1703,7 @@ export function createGame(container) {
         break;
       }
       case 'countdown': {
-        cd.t += dt;
+        if (!cd.wait) cd.t += dt;
         if (netGame) {
           netStep(dt); p = race.player;
           cd.t = netGame.session.tick * TICK;   // lights follow the shared tick

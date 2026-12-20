@@ -170,6 +170,10 @@ const TEMPLATE = `
           <div class="seg" role="radiogroup" aria-label="Opponents" data-seg="difficulty">
             ${Object.entries(DIFFICULTY).map(([k, v]) => `<button role="radio" data-v="${k}">${v.label}</button>`).join('')}
           </div></div>
+        <div><h3>Weather</h3>
+          <div class="seg" role="radiogroup" aria-label="Weather" data-seg="weather">
+            <button role="radio" data-v="dry">Dry</button><button role="radio" data-v="dynamic">Changeable</button><button role="radio" data-v="rain">Rain</button><button role="radio" data-v="wet">Wet track</button>
+          </div></div>
         <div><h3>Laps</h3>
           <div class="stepper" role="group" aria-label="Laps">
             <button data-act="laps-" aria-label="Fewer laps">−</button><output class="laps-val2">3</output><button data-act="laps+" aria-label="More laps">+</button>
@@ -599,6 +603,7 @@ export class UI {
       case 'pickGo': this.mobileFullscreen(); cb.quick(); break;
       case 'advanced': { this.setTitleView('custom'); const box = this.el.options; box.hidden = false; cb.click(); break; }
       case 'skipTut': cb.skipTutorial(); break;
+      case 'fcGo': cb.forecastGo(); cb.click(); break;
       case 'keyAssign': cb.keyAssign(b.dataset.k, Number(b.dataset.slot)); cb.click(); break;
       case 'keyReset': cb.keyReset(); break;
       case 'custom': if (this.locked) { cb.welcome('open'); break; } this.setTitleView('custom'); cb.click(); break;
@@ -1137,6 +1142,20 @@ export class UI {
   }
 
   /** Controller panel: connected device, current mapping, assignment in progress. */
+  /** Pre-race weather forecast card: { track, rows: [[when, 'rain'|'dry'|'wet', text]], tip } or null. */
+  showForecast(v) {
+    let box = this.root.querySelector('.forecast');
+    if (!v) { if (box) box.remove(); return; }
+    if (!box) { box = document.createElement('div'); box.className = 'forecast panel'; box.setAttribute('role', 'dialog'); this.root.appendChild(box); }
+    const ico = { rain: '🌧', dry: '☀', wet: '💧' };
+    box.innerHTML = `<h3>Weather forecast${v.track ? ` · ${v.track}` : ''}</h3>
+      <ol>${v.rows.map(([w, k, t]) => `<li class="fc-${k}"><em>${w}</em><i>${ico[k] || ''}</i><span>${t}</span></li>`).join('')}</ol>
+      <p class="fc-tip">${v.tip}</p>
+      <button class="btn primary" data-act="fcGo">Got it, to the grid ▶</button>`;
+    const go = box.querySelector('button');
+    setTimeout(() => go && go.focus(), 50);
+  }
+
   /** Keyboard bindings table in the options: { binds: {action: [code, code]}, capturing: 'action:slot' }. */
   setKeyBinds({ binds, capturing }) {
     const box = this.root.querySelector('.keybinds');
