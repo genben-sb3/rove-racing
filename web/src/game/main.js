@@ -11,7 +11,7 @@ import { SAFETY_CAR_TEAM } from './raceControl.js';
 import { CameraRig } from './camera.js';
 import { CarEffects } from './fx.js';
 import { GameAudio } from './audio.js';
-import { Input, DEFAULT_PAD } from './input.js';
+import { Input, DEFAULT_PAD, DEFAULT_KEYS, setKeyBinds, captureKey } from './input.js';
 import { UI } from './ui.js';
 import { GRID_SIZE, TEAMS, DIFFICULTY } from './config.js';
 import { TRACKS, DEFAULT_TRACK, trackById, medalsOf, medalFor } from './tracks.js';
@@ -64,7 +64,7 @@ function loadSettings() {
     laps: 3, difficulty: 'normal', teamId: TEAMS[0].id, quality: 'auto', sound: true, controls: 'swipe', autoGas: true,
     mode: 'race', line: true, tod: 'day', tiltSens: 'normal', music: true, track: DEFAULT_TRACK,
     physics: 'sim', tc: true, abs: true, stab: true, wear: 'race', damage: true, startTyre: 'medium', gearbox: 'auto',
-    padRange: 'full', pad: null, weather: 'dry', setups: {}, autoSetup: false, quali: 'off', coach: true,
+    padRange: 'full', pad: null, keys: null, weather: 'dry', setups: {}, autoSetup: false, quali: 'off', coach: true,
   };
   try {
     const s = JSON.parse(localStorage.getItem(STORE_SETTINGS) || '{}');
@@ -137,6 +137,8 @@ export function createGame(container) {
     input.pad = { ...JSON.parse(JSON.stringify(base)), range: PAD_RANGE[settings.padRange] || 1, deadzone: DEFAULT_PAD.deadzone };
   }
   applyPad();
+  setKeyBinds(settings.keys);
+  const keyStatus = (capturing = '') => ui.setKeyBinds({ binds: { ...DEFAULT_KEYS, ...(settings.keys || {}) }, capturing });
   rumblePad = (ms) => input.rumble(Math.min(400, ms), 0.5);
   let padCapture = '';
   const padStatus = () => ui.setPadStatus({ id: input.padId, map: input.pad, capturing: padCapture });
@@ -180,6 +182,25 @@ export function createGame(container) {
       });
       if (ok) { padCapture = what; padStatus(); }
     },
+    keyAssign: (act, slot) => {
+      keyStatus(`${act}:${slot}`);
+      captureKey((code) => {
+        if (code) {
+          const b = JSON.parse(JSON.stringify({ ...DEFAULT_KEYS, ...(settings.keys || {}) }));
+          for (const a of Object.keys(b)) b[a] = b[a].map((c) => (c === code ? '' : c));   // one key, one action
+          b[act][slot] = code;
+          settings.keys = b; saveSettings(settings); setKeyBinds(b);
+        }
+        keyStatus();
+      });
+    },
+    keyReset: () => { settings.keys = null; saveSettings(settings); setKeyBinds(null); keyStatus(); ui.toast('Default keys restored', '', 1500); },
+    skipTutorial: () => {
+      try { localStorage.setItem(STORE_TUTORIAL, '1'); localStorage.setItem(STORE_WELCOME, '1'); } catch (e) { /* ignore */ }
+      wc = null; ui.setLocked(false);
+      if (tut) { tut = null; ui.root.classList.remove('tutorial'); quitToTitle(); } else ui.show('title');
+      ui.toast('Tutorial skipped  •  replay it any time from the menu', '', 2500);
+    },
     padReset: () => { settings.pad = null; saveSettings(settings); applyPad(); ui.toast('Gamepad default mapping restored', '', 1500); padStatus(); },
     settingsChanged: (s, key) => {
       if (key === 'track' || key === 'laps' || key === 'difficulty') syncHub();
@@ -208,6 +229,7 @@ export function createGame(container) {
   };
   const ui = new UI(container, cb);
   ui.setSettings(settings);
+  keyStatus();
   ui.setRecord(loadRecord());
   ui.setTrialRecord(loadTrialBest());
   ui.setStats(loadStats());

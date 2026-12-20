@@ -151,6 +151,36 @@ const TEMPLATE = `
     </nav>
     <div class="custom-head"><button class="btn small" data-act="hubBack">‹ Back</button><b>Custom race</b></div>
 
+    <div class="pick">
+      <div class="pick-head"><button class="btn small" data-act="hubBack">‹ Back</button><b>Quick race</b></div>
+      <div class="pick-sec">
+        <h3>Car</h3>
+        <div class="pick-row" role="radiogroup" aria-label="Car">
+          ${TEAMS.map((t) => `<button class="pick-card car" role="radio" data-team="${t.id}" style="--tc:${t.color}"><img alt="" src="${badgeURL(t, 96)}" width="44" height="44"/><b>${t.name}</b></button>`).join('')}
+        </div>
+      </div>
+      <div class="pick-sec">
+        <h3>Track</h3>
+        <div class="pick-row tracks" role="radiogroup" aria-label="Track" data-seg="track">
+          ${TRACKS.map((t) => `<button class="pick-card" role="radio" data-v="${t.id}"><b>${t.name}</b><span>${t.blurb}</span></button>`).join('')}
+        </div>
+      </div>
+      <div class="pick-sec pick-inline">
+        <div><h3>Opponents</h3>
+          <div class="seg" role="radiogroup" aria-label="Opponents" data-seg="difficulty">
+            ${Object.entries(DIFFICULTY).map(([k, v]) => `<button role="radio" data-v="${k}">${v.label}</button>`).join('')}
+          </div></div>
+        <div><h3>Laps</h3>
+          <div class="stepper" role="group" aria-label="Laps">
+            <button data-act="laps-" aria-label="Fewer laps">−</button><output class="laps-val2">3</output><button data-act="laps+" aria-label="More laps">+</button>
+          </div></div>
+      </div>
+      <div class="pick-actions">
+        <button class="btn" data-act="advanced">Advanced options</button>
+        <button class="btn primary" data-act="pickGo">Start race ▶</button>
+      </div>
+    </div>
+
     <div class="grid2">
       <div class="field">
         <label id="lbl-track">Track</label>
@@ -301,6 +331,8 @@ const TEMPLATE = `
         <div class="seg"><button data-act="padReset">Reset to gamepad default</button></div>
       </div>
       </div>
+      <div class="opt-h no-touch">Keyboard</div>
+      <div class="grid2 no-touch keybinds"></div>
       <div class="opt-h">Display &amp; sound</div>
       <div class="grid2">
       <div class="field">
@@ -423,6 +455,7 @@ const TEMPLATE = `
     <div class="tyre-guide pause-guide"></div>
     <div class="menu">
       <button class="btn primary" data-act="resume">Resume</button>
+      <button class="btn tut-only" data-act="skipTut">Skip tutorial</button>
       <button class="btn" data-act="pitmenu">Pit stop: tyres &amp; repairs</button>
       <button class="btn" data-act="restart">Restart race</button>
       <button class="btn" data-act="camera">Camera: <span class="cam-name">Chase</span></button>
@@ -562,7 +595,12 @@ export class UI {
     const { cb } = this;
     switch (act) {
       case 'start': this.mobileFullscreen(); cb.start(); break;
-      case 'quick': if (this.locked) { cb.welcome('open'); break; } this.mobileFullscreen(); cb.quick(); break;
+      case 'quick': if (this.locked) { cb.welcome('open'); break; } this.setTitleView('pick'); cb.click(); break;
+      case 'pickGo': this.mobileFullscreen(); cb.quick(); break;
+      case 'advanced': { this.setTitleView('custom'); const box = this.el.options; box.hidden = false; cb.click(); break; }
+      case 'skipTut': cb.skipTutorial(); break;
+      case 'keyAssign': cb.keyAssign(b.dataset.k, Number(b.dataset.slot)); cb.click(); break;
+      case 'keyReset': cb.keyReset(); break;
       case 'custom': if (this.locked) { cb.welcome('open'); break; } this.setTitleView('custom'); cb.click(); break;
       case 'hubBack': this.setTitleView('hub'); cb.click(); break;
       case 'hubSettings': { this.setTitleView('custom'); const box = this.el.options; box.hidden = false; box.scrollIntoView({ block: 'start' }); cb.click(); break; }
@@ -1099,6 +1137,18 @@ export class UI {
   }
 
   /** Controller panel: connected device, current mapping, assignment in progress. */
+  /** Keyboard bindings table in the options: { binds: {action: [code, code]}, capturing: 'action:slot' }. */
+  setKeyBinds({ binds, capturing }) {
+    const box = this.root.querySelector('.keybinds');
+    if (!box) return;
+    const NAMES = { up: 'Throttle', down: 'Brake', left: 'Steer left', right: 'Steer right', hand: 'Handbrake', shiftUp: 'Shift up', shiftDown: 'Shift down' };
+    const nice = (c) => (!c ? '—' : c.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Arrow(.*)/, (m, d) => ({ Up: '↑', Down: '↓', Left: '←', Right: '→' }[d])));
+    box.innerHTML = Object.keys(NAMES).map((a) => `<div class="field"><label>${NAMES[a]}</label><div class="seg">${[0, 1].map((i) => {
+      const cap = capturing === `${a}:${i}`;
+      return `<button data-act="keyAssign" data-k="${a}" data-slot="${i}" aria-checked="${cap}">${cap ? 'Press a key…' : nice((binds[a] || [])[i])}</button>`;
+    }).join('')}</div></div>`).join('') + '<div class="field"><label>Keys</label><div class="seg"><button data-act="keyReset">Reset to default</button></div></div>';
+  }
+
   setPadStatus(st) {
     const e = this.el;
     this.setText(e.padStatus, st.capturing ? `Move the ${st.capturing} now…` : st.id ? st.id.replace(/\s*\(.*$/, '').slice(0, 40) : 'No controller detected (press a button on it)');
@@ -1148,7 +1198,8 @@ export class UI {
         <ul class="wc-list"><li><b>Play</b>: a race against seven opponents.</li><li><b>Career</b>: your own team, from karts to the Grand Prix.</li><li><b>Multiplayer</b>: race your friends with a room code.</li></ul>
         <div class="menu"><button class="btn primary" data-act="wcFirstRace">My first race</button><button class="btn" data-act="wcMenu">Main menu</button></div>`;
     }
-    this.el.wcBody.innerHTML = `${dots}${body}`;
+    const skip = v.step <= 2 ? '<button class="wc-skip" data-act="skipTut">Skip tutorial</button>' : '';
+    this.el.wcBody.innerHTML = `${dots}${body}${skip}`;
   }
 
   /** Until the tutorial is done every choice on the hub leads to it. */
@@ -1163,8 +1214,9 @@ export class UI {
   /** Title screen: the hub (big choices) or the full custom-race settings. */
   setTitleView(v) {
     const p = this.root.querySelector('.title-panel');
-    p.classList.toggle('hub-mode', v !== 'custom');
+    p.classList.toggle('hub-mode', v === 'hub');
     p.classList.toggle('custom-mode', v === 'custom');
+    p.classList.toggle('pick-mode', v === 'pick');
     p.scrollTop = 0;
   }
   /** Subtitles of the hub tiles: what Quick race will be, where the career stands. */
@@ -1177,6 +1229,7 @@ export class UI {
   syncSettings() {
     const s = this.settings;
     this.el.lapsVal.textContent = s.laps;
+    const l2 = this.root.querySelector('.laps-val2'); if (l2) l2.textContent = s.laps;
     this.root.querySelectorAll('[data-team]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.team === s.teamId)));
     this.root.querySelectorAll('[data-seg]').forEach((seg) => {
       const key = seg.dataset.seg;

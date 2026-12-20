@@ -1,9 +1,19 @@
 // Keyboard, touch (buttons / swipe / tilt) and gamepad input -> a single control state.
-const KEY_MAP = {
-  KeyW: 'up', ArrowUp: 'up', KeyS: 'down', ArrowDown: 'down',
-  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', Space: 'hand',
-  KeyE: 'shiftUp', KeyQ: 'shiftDown', ShiftRight: 'shiftUp', ControlRight: 'shiftDown',
+/** Rebindable driving keys: action -> [primary, secondary] key codes. */
+export const DEFAULT_KEYS = {
+  up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
+  hand: ['Space', ''], shiftUp: ['KeyE', 'ShiftRight'], shiftDown: ['KeyQ', 'ControlRight'],
 };
+let KEY_MAP = {};
+/** Apply a binding table (missing actions fall back to the defaults). */
+export function setKeyBinds(binds) {
+  const b = { ...DEFAULT_KEYS, ...(binds || {}) };
+  KEY_MAP = {};
+  for (const [act, codes] of Object.entries(b)) for (const c of codes) if (c) KEY_MAP[c] = act;
+}
+setKeyBinds(null);
+let keyCapture = null;   // callback while the menu waits for a key to bind
+export function captureKey(cb) { keyCapture = cb; }
 
 // Tilt steering: degrees of "steering wheel" rotation for full lock, and dead zone.
 const TILT_FULL_DEG = 24;
@@ -142,6 +152,7 @@ export class Input {
     this.capturing = null;     // { what, axes, buttons, cb, until } while assigning a control
     this.onKeyDown = (e) => {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;   // typing a name / room code
+      if (keyCapture) { e.preventDefault(); const f = keyCapture; keyCapture = null; f(e.code === 'Escape' ? null : e.code); return; }
       if (e.repeat) { if (this.capture && (KEY_MAP[e.code] || e.code === 'Escape')) e.preventDefault(); return; }
       const k = KEY_MAP[e.code];
       if (k) {
