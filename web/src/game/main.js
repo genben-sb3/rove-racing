@@ -1820,7 +1820,7 @@ export function createGame(container) {
   ui.show('title');
   if (!welcomeDone()) welcomeAction('open');
   // the realistic car models load in the background; the grid is rebuilt with them when they are ready
-  preloadCarModels().then(() => { if (state === 'title') setupRace(); }).catch((e) => console.warn('car models', e));   // first start: a short welcome, then the first race
+  preloadCarModels().then(() => { if (state === 'title') setupRace(); }).catch((e) => console.warn('car models', e)); 
   booted = true;
   syncChamp();
   rig.updateOrbit(0.016, gridCenter, 40);
