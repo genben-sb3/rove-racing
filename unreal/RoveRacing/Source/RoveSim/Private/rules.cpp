@@ -48,7 +48,7 @@ bool usedRainTyres(const Car& car) {
 }
 
 void initRules(Race& race) {
-  race.rules.mandatoryCompounds = PHYS.twoCompounds && !race.trial && race.wearMult > 0 && race.laps >= 2 && !(race.weather.mode == "wet" || race.weather.mode == "rain");
+  race.rules.mandatoryCompounds = PHYS.twoCompounds && !race.trial && race.wearMult > 0 && race.laps >= 3 && !(race.weather.mode == "wet" || race.weather.mode == "rain");
   for (Car* c : race.cars) {
     c->penalty = 0; c->tlCount = 0; c->tlOut = false; c->lapInvalid = false; c->blue = false;
     c->giveBack.clear(); c->noPenaltyUntil = 0; c->troubleTimer = 0;
@@ -68,7 +68,6 @@ void updateRules(Race& race, double dt, size_t evStart) {
     const bool out = !pitSide && !c->limiter && !c->inPitCrew && std::abs(q.d) > q.hw + TL_MARGIN;
     if (out && !c->tlOut && c->speed > 20) {
       c->tlCount++;
-      c->lapInvalid = true;
       if (c->tlCount <= TL_FREE) {
         RaceEvent e{RaceEvent::Type::TrackLimits};
         e.car = c; e.count = c->tlCount; e.warning = true;

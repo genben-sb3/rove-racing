@@ -152,6 +152,52 @@ function makeTextures(theme) {
   };
 }
 
+/**
+ * A tree crown painted on canvas with an alpha cut-out: hundreds of small leaf / needle strokes, darker
+ * inside and lower down, lit from the upper right, with the trunk showing below. kind: 'pine' | 'broad'.
+ */
+function treeTexture(kind) {
+  const W = 256, H = kind === 'pine' ? 512 : 288;
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d');
+  const rnd = mulberry32(kind === 'pine' ? 7 : 11);
+  // trunk
+  ctx.fillStyle = '#4a3726';
+  if (kind === 'pine') ctx.fillRect(W / 2 - 7, H * 0.78, 14, H * 0.22);
+  else { ctx.beginPath(); ctx.moveTo(W / 2 - 10, H); ctx.lineTo(W / 2 - 5, H * 0.55); ctx.lineTo(W / 2 + 5, H * 0.55); ctx.lineTo(W / 2 + 10, H); ctx.fill(); }
+  const leaf = (x, y, r, light) => {
+    const g = Math.round(50 + light * 70), rr = Math.round(28 + light * 40), b = Math.round(22 + light * 25);
+    ctx.fillStyle = `rgb(${rr},${g},${b})`;
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * (kind === 'pine' ? 0.45 : 0.8), (rnd() - 0.5) * 1.2, 0, Math.PI * 2); ctx.fill();
+  };
+  const n = kind === 'pine' ? 2600 : 2200;
+  for (let i = 0; i < n; i++) {
+    let x, y, inside, edge;
+    if (kind === 'pine') {
+      // stacked tiers of a cone, wider at the bottom, ragged edges
+      y = H * 0.04 + rnd() * H * 0.8;
+      const t = (y - H * 0.04) / (H * 0.8);
+      const half = (0.06 + 0.4 * t) * W * (0.85 + 0.15 * Math.sin(t * 38));
+      x = W / 2 + (rnd() * 2 - 1) * half;
+      edge = Math.abs(x - W / 2) / Math.max(1, half);
+      inside = 1 - edge;
+    } else {
+      // a lumpy crown of several overlapping blobs
+      const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd());
+      const lump = 1 + 0.18 * Math.sin(a * 5 + 1) + 0.1 * Math.sin(a * 9);
+      x = W / 2 + Math.cos(a) * rr * W * 0.44 * lump;
+      y = H * 0.4 + Math.sin(a) * rr * H * 0.36 * lump;
+      edge = rr; inside = 1 - rr;
+    }
+    // light from the upper right, darker inside / at the bottom
+    const light = Math.max(0, Math.min(1, 0.35 + 0.45 * ((x - W / 2) / W) - 0.35 * (y / H) + 0.25 * edge - 0.15 * inside + (rnd() - 0.5) * 0.35));
+    leaf(x, y, kind === 'pine' ? 5 + rnd() * 6 : 4 + rnd() * 6, light);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
 function garageTexture(team, idx, wall = '#d3d7de') {
   return canvasTex(1024, 192, (ctx, w, h) => {
     ctx.fillStyle = wall; ctx.fillRect(0, 0, w, h);
@@ -307,7 +353,7 @@ const THEMES = {
   },
 };
 
-export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } = {}) {
+export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, renderer = null } = {}) {
   const theme = THEMES[track.profile && track.profile.theme] || THEMES.park;
   const T = makeTextures(theme);
   const root = new THREE.Group();
@@ -322,6 +368,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
 
   // ---------------- lights
   const hemi = new THREE.HemisphereLight('#cfe3ff', '#5b6b45', 1.15);
+  const HEMI_K = 0.55;   // most of the ambient light comes from the environment map (bakeEnvironment)
   root.add(hemi);
   const sun = new THREE.DirectionalLight('#fff0d4', 2.6);
   const sunDir = new THREE.Vector3(-0.55, 0.62, 0.42).normalize();
@@ -355,6 +402,23 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   sky.renderOrder = -10; sky.frustumCulled = false;
   root.add(sky);
 
+  // ---------------- image-based lighting: the sky dome and a grass-coloured ground baked into a PMREM map, so
+  // paint, carbon, rims and visors reflect the real sky and every material gets soft light from all around
+  let envRT = null;
+  const pmrem = renderer ? new THREE.PMREMGenerator(renderer) : null;
+  const envScene = new THREE.Scene();
+  const envSky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), skyMat);
+  const envGround = new THREE.Mesh(new THREE.CircleGeometry(95, 32), new THREE.MeshBasicMaterial({ color: theme.hemiGround || '#4c5a3c' }));
+  envGround.rotation.x = -Math.PI / 2; envGround.position.y = -2;
+  envScene.add(envSky, envGround);
+  function bakeEnvironment() {
+    if (!pmrem) return;
+    if (envRT) envRT.dispose();
+    envRT = pmrem.fromScene(envScene, 0.02);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.55;
+  }
+
   // clouds
   const clouds = [];
   const cloudMat = new THREE.SpriteMaterial({ map: T.cloud, transparent: true, opacity: 0.85, depthWrite: false, fog: false });
@@ -387,7 +451,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     const sw = w * w * (3 - 2 * w);
     return baseH + (sampH[k] - baseH) * sw;
   };
-  const groundMat = new THREE.MeshStandardMaterial({ map: T.grass, roughness: 1, color: theme.grassTint });
+  const groundMat = new THREE.MeshStandardMaterial({ map: T.grass, roughness: 1, color: theme.grassTint, envMapIntensity: 0.5 });
   const padT = 480, gridT = 12;
   const tw = maxX - minX + 2 * padT, th = maxZ - minZ + 2 * padT;
   const segX = Math.ceil(tw / gridT), segZ = Math.ceil(th / gridT);
@@ -483,7 +547,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   let layerN = 0;
   const mat = (opts) => {
     layerN++;
-    const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, polygonOffset: true, polygonOffsetFactor: -layerN, polygonOffsetUnits: -layerN, ...opts });
+    const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, envMapIntensity: 0.4, polygonOffset: true, polygonOffsetFactor: -layerN, polygonOffsetUnits: -layerN, ...opts });
     return m;
   };
   const addMesh = (geo, material, { shadow = true } = {}) => {
@@ -514,7 +578,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
   });
 
   // asphalt
-  const asphaltMat = mat({ map: T.asphalt });
+  const asphaltMat = mat({ map: T.asphalt, color: '#d9d3c9' });   // a touch warm: the sky light alone made it bluish
   const asphaltBase = { roughness: asphaltMat.roughness, color: asphaltMat.color.clone() };
   addMesh(makeRibbon(track, 0, N, (i) => -hw[i], (i) => hw[i], 0.02, 8, 8), asphaltMat);
   // rubbered-in racing line
@@ -994,19 +1058,36 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     shrubs.forEach(([x, z, sc2, r, gy], k) => { m4.makeScale(sc2 * 1.5, sc2 * 0.8, sc2 * 1.3); m4.setPosition(x, gy + 0.3, z); shrubMesh.setMatrixAt(k, m4); shrubMesh.setColorAt(k, col.setHSL(0.2 + r * 0.05, 0.35, 0.3)); });
     root.add(trunks, leaves, rockMesh, shrubMesh);
   } else if (treeSpots.length) {
-    const trunkGeo = new THREE.CylinderGeometry(0.35, 0.5, 4, 6); trunkGeo.translate(0, 2, 0);
-    const c1 = new THREE.ConeGeometry(3.4, 7, 7); c1.translate(0, 7, 0);
-    const c2 = new THREE.ConeGeometry(2.6, 6, 7); c2.translate(0, 11, 0);
-    const foliageGeo = mergeGeometries([c1, c2]);
-    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: '#5a4430', roughness: 1 }), treeSpots.length);
-    const leaves = new THREE.InstancedMesh(foliageGeo, new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), treeSpots.length);
-    const m4 = new THREE.Matrix4(), col = new THREE.Color();
-    treeSpots.forEach(([x, z, sc2, r, gy], k) => {
-      m4.makeRotationY(r * 6.28); m4.scale(new THREE.Vector3(sc2, sc2 * (0.9 + r * 0.4), sc2)); m4.setPosition(x, gy, z);
-      trunks.setMatrixAt(k, m4); leaves.setMatrixAt(k, m4);
-      leaves.setColorAt(k, col.setHSL(0.27 + r * 0.07, 0.45, 0.2 + r * 0.1));
-    });
-    root.add(trunks, leaves);
+    // painted trees: a pine and a broadleaf crown drawn on canvas (alpha cut-out), each on three crossed
+    // planes; the parkland mixes both, the mountains are all pines
+    const kinds = theme.trees === 'conifer' && theme.mountains === 'all' && theme.hillScale > 1.2 ? ['pine'] : ['pine', 'broad'];
+    const crossed = (w, h) => {
+      const planes = [0, 1, 2].map((k) => { const g = new THREE.PlaneGeometry(w, h); g.translate(0, h / 2, 0); g.rotateY((k * Math.PI) / 3); return g; });
+      const g = mergeGeometries(planes);
+      // normals pointing up and out: the crowns are lit like a volume, not like flat cards
+      const n = g.attributes.normal, p = g.attributes.position;
+      for (let i = 0; i < n.count; i++) { const v = new THREE.Vector3(p.getX(i), Math.max(0.2, p.getY(i) / h) * 0.9, p.getZ(i)).normalize(); n.setXYZ(i, v.x, v.y, v.z); }
+      return g;
+    };
+    const m4 = new THREE.Matrix4(), col = new THREE.Color(), q = new THREE.Quaternion();
+    for (const kind of kinds) {
+      const spots = treeSpots.filter((_, k) => kinds.length === 1 || (kind === 'pine' ? k % 5 < 2 : k % 5 >= 2));
+      if (!spots.length) continue;
+      const tex = treeTexture(kind);
+      const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.95, metalness: 0 });
+      const geo = kind === 'pine' ? crossed(7.5, 15) : crossed(10, 11);
+      const mesh = new THREE.InstancedMesh(geo, mat, spots.length);
+      spots.forEach(([x, z, sc2, r, gy], k) => {
+        q.setFromEuler(new THREE.Euler(0, r * 6.28, 0));
+        const s = sc2 * (0.8 + r * 0.45);
+        m4.compose(new THREE.Vector3(x, gy - 0.2, z), q, new THREE.Vector3(s, s * (0.9 + r * 0.3), s));
+        mesh.setMatrixAt(k, m4);
+        mesh.setColorAt(k, col.setHSL(0.27 + (r - 0.5) * 0.06, 0.18 + r * 0.12, 0.78 + r * 0.22));
+      });
+      mesh.castShadow = false; mesh.receiveShadow = false;
+      root.add(mesh);
+      disposables.push(tex);
+    }
   }
 
   // ---------------------------------------------------------------- API
@@ -1019,7 +1100,8 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
       const P = theme.tod[this.todName] || theme.tod.day;
       const g = Math.max(rain, wet * 0.6);
       sun.intensity = P.sunI * (1 - 0.55 * rain);
-      hemi.intensity = P.hemiI * (1 - 0.3 * rain);
+      hemi.intensity = P.hemiI * HEMI_K * (1 - 0.3 * rain);
+      if (scene.environment) scene.environmentIntensity = 0.55 * (1 - 0.35 * rain);
       const grey = new THREE.Color('#8e959d');
       horizon.set(P.horizon).lerp(grey, 0.7 * rain);
       scene.background.copy(horizon); scene.fog.color.copy(horizon);
@@ -1038,7 +1120,8 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
       const P = theme.tod[name] || theme.tod.day;
       sunDir.set(...P.sunDir).normalize();
       sun.color.set(P.sun); sun.intensity = P.sunI;
-      hemi.color.set(P.hemiSky); hemi.groundColor.set(P.hemiGround); hemi.intensity = P.hemiI;
+      hemi.color.set(P.hemiSky); hemi.groundColor.set(P.hemiGround); hemi.intensity = P.hemiI * HEMI_K;
+      envGround.material.color.set(P.hemiGround);
       horizon.set(P.horizon);
       scene.background.copy(horizon);
       scene.fog.color.copy(horizon);
@@ -1047,6 +1130,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
       skyMat.uniforms.uHor.value.copy(horizon); skyMat.uniforms.uSun.value.copy(sunDir);
       cloudMat.color.set(P.cloud);
       this.exposure = P.exposure;
+      bakeEnvironment();
     },
     exposure: 1.0,
     setShadows(on) {
@@ -1068,6 +1152,10 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048 } =
     },
     dispose() {
       scene.remove(root);
+      if (envRT) envRT.dispose();
+      if (pmrem) pmrem.dispose();
+      envGround.geometry.dispose(); envGround.material.dispose(); envSky.geometry.dispose();
+      if (scene.environment === (envRT && envRT.texture)) scene.environment = null;
       root.traverse((o) => {
         if (o.geometry) o.geometry.dispose();
         if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map && m.map.dispose(); m.dispose(); });

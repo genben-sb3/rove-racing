@@ -7,6 +7,7 @@ import { buildTrack, wrapAngle } from './track.js';
 import { buildWorld } from './world.js';
 import { Race } from './race.js';
 import { createCarModel } from './carModel.js';
+import { preloadCarModels } from './carGltf.js';
 import { SAFETY_CAR_TEAM } from './raceControl.js';
 import { CameraRig } from './camera.js';
 import { CarEffects } from './fx.js';
@@ -234,7 +235,7 @@ export function createGame(container) {
   ui.setRecord(loadRecord());
   ui.setTrialRecord(loadTrialBest());
   ui.setStats(loadStats());
-  const refreshGuide = () => ui.setTyreGuide(tyreGuide(track, settings.laps, wearMultiplier(settings.wear, settings.laps)), settings.wear !== 'off' && settings.laps >= 2);
+  const refreshGuide = () => ui.setTyreGuide(tyreGuide(track, settings.laps, wearMultiplier(settings.wear, settings.laps)), settings.wear !== 'off' && settings.laps >= 3);
 
   const renderer = new THREE.WebGLRenderer({ canvas: ui.canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -269,7 +270,7 @@ export function createGame(container) {
     storeSuffix = profile.id === DEFAULT_TRACK ? '' : `.${profile.id}`;
     ui.buildMinimap(track);
     ui.setMedals(medalsOf(profile));
-    world = buildWorld(scene, track, { shadows: settings.quality !== 'low' && shadowsOn, shadowSize: IS_MOBILE ? 1024 : 2048 });
+    world = buildWorld(scene, track, { shadows: settings.quality !== 'low' && shadowsOn, shadowSize: IS_MOBILE ? 1024 : 2048, renderer });
     racingLine = createRacingLine(scene, track);
     gridCenter = track.pointAt(-42, 0);
     applyTimeOfDay();
@@ -875,7 +876,7 @@ export function createGame(container) {
           if (me(e.car)) { ui.toast('PLACE RETURNED  •  NO PENALTY', 'good', 2200); audio.beep(880, 0.2, 0.18); }
           break;
         case 'trackLimits':
-          if (me(e.car)) ui.toast(e.warning ? `TRACK LIMITS  •  WARNING ${e.count}/${TL_FREE}  •  LAP TIME DELETED` : 'TRACK LIMITS  •  LAP TIME DELETED', 'yellow', 3000);
+          if (me(e.car)) ui.toast(e.warning ? `TRACK LIMITS  •  WARNING ${e.count}/${TL_FREE}` : 'TRACK LIMITS', 'yellow', 3000);
           break;
         case 'puncture':
           if (me(e.car)) { ui.toast('PUNCTURE!  BOX THIS LAP', 'bad', 3000); vibrate(120); }
@@ -1847,7 +1848,9 @@ export function createGame(container) {
   // ------------------------------------------------------------------ boot
   setupRace();
   ui.show('title');
-  if (!welcomeDone()) welcomeAction('open');   // first start: a short welcome, then the first race
+  if (!welcomeDone()) welcomeAction('open');
+  // the realistic car models load in the background; the grid is rebuilt with them when they are ready
+  preloadCarModels().then(() => { if (state === 'title') setupRace(); }).catch((e) => console.warn('car models', e)); 
   booted = true;
   syncChamp();
   rig.updateOrbit(0.016, gridCenter, 40);

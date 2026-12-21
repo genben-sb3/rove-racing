@@ -17,7 +17,7 @@ const TROUBLE_MEMORY = 2;          // s: a car counts as in trouble this long af
 
 export function initRules(race) {
   race.rules = {
-    mandatoryCompounds: PHYS.twoCompounds && !race.trial && race.wearMult > 0 && race.laps >= 2 && !(race.weather && (race.weather.mode === 'wet' || race.weather.mode === 'rain')),
+    mandatoryCompounds: PHYS.twoCompounds && !race.trial && race.wearMult > 0 && race.laps >= 3 && !(race.weather && (race.weather.mode === 'wet' || race.weather.mode === 'rain')),
   };
   for (const c of race.cars) {
     c.penalty = 0; c.tlCount = 0; c.tlOut = false; c.lapInvalid = false; c.blue = false;
@@ -69,7 +69,6 @@ export function updateRules(race, dt, evStart = 0) {
     const out = !pitSide && !c.limiter && !c.inPitCrew && Math.abs(q.d) > q.hw + TL_MARGIN;
     if (out && !c.tlOut && c.speed > 20) {
       c.tlCount++;
-      c.lapInvalid = true;
       if (c.tlCount <= TL_FREE) race.events.push({ type: 'trackLimits', car: c, count: c.tlCount, warning: true });
       else if ((c.tlCount - TL_FREE - 1) % 3 === 0) penalise(race, c, 5, 'Track limits');
       else race.events.push({ type: 'trackLimits', car: c, count: c.tlCount, warning: false });
