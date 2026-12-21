@@ -1017,7 +1017,6 @@
 /* the tutorial's HUD: no timing tower, no ghost box, no pit board */
 .gx.tutorial .tower, .gx.tutorial .trialbox, .gx.tutorial .pitbox, .gx.tutorial .wx { display: none !important; }
 
-/* ============================================================================================
    CLEAN — motorsport TV graphics (overrides the Broadcast layer above).
    Flat near-black plates, no blur, no shadows, no gradients; hairline rules; tight type with tabular
    numbers; white for "selected", one red for action and live state; team colours only as thin bars.
@@ -1149,3 +1148,44 @@
 @media (max-height: 480px) { .gx .screen.title { justify-content: flex-start; } .gx .title-panel.hub-mode { margin-left: max(12px, env(safe-area-inset-left)); margin-right: auto; padding-left: 16px; } }
 /* focus: a quiet ring (keyboard / controller still see where they are) */
 .gx button:focus-visible, .gx .team:focus-visible, .gx .hub-tile:focus-visible { outline: 2px solid rgba(255, 255, 255, .35); outline-offset: 2px; }
+=======
+/* ---- quick race: pick car + track (title-panel.pick-mode) */
+.title-panel .pick { display: none; }
+.title-panel.pick-mode .pick { display: grid; gap: 14px; margin-top: 10px; }
+.title-panel.pick-mode .hub, .title-panel.pick-mode > .grid2, .title-panel.pick-mode > .options, .title-panel.pick-mode > .field,
+.title-panel.pick-mode .title-actions { display: none !important; }
+.pick-head { display: flex; align-items: center; gap: 12px; }
+.pick-head b { font-size: 18px; text-transform: uppercase; letter-spacing: .04em; }
+.pick-sec h3 { margin: 0 0 6px; font: 600 10px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.pick-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.pick-row.tracks { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.pick-card { display: grid; gap: 4px; justify-items: start; padding: 10px 12px; text-align: left; cursor: pointer; color: inherit;
+  background: linear-gradient(160deg, #24262c, #17181c); border: 1px solid var(--line); border-left: 3px solid var(--tc, var(--line)); }
+.pick-card b { font-size: 14px; letter-spacing: .02em; text-transform: uppercase; }
+.pick-card span { font-size: 12px; color: var(--muted); }
+.pick-card.car { justify-items: center; text-align: center; }
+.pick-card:hover, .pick-card:focus-visible { background: linear-gradient(160deg, #2c2f36, #1b1c21); }
+.pick-card[aria-checked="true"] { border-color: var(--accent); border-left-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.pick-inline { display: flex; flex-wrap: wrap; gap: 18px; }
+.pick-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.pick-actions .primary { min-width: 180px; }
+.wc-skip { display: block; margin: 12px auto 0; background: none; border: 0; color: var(--muted); font-size: 12px; text-decoration: underline; cursor: pointer; }
+.wc-skip:hover { color: inherit; }
+.screen.pause .tut-only { display: none; }
+.tutorial .screen.pause .tut-only { display: block; }
+.keybinds .seg button { min-width: 64px; font-family: var(--mono); }
+@media (max-height: 520px) { .pick-row { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } .pick-card { padding: 6px 8px; } .pick-card span { display: none; } }
+
+/* ---- bigger speed, gear and damage readouts */
+.speed { min-width: clamp(170px, 30vh, 260px); }
+.speed b, .gx .speed b { font-size: clamp(52px, 11vh, 96px); }
+.speed small { font-size: clamp(13px, 2.2vh, 18px); }
+.gear, .gx .gear { width: clamp(58px, 10.5vh, 86px); font-size: clamp(40px, 7.5vh, 64px); }
+.dmgcar { width: 50px; height: 92px; padding: 5px; }
+.touch-on .speed b { font-size: clamp(40px, 9vh, 68px); }
+@media (max-height: 520px) { .speed b { font-size: 52px !important; } .speed { min-width: 150px; } .gear { font-size: 40px; width: 58px; } .dmgcar { width: 42px; height: 76px; } }
+/* =====================================================================================/* quick-race picker (from main) in the clean look */
+.gx .pick-card { background: #17171e; border: 1px solid var(--line); border-left: 3px solid var(--tc, var(--line)); border-radius: var(--r-s); }
+.gx .pick-card:hover, .gx .pick-card:focus-visible { background: #20202a; }
+.gx .pick-card[aria-checked="true"] { background: #23232c; border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
+.gx .pick-sec h3 { font-family: var(--font); }
