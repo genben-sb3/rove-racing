@@ -395,7 +395,8 @@ export function createCarModel(team, num, { isPlayer = false, skin = null, vehic
   root.add(visual);
   const mesh = (g, m, shadow = true) => { const o = new THREE.Mesh(g, m); o.castShadow = shadow; o.receiveShadow = false; return o; };
   const body = mesh(S.paint, paintMat);
-  visual.add(body, mesh(S.accent, accentMat, false), mesh(S.carbon, S.carbonMat, false), mesh(S.metal, S.metalMat, false));
+  const accentMesh = mesh(S.accent, accentMat, false);
+  visual.add(body, accentMesh, mesh(S.carbon, S.carbonMat, false), mesh(S.metal, S.metalMat, false));
   const haloGroup = new THREE.Group();
   haloGroup.add(mesh(S.halo, S.haloMat, false));
   visual.add(haloGroup);
@@ -515,6 +516,7 @@ export function createCarModel(team, num, { isPlayer = false, skin = null, vehic
       cockpit = on;
       helmet.visible = !on;
       haloGroup.visible = !on;
+      accentMesh.visible = !on;   // its mirrors would cover the cockpit's live ones
       cockpitGroup.visible = on && isPlayer;
       if (isPlayer) swInner.visible = !on;
     },
