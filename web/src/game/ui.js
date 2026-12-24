@@ -416,7 +416,7 @@ const TEMPLATE = `
 
 <section class="screen career" hidden role="dialog" aria-modal="true" aria-labelledby="crttl">
   <div class="panel menu-panel cr-panel">
-    <h2 id="crttl">Career</h2>
+    <h2 id="crttl" class="cw-title">Career</h2>
     <div class="cr-body"></div>
   </div>
 </section>
@@ -484,11 +484,11 @@ const TEMPLATE = `
     <h2 id="rttl">Race result</h2>
     <div class="res-hero"><span class="res-pos">P1</span><span class="res-msg"></span></div>
     <div class="res-scroll">
+      <div class="cr-result" hidden></div>
       <table class="res-table">
         <thead><tr><th>Pos</th><th>Driver</th><th class="c-team">Team</th><th>Time</th><th>Gap</th><th>Best lap</th><th class="c-stops">Tyres</th><th>Pts</th></tr></thead>
         <tbody></tbody>
       </table>
-      <div class="cr-result" hidden></div>
       <div class="champ-table" hidden></div>
       <div class="corners" hidden>
         <h3>Corner analysis <small>your best apex speed vs. the racing line</small></h3>
@@ -631,6 +631,7 @@ export class UI {
       case 'crRace': cb.career('race'); break;
       case 'crSponsor': cb.career('sponsor', { id: b.dataset.v }); break;
       case 'crFit': cb.career('fit', { id: b.dataset.v }); break;
+      case 'crPick': cb.career('choice', { k: b.dataset.k, v: b.dataset.v }); break;
       case 'crTab': this.crTab = b.dataset.v; if (this.lastCareer) this.renderCareer(this.lastCareer); this.el.crBody.scrollTop = 0; break;
       case 'crPart': this.crPart = b.dataset.v; if (this.crDesign) this.crDesign.type = null; if (this.lastCareer) this.renderCareer(this.lastCareer); break;
       case 'crBldSel': this.crBld = b.dataset.v; if (this.lastCareer) this.renderCareer(this.lastCareer); break;
@@ -885,6 +886,11 @@ export class UI {
   showCareerResult(info) {
     const e = this.el.crResult;
     if (!info) { e.hidden = true; e.innerHTML = ''; return; }
+    if (info.heat) {
+      const h = info.heat;
+      e.innerHTML = `<h3>Career weekend</h3><div class="cr-heatres"><b>${h.finished ? `P${h.pos}` : 'OUT'}</b><span>${h.name}: <b>+${h.pts}</b> championship points.${h.carry > 0.03 ? ` The car took ${Math.round(h.carry * 100)} % damage.` : ''}</span><span>Next: ${h.next}. Your crew has time for one job.</span></div>`;
+      e.hidden = false; return;
+    }
     const goals = (info.goals || []).map((g) => `<li class="${g.ok ? 'ok' : 'no'}${g.main ? ' main' : ''}"><i>${g.ok ? '✓' : '✕'}</i>${g.text}</li>`).join('');
     const badges = (info.badges || []).map((b) => `<span class="cr-badge new">★ ${b}</span>`).join('');
     e.innerHTML = `<h3>Career weekend</h3><ul class="cr-goals">${goals}</ul>
@@ -899,20 +905,20 @@ export class UI {
     this.lastCareer = v;
     const W = { dry: 'Dry', dynamic: 'Changeable', rain: 'Rain' };
     if (!v) {
-      this.el.crBody.innerHTML = `<p class="cr-intro">You are driver <b>and</b> team boss. Start with your own little kart team and $60k, then climb: <b>Karts</b> → <b>Junior</b> → <b>Formula 2</b> → <b>Grand Prix</b>. Race for prize money, sign sponsors, develop engine, chassis and brakes, and finish the championship in the top 3 for the licence to move up.</p>
-        <div class="cr-form"><label>Driver name<input class="cr-name lb-name" maxlength="16" value="${v === null ? '' : ''}" placeholder="Your name"></label>
-        <label>Race number<input class="cr-num" type="number" min="2" max="99" value="21"></label></div>
-        <div class="menu"><button class="btn primary" data-act="crStart">Start career</button><button class="btn" data-act="crBack">Back</button></div>`;
+      this.el.crBody.innerHTML = `<div class="cw-new"><small>NEW CAREER</small><h3>Your team.<br>Your name on the car.</h3>
+        <ol class="cw-ladder"><li><b>Karts</b></li><li><b>Junior</b></li><li><b>Formula 2</b></li><li><b>Grand Prix</b></li></ol>
+        <p>Every weekend is a set of short races: <b>two laps</b>, then a stop at your garage. Pick one job for the crew, choose your tyres and go again. Finish the season in the top three to move up.</p>
+        <div class="cr-form"><label>Driver name<input class="cr-name lb-name" maxlength="16" placeholder="Your name"></label>
+        <label>Race number<input class="cr-num" type="number" min="2" max="99" value="21"></label></div></div>
+        <div class="cw-bar"><button class="btn" data-act="crBack">Back</button><button class="btn primary" data-act="crStart">Start career</button></div>`;
       return;
     }
     const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-    const card = `<div class="cr-card" style="--tc:${v.team.color}">
-        <div class="cr-num-big">${v.num}</div>
-        <div class="cr-who"><b>${esc(v.name)}</b><span>${v.team.name} · your team</span><span>${v.series} · season ${v.year}</span></div>
-        <div class="cr-money"><small>BUDGET</small><b class="${v.hq.money < 0 ? 'neg' : ''}">${v.hq.moneyText}</b></div>
-        <div class="cr-rep"><small>REPUTATION</small><div class="cr-bar"><i style="width:${v.rep}%"></i></div><b>${v.rep}</b></div>
-      </div>
-      <div class="cr-stats"><span><b>${v.races}</b> races</span><span><b>${v.wins}</b> wins</span><span><b>${v.podiums}</b> podiums</span><span><b>${v.titles}</b> titles</span><span><b>${v.fans != null ? (v.fans >= 10000 ? `${Math.round(v.fans / 1000)}k` : v.fans.toLocaleString('en')) : 0}</b> fans</span></div>`;
+    const fans = v.fans != null ? (v.fans >= 10000 ? `${Math.round(v.fans / 1000)}k` : v.fans.toLocaleString('en')) : 0;
+    const card = `<header class="cw-head" style="--tc:${v.team.color}"><div class="cw-num">${v.num}</div>
+        <div class="cw-who"><b>${esc(v.name)}</b><span>${v.team.name} · ${v.seriesShort} · season ${v.year}</span></div>
+        <dl><div><dt>Budget</dt><dd class="${v.hq.money < 0 ? 'neg' : ''}">${v.hq.moneyText}</dd></div><div><dt>Reputation</dt><dd>${v.rep}</dd></div><div><dt>Fans</dt><dd>${fans}</dd></div></dl></header>`;
+    const stats = `<div class="cw-stats">${[['Races', v.races], ['Wins', v.wins], ['Podiums', v.podiums], ['Titles', v.titles]].map(([k, n]) => `<div><b>${n}</b><span>${k}</span></div>`).join('')}</div>`;
     const last = v.last ? `<p class="cr-last">Last race: <b>P${v.last.pos > 8 ? '—' : v.last.pos}</b> (target P${v.last.goal}) · reputation ${v.last.delta >= 0 ? '+' : ''}${v.last.delta}${v.last.fans ? ` · +${v.last.fans.toLocaleString('en')} fans` : ''}${v.last.money != null ? ` · <b class="${v.last.money < 0 ? 'neg' : 'pos'}">${v.last.money >= 0 ? '+' : ''}${fmtK(v.last.money)}</b>` : ''}</p>` : '';
     // team HQ: car development, sponsors, money
     const hq = v.hq;
@@ -942,27 +948,33 @@ export class UI {
     const inbox = v.inbox && v.inbox.length ? `<h3>Inbox${v.unread ? ` <small class="cr-unread">${v.unread} new</small>` : ''}</h3><div class="cr-inbox">${v.inbox.map((m) => `<div class="cr-msg k-${m.kind}${m.unread ? ' unread' : ''}"><small>${ICON[m.kind] || ''} · ${esc(m.from)}</small><b>${esc(m.title)}</b><span>${esc(m.text)}</span></div>`).join('')}</div>` : '';
     const badges = v.badges && v.badges.length ? `<h3>Milestones</h3><div class="cr-badges">${v.badges.map((b) => `<span class="cr-badge">★ ${b}</span>`).join('')}</div>` : '';
     const plan = v.plan;
-    const weekend = plan ? `${plan.event ? `<div class="cr-event"><small>WEEKEND EVENT</small><b>${plan.event.title}</b><span>${plan.event.text}</span></div>` : ''}
-      <ul class="cr-goals pre">${plan.goals.map((g, k) => `<li class="${k ? '' : 'main'}"><i>${k ? '◇' : '◆'}</i>${esc(g)}</li>`).join('')}</ul>
-      ${plan.brief ? `<p class="cr-brief"><small>${esc(v.engineer)} on the radio</small>“${esc(plan.brief)}”</p>` : ''}` : '';
+    const wk = v.weekend;
+    const goals = plan ? `<section class="cw-sec"><h3>Goals for the final</h3>${plan.event ? `<div class="cr-event"><small>WEEKEND EVENT</small><b>${plan.event.title}</b><span>${plan.event.text}</span></div>` : ''}
+      <ul class="cr-goals pre">${plan.goals.map((g, k) => `<li class="${k ? '' : 'main'}"><i>${k ? '◇' : '◆'}</i>${esc(g)}</li>`).join('')}</ul></section>` : '';
+    const brief = plan && plan.brief ? `<p class="cr-brief"><small>${esc(v.engineer)} on the radio</small>“${esc(plan.brief)}”</p>` : '';
     const cal = `<div class="cr-cal">${v.calendar.map((r, k) => `<div class="${r.done ? 'done' : k === v.round ? 'next' : ''}"><small>R${k + 1}</small><b>${r.track}</b><span>${W[r.weather] || r.weather}</span>${r.podium ? `<em>${r.podium[0]}</em>` : ''}</div>`).join('')}</div>`;
     const table = `<table class="res-table cr-table"><thead><tr><th>Pos</th><th>Driver</th><th>Wins</th><th>Pts</th></tr></thead><tbody>${v.drivers.map((d, k) => `<tr class="${d.player ? 'me' : ''}"><td>${k + 1}</td><td class="c-drv"><i style="background:${d.color}"></i>${d.code} <span>${esc(d.name)}</span></td><td>${d.wins}</td><td>${d.pts}</td></tr>`).join('') || '<tr><td colspan="4">No races yet</td></tr>'}</tbody></table>`;
     let main;
     if (!v.done) {
-      main = `<div class="cr-next"><small>ROUND ${v.round + 1} / ${v.rounds}</small><b>${v.next.track}</b><span>${W[(plan && plan.event && plan.event.weather) || v.next.weather] || v.next.weather} · ${v.seriesShort} · team target <b>P${v.goal}</b></span></div>${weekend}${last}
-        <div class="menu cr-actions"><button class="btn primary" data-act="crRace">Race</button><button class="btn" data-act="crBack">Back</button></div>`;
+      const line = `<ol class="cw-line">${wk.heats.map((h) => `<li class="${h.done ? 'done' : h.now ? 'now' : ''}"><small>${h.done ? `${h.pos} · +${h.pts} pts` : `${wk.laps} laps`}</small><b>${h.name}</b><span>${h.text}</span></li>`).join('')}</ol>`;
+      const lastHeat = wk.last ? `<div class="cw-last">${wk.last.rows.map((r) => `<span class="${r.me ? 'me' : ''}" style="--tc:${r.color}"><i>${r.pos}</i>${r.code}<em>+${r.pts}</em></span>`).join('')}</div>` : '';
+      const JI = { repair: '<path d="M21 6.5a5 5 0 0 1-6.6 5L7 19a2.1 2.1 0 0 1-3-3l7.5-7.4a5 5 0 0 1 6-6.6l-3 3 .5 2.5 2.5.5z"/>', engine: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', setup: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>' };
+      const jobs = wk.heat ? `<section class="cw-sec"><h3>One job for the crew${wk.carry > 3 ? ` <em>car damage ${wk.carry} %</em>` : ''}</h3><div class="cw-jobs">${wk.jobs.map((j) => `<button data-act="crPick" data-k="job" data-v="${j.id}" class="${wk.job === j.id ? 'on' : ''}" aria-pressed="${wk.job === j.id}" ${j.off ? 'disabled' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${JI[j.id]}</svg><b>${j.name}</b><span>${j.off ? 'No damage to repair' : j.text}</span></button>`).join('')}</div></section>` : '';
+      const tyres = `<section class="cw-sec"><h3>Tyres</h3><div class="cw-tyres">${wk.tyres.map((t) => `<button data-act="crPick" data-k="tyre" data-v="${t.id}" class="${wk.tyre === t.id ? 'on' : ''}" aria-pressed="${wk.tyre === t.id}" style="--c:${t.color}"><i></i><b>${t.label}</b><span>${t.text}</span></button>`).join('')}</div></section>`;
+      main = `${line}${lastHeat}${jobs}${tyres}`;
+      this.crBar = `<div class="cw-bar"><button class="btn" data-act="crBack">Main menu</button><span>Grid <b>P${wk.slot}</b> · flashbacks <b>${wk.flashbacks}/${wk.flashMax}</b></span><button class="btn primary" data-act="crRace">Start ${wk.name.toLowerCase()}</button></div>`;
     } else {
       const me = v.drivers.findIndex((d) => d.player) + 1;
       main = `<div class="cr-next cr-end"><small>SEASON ${v.year} COMPLETE</small><b>Championship P${me}${me === 1 ? ' — CHAMPION' : ''}</b><span>${hq.license ? `Licence for ${hq.nextSeries}!` : hq.nextSeries ? 'Finish top 3 for the licence to move up.' : 'Top of the sport.'}</span></div>${last}
         <h3>Offers for season ${v.year + 1}</h3>
-        <div class="cr-offers">${hq.nextSeries ? `<button class="cr-offer" data-act="crSeason" data-v="up" ${hq.moveUp.ok ? '' : 'disabled'}><b>Move up: ${hq.nextSeries}</b><span>${hq.moveUp.ok ? `entry fee ${fmtK(hq.moveUp.fee)} · a new car to develop` : hq.moveUp.why}</span><em>Go</em></button>` : ''}<button class="cr-offer" data-act="crSeason" data-v="stay"><b>Another season in ${v.seriesShort}</b><span>keep the car and its development</span><em>Stay</em></button></div>
-        <div class="menu cr-actions"><button class="btn" data-act="crBack">Back</button></div>`;
+        <div class="cr-offers">${hq.nextSeries ? `<button class="cr-offer" data-act="crSeason" data-v="up" ${hq.moveUp.ok ? '' : 'disabled'}><b>Move up: ${hq.nextSeries}</b><span>${hq.moveUp.ok ? `entry fee ${fmtK(hq.moveUp.fee)} · a new car to develop` : hq.moveUp.why}</span><em>Go</em></button>` : ''}<button class="cr-offer" data-act="crSeason" data-v="stay"><b>Another season in ${v.seriesShort}</b><span>keep the car and its development</span><em>Stay</em></button></div>`;
+      this.crBar = '<div class="cw-bar"><button class="btn" data-act="crBack">Main menu</button></div>';
     }
     const hist = v.history.length ? `<h3>History</h3><div class="cr-hist">${v.history.map((h) => `<div><small>S${h.year}</small> ${h.series} · ${h.team} · <b>P${h.pos}</b> (${h.pts} pts)</div>`).join('')}</div>` : '';
 
     // ---- tabs: overview, car, HQ, sponsors, season, inbox
     const tab = this.crTab || 'home';
-    const tabs = [['home', 'Overview'], ['car', 'Car'], ['hq', 'HQ'], ['spons', 'Sponsors'], ['season', 'Season'], ['inbox', `Inbox${v.unread ? ` <i class="cr-dot">${v.unread}</i>` : ''}`]];
+    const tabs = [['home', 'Weekend'], ['car', 'Car'], ['hq', 'HQ'], ['spons', 'Sponsors'], ['season', 'Season'], ['inbox', `Inbox${v.unread ? ` <i class="cr-dot">${v.unread}</i>` : ''}`]];
     const tabBar = `<nav class="cr-tabs" role="tablist">${tabs.map(([id, label]) => `<button role="tab" data-act="crTab" data-v="${id}" class="${tab === id ? 'on' : ''}" aria-selected="${tab === id}">${label}</button>`).join('')}</nav>`;
 
     // car view: a top-down drawing of the car / kart, tap a part to see it (car diagram + part panel)
@@ -1029,16 +1041,18 @@ export class UI {
       if (!P.types.some((t) => t.project) && hq.money >= cheapest) todo.push(['car', 'Design a new part', 'Tap a part on the car: a better one arrives after a race or two.']);
       if (hq.money >= 35 && !hq.builders && hq.buildings.every((b) => !b.level)) todo.push(['hq', 'Build your first facility', 'The commercial office pays for itself: sponsors pay more.']);
     }
-    const nextSteps = todo.length ? `<div class="cr-todo"><small>WHAT NOW?</small>${todo.slice(0, 3).map(([tab, t, why], k) => `<button class="cr-todo-i" data-act="crTab" data-v="${tab}"><i>${k + 1}</i><b>${t}</b><span>${why}</span></button>`).join('')}<p>Then press <b>Race</b> below.</p></div>` : '';
+    const nextSteps = todo.length ? `<div class="cr-todo"><small>WHAT NOW?</small>${todo.slice(0, 3).map(([tab, t, why], k) => `<button class="cr-todo-i" data-act="crTab" data-v="${tab}"><i>${k + 1}</i><b>${t}</b><span>${why}</span></button>`).join('')}</div>` : '';
     const panes = {
-      home: `${chapter}${nextSteps}${main}${rival}`,
+      home: `${main}${goals}${brief}${wk && wk.heat ? '' : nextSteps}${wk && wk.heat ? '' : last}${rival}`,
       car: carTab,
       hq: hqTab,
       spons: sponsors,
-      season: `${cal}${table}${badges}${hist}<button class="btn danger cr-retire" data-act="crRetire">${v.confirmRetire ? 'Really delete this career?' : 'Retire (delete career)'}</button>`,
+      season: `${chapter}${stats}${cal}${table}${badges}${hist}<button class="btn danger cr-retire" data-act="crRetire">${v.confirmRetire ? 'Really delete this career?' : 'Retire (delete career)'}</button>`,
       inbox: inbox || '<p class="cr-none">No messages.</p>',
     };
-    this.el.crBody.innerHTML = `${card}${tabBar}<div class="cr-pane">${panes[tab]}</div>`;
+    const o = v.outline, wet = wk && wk.weather;
+    const poster = !v.done && o ? `<aside class="cw-poster"><svg viewBox="-4 -4 108 108" aria-hidden="true"><path d="${o.d}"/><circle cx="${o.start[0]}" cy="${o.start[1]}" r="3"/></svg><div><small>Round ${v.round + 1} of ${v.rounds} · ${W[wet] || wet}</small><b>${v.next.track}</b><span>${wk.heat ? `Service break, next: ${wk.name}` : `Next: ${wk.name}`}</span></div></aside>` : '';
+    this.el.crBody.innerHTML = `${card}${tabBar}<div class="cr-pane">${panes[tab]}</div>${this.crBar}${poster}`;
   }
 
   /** Skins screen: car paint, driver (helmet, suit) and wheels. v: { skin (null = team livery), team, owner } */

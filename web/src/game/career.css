@@ -1,0 +1,94 @@
+/* Career: a full-height sheet on the left, your car in its pit box live on the right. Same plates, hairlines and red as
+   the rest of the game; the team colour only marks what belongs to your team. */
+.gx .screen.career { padding: 0; justify-content: flex-start; align-items: stretch; background: linear-gradient(90deg, rgba(8, 8, 11, .55) 0%, rgba(8, 8, 11, 0) 75%); overflow: hidden; }
+.gx .screen.career .cr-panel { width: min(100%, clamp(540px, 54vw, 860px)); max-height: none; height: 100%; padding: 0; border: 0; border-radius: 0; border-right: 1px solid var(--line); background: rgba(14, 14, 19, .95); overflow: hidden; clip-path: none; }
+.gx .cw-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+.career .cr-body { height: 100%; display: flex; flex-direction: column; }
+.career .cr-pane, .career .cw-new { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 20px clamp(16px, 2.4vw, 32px) 28px; scrollbar-width: thin; scrollbar-color: #33343f transparent; align-content: start; gap: 14px; }
+
+/* header: number, name, three figures */
+.cw-head { flex: none; display: flex; align-items: center; gap: 16px; padding: 18px clamp(16px, 2.4vw, 32px) 14px; box-shadow: inset 0 4px 0 var(--tc); }
+.cw-num { font-size: 46px; font-weight: 800; letter-spacing: -.05em; line-height: 1; font-variant-numeric: tabular-nums; }
+.cw-who { flex: 1; min-width: 0; display: grid; gap: 2px; } .cw-who b { font-size: 20px; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cw-who span { font-size: 12.5px; color: var(--muted); }
+.cw-head dl { display: flex; gap: 22px; margin: 0; } .cw-head dt { font-size: 11px; color: var(--muted); } .cw-head dd { margin: 0; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cw-head .neg { color: #ff6b5b; }
+
+.gx .career .cr-tabs { flex: none; position: static; margin: 0; padding: 0 clamp(8px, 1.8vw, 24px); background: transparent; }
+.gx .career .cr-tabs button { flex: 0 0 auto; padding: 11px 12px 10px; font-size: 13.5px; }
+
+/* the weekend: heats in order, the next one white */
+.cw-line { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.cw-line li { display: grid; gap: 3px; align-content: start; padding: 12px 14px 14px; background: var(--plate2); border-radius: var(--r-s); }
+.cw-line small { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; } .cw-line b { font-size: 19px; letter-spacing: -.02em; } .cw-line span { font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.cw-line .now { background: #fff; color: #0e0e13; box-shadow: inset 0 -3px 0 var(--sig); } .cw-line .now small, .cw-line .now span { color: #50515d; }
+.cw-line .done { background: transparent; box-shadow: inset 0 0 0 1px var(--line); } .cw-line .done small { color: #5fd38a; font-weight: 600; }
+.cw-last { display: flex; flex-wrap: wrap; gap: 4px; }
+.cw-last span { flex: 1 1 76px; display: flex; gap: 6px; align-items: baseline; padding: 6px 8px; font-size: 13px; font-weight: 600; background: var(--plate); border-left: 3px solid var(--tc); }
+.cw-last i, .cw-last em { font-style: normal; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; } .cw-last em { margin-left: auto; font-size: 12px; }
+.cw-last .me { background: #fff; color: #0e0e13; } .cw-last .me i, .cw-last .me em { color: #50515d; }
+
+.cw-sec { display: grid; gap: 8px; }
+.gx .career .cr-pane h3 { display: flex; justify-content: space-between; gap: 12px; margin: 6px 0 0; padding: 0; border: 0; font-family: var(--font); font-size: 15px; font-weight: 700; letter-spacing: -.01em; text-transform: none; color: #fff; }
+.gx .career .cr-pane h3 em { font-style: normal; font-weight: 600; font-size: 13px; color: var(--accent2); }
+.cw-jobs, .cw-tyres { display: grid; gap: 6px; }
+.cw-jobs { grid-template-columns: repeat(3, minmax(0, 1fr)); } .cw-tyres { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.cw-jobs button, .cw-tyres button { display: grid; gap: 4px; align-content: start; text-align: left; padding: 12px; color: #fff; background: var(--plate2); border: 0; border-radius: var(--r-s); font: inherit; cursor: pointer; transition: background .15s; }
+.cw-jobs button:hover, .cw-tyres button:hover { background: #262630; }
+.cw-jobs b, .cw-tyres b { font-size: 14px; letter-spacing: -.01em; } .cw-jobs span, .cw-tyres span { font-size: 12px; line-height: 1.35; color: var(--muted); }
+.cw-jobs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; margin-bottom: 4px; }
+.cw-jobs button.on, .cw-tyres button.on { background: #fff; color: #0e0e13; } .cw-jobs .on span, .cw-tyres .on span { color: #50515d; }
+.cw-jobs button:disabled { opacity: .45; cursor: default; background: var(--plate2); }
+.cw-tyres i { width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle, #6f747e 0 26%, #17181b 27% 48%, var(--c) 49% 60%, #17181b 61%); box-shadow: 0 0 0 1px rgba(255, 255, 255, .14); margin-bottom: 4px; }
+
+/* action bar */
+.cw-bar { flex: none; display: flex; align-items: center; gap: 14px; padding: 12px clamp(16px, 2.4vw, 32px) max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: #101016; }
+.cw-bar span { flex: 1; text-align: right; font-size: 13px; color: var(--muted); } .cw-bar span b { color: #fff; }
+.gx .cw-bar .btn { padding: 13px 18px; margin: 0; width: auto; } .gx .cw-bar .btn.primary { padding: 13px 30px; font-size: 16px; font-weight: 700; margin-left: auto; } .cw-bar span + .btn.primary { margin-left: 0 !important; }
+
+/* circuit poster over the live garage */
+.cw-poster { position: absolute; right: clamp(16px, 3vw, 44px); bottom: clamp(16px, 4vh, 36px); display: flex; align-items: center; gap: 18px; text-align: right; flex-direction: row-reverse; pointer-events: none; text-shadow: 0 1px 12px rgba(0, 0, 0, .55); }
+.cw-poster svg { width: 104px; height: 104px; overflow: visible; } .cw-poster path { fill: none; stroke: #fff; stroke-width: 3.4; stroke-linejoin: round; } .cw-poster circle { fill: var(--sig); }
+.cw-poster div { display: grid; gap: 2px; } .cw-poster small, .cw-poster span { font-size: 13px; color: #fff; } .cw-poster b { font-size: clamp(24px, 2.6vw, 38px); font-weight: 800; letter-spacing: -.03em; line-height: 1.05; }
+
+/* the other tabs in the same look */
+.career .cr-pane .cr-event { margin: 0; border-left: 0; box-shadow: inset 3px 0 0 var(--accent2); } .career .cr-event small { color: var(--accent2); font-family: var(--font); letter-spacing: .02em; }
+.career .cr-event b, .career .cr-rival b { text-transform: none; letter-spacing: -.02em; }
+.career .cr-goals { margin: 0; } .career .cr-brief { margin: 0; padding-left: 14px; border-left: 2px solid var(--line); font-style: normal; color: #d7d9e2; font-size: 14px; } .career .cr-brief small { font-family: var(--font); text-transform: none; letter-spacing: 0; font-size: 12.5px; }
+.career .cr-todo { border-left: 0; padding: 14px; } .career .cr-todo > small, .career .cr-rival small, .career .cr-msg small, .career .cr-sponsors > small { font-family: var(--font); letter-spacing: .02em; font-size: 12px; }
+.career .cr-rival { margin: 0; border-right: 0; box-shadow: inset 3px 0 0 var(--tc) !important; } .career .cr-rival em { font-family: var(--font); letter-spacing: -.03em; }
+.career .cr-chapter { margin: 0; } .career .cr-chapter b { font-family: var(--font); letter-spacing: -.01em; text-transform: none; font-size: 17px; color: #fff; }
+.career .cr-inbox { max-height: none; gap: 4px; } .career .cr-cal { margin: 0; } .career .cr-last { margin: 0; font-family: var(--font); font-size: 13px; }
+.career .cr-carsvg, .career .cr-hqmap { background: #15151c; border: 0; }
+.career .cr-retire { justify-self: start; width: auto; }
+.cw-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .cw-stats div { display: grid; padding: 12px 14px; background: var(--plate2); border-radius: var(--r-s); } .cw-stats b { font-size: 26px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; } .cw-stats span { font-size: 12.5px; color: var(--muted); }
+
+/* new career */
+.cw-new { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center !important; gap: 20px !important; } .cw-new > small { color: var(--muted); font-size: 13px; }
+.gx .cw-new h3 { margin: 0; padding: 0; border: 0; color: #fff; font-size: clamp(32px, 4.4vw, 58px); font-weight: 800; line-height: 1; letter-spacing: -.045em; text-transform: none; }
+.cw-new p { margin: 0; max-width: 54ch; color: #b9bbc7; line-height: 1.55; } .cw-new p b { color: #fff; } .cw-new .cr-form { max-width: 520px; margin: 0; }
+.cw-ladder { list-style: none; display: flex; margin: 0; padding: 0; max-width: 520px; } .cw-ladder li { flex: 1; padding-top: 10px; border-top: 3px solid #33343f; font-size: 13.5px; color: var(--muted); } .cw-ladder li:first-child { border-color: var(--sig); color: #fff; }
+
+/* result of a heat on the results screen */
+.cr-heatres { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; align-items: center; padding: 12px 16px; background: var(--plate2); border-radius: var(--r-s); font-size: 14px; } .cr-heatres > b { grid-row: 1 / 3; font-size: 34px; font-weight: 800; letter-spacing: -.04em; } .cr-heatres span + span { color: var(--muted); }
+
+@media (max-width: 900px), (max-aspect-ratio: 11/10) {
+  .gx .screen.career .cr-panel { width: 100%; border: 0; background: rgba(14, 14, 19, .9); } .cw-poster { display: none; }
+}
+@media (max-width: 600px) {
+  .cw-head { gap: 12px; flex-wrap: wrap; } .cw-num { font-size: 34px; } .cw-head dl { width: 100%; justify-content: space-between; }
+  .cw-line { grid-auto-flow: row; } .cw-jobs { grid-template-columns: 1fr; } .cw-tyres { grid-template-columns: repeat(3, 1fr); }
+  .cw-bar { flex-wrap: wrap; } .cw-bar span { order: -1; flex: 1 0 100%; text-align: left; } .gx .cw-bar .btn.primary { flex: 1; }
+}
+@media (max-height: 480px) {
+  .cw-head { padding-top: 10px; padding-bottom: 6px; } .cw-num { font-size: 28px; } .cw-who b { font-size: 16px; } .cw-head dd { font-size: 15px; } .cw-head dt { font-size: 10.5px; }
+  .gx .career .cr-tabs button { padding: 7px 10px; } .career .cr-pane { padding-top: 10px; } .cw-bar { padding-top: 7px; padding-bottom: 7px; } .gx .cw-bar .btn, .gx .cw-bar .btn.primary { padding: 9px 18px; }
+  .cw-new { gap: 10px !important; align-content: start !important; } .gx .cw-new h3 { font-size: 26px; }
+}
+
+.career .cr-form label { font-family: var(--font); font-size: 12.5px; letter-spacing: 0; text-transform: none; }
+.career .cr-carsvg text, .career .cr-spot text.l { font-family: var(--font); text-transform: none; letter-spacing: 0; }
+@media (max-height: 480px) {
+  .cw-line li { padding: 7px 12px 9px; gap: 0; } .cw-line span { display: none; } .cw-line b { font-size: 16px; } .career .cr-pane { gap: 10px; }
+  .cw-jobs button, .cw-tyres button { padding: 8px 10px; } .cw-jobs svg { display: none; } .cw-tyres button { grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; } .cw-tyres i { width: 26px; height: 26px; margin: 0; } .cw-tyres span { display: none; }
+}
+.career .cr-form { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } .career .cr-form input { width: 100%; min-width: 0; box-sizing: border-box; }

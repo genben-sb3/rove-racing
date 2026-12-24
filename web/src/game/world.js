@@ -5,6 +5,7 @@ import { PIT, CURB_W } from './track.js';
 import { TEAMS, GRID_SIZE, GAME_TITLE } from './config.js';
 import { mulberry32 } from './util.js';
 import { Grandstands } from './stands.js';
+import { PitLane } from './pitlane.js';
 import { createNature } from './nature.js';
 import { drawEmblemShape } from './emblems.js';
 
@@ -152,32 +153,6 @@ function makeTextures(theme) {
       for (let i = 0; i < 16; i++) { ctx.fillStyle = i % 3 ? '#27394d' : '#3f6285'; ctx.fillRect(i * 32 + 2, 6, 28, h - 12); }
     }),
   };
-}
-
-function garageTexture(team, idx, wall = '#d3d7de') {
-  return canvasTex(1024, 192, (ctx, w, h) => {
-    ctx.fillStyle = wall; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = team.color; ctx.fillRect(0, 0, w, 54);
-    ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(0, 54, w, 5);
-    ctx.fillStyle = team.accent; ctx.fillRect(0, 48, w, 6);
-    ctx.fillStyle = '#fff';
-    ctx.font = 'italic 900 38px "Arial Black", Arial, sans-serif';
-    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
-    ctx.fillText(team.name.toUpperCase(), 100, 28);
-    const layer = document.createElement('canvas'); layer.width = layer.height = 64;
-    const lc = layer.getContext('2d'); lc.fillStyle = '#fff'; drawEmblemShape(lc, team.emblem, 32, 32, 22);
-    ctx.drawImage(layer, 28, -5);
-    for (let k = 0; k < 2; k++) {
-      const x = 90 + k * 450;
-      const g = ctx.createLinearGradient(0, 70, 0, h);
-      g.addColorStop(0, '#0d0f14'); g.addColorStop(1, '#2b303a');
-      ctx.fillStyle = g; ctx.fillRect(x, 72, 400, h - 72);
-      ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(x, 72, 400, 4);
-      ctx.fillStyle = team.color; ctx.fillRect(x + 150, h - 22, 100, 6);
-    }
-    ctx.fillStyle = '#10131a'; ctx.font = '900 44px Arial'; ctx.textAlign = 'center';
-    ctx.fillText(String(idx + 1), 40, 140);
-  }, { repeat: false });
 }
 
 // ------------------------------------------------------------ geometry utils
@@ -761,35 +736,8 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
     g.rotateY(p.heading + rot); g.translate(p.x, y + p.y, p.z);
     return g;
   };
-  const wallLat = hw[0] + (PIT.wallA + PIT.wallB) / 2;
-  const pitWallMesh = new THREE.Mesh(boxAt(PIT.wallB - PIT.wallA, 1.0, PIT.u2 - PIT.u1, (PIT.u1 + PIT.u2) / 2, wallLat, 0.5), new THREE.MeshStandardMaterial({ map: T.concrete, color: '#e6e6e6' }));
-  pitWallMesh.receiveShadow = true; pitWallMesh.castShadow = true; root.add(pitWallMesh);
-  const wallTop = new THREE.Mesh(boxAt(PIT.wallB - PIT.wallA + 0.1, 0.12, PIT.u2 - PIT.u1, (PIT.u1 + PIT.u2) / 2, wallLat, 1.04), new THREE.MeshStandardMaterial({ color: '#c3c7cf', roughness: 0.7 }));
-  root.add(wallTop);
-
+  const pits = new PitLane(root, track, { theme, kart });
   const garageLat = hw[0] + PIT.gap + PIT.width + 1.5 + 5.5;
-  const bays = TEAMS.length;
-  const bayLen = (2 * PIT.boxU) / bays;
-  TEAMS.forEach((team, k) => {
-    const u = -PIT.boxU + bayLen * (k + 0.5);
-    const gw = kart ? 7 : 11, gh = kart ? 3.4 : 5.6;   // kart paddock boxes are smaller
-    const g = new THREE.BoxGeometry(gw, gh, bayLen - 0.2);
-    const p = track.pointAt(u, garageLat - (kart ? 2 : 0));
-    const front = new THREE.MeshStandardMaterial({ map: garageTexture(team, k, theme.wall), roughness: 0.7 });
-    const side = new THREE.MeshStandardMaterial({ color: theme.building, roughness: 0.85 });
-    const m = new THREE.Mesh(g, [front, side, new THREE.MeshStandardMaterial({ color: theme.roof }), side, side, side]);
-    m.position.set(p.x, gh / 2 + p.y, p.z); m.rotation.y = p.heading;
-    m.castShadow = true; m.receiveShadow = true;
-    root.add(m);
-    // painted pit box on the lane
-    const bm = new THREE.Mesh(new THREE.PlaneGeometry(9, 2.4), new THREE.MeshBasicMaterial({ color: team.color, transparent: true, opacity: 0.9, polygonOffset: true, polygonOffsetFactor: -20, polygonOffsetUnits: -20 }));
-    bm.rotation.order = 'YXZ'; bm.rotation.x = -Math.PI / 2;
-    place(bm, u, hw[0] + PIT.gap + PIT.width - 2.2, 0.05, Math.PI / 2);
-    root.add(bm);
-    // pit-wall stand
-    const stand = new THREE.Mesh(boxAt(0.9, 1.5, 2.2, u, wallLat, 1.4), new THREE.MeshStandardMaterial({ color: team.color, roughness: 0.5 }));
-    stand.castShadow = true; root.add(stand);
-  });
   // race control tower behind the garages
   const towerLat = garageLat + 17;
   const towerMats = [new THREE.MeshStandardMaterial({ map: T.glass, roughness: 0.2, metalness: 0.4 }), ...Array(5).fill(0).map(() => new THREE.MeshStandardMaterial({ color: theme.tower, roughness: 0.8 }))];
@@ -1042,7 +990,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
   // ---------------------------------------------------------------- API
   const shadowTarget = new THREE.Vector3();
   return {
-    root, sun, sunDir, startLights, stands: grand.list, groundAt, fogZones,
+    root, sun, sunDir, startLights, stands: grand.list, pits, groundAt, fogZones,
     /** 'day' | 'sunset': re-tints sun, sky, fog and clouds. */
     /** rain 0..1, wet 0..1 (average track wetness): grey sky, dim light, closer fog, glossy dark asphalt. */
     setRain(rain, wet) {
@@ -1105,7 +1053,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
     },
     dispose() {
       scene.remove(root);
-      nature.dispose(); grand.dispose();
+      nature.dispose(); grand.dispose(); pits.dispose();
       if (envRT) envRT.dispose();
       if (pmrem) pmrem.dispose();
       envGround.geometry.dispose(); envGround.material.dispose(); envSky.geometry.dispose();

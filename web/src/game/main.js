@@ -33,6 +33,7 @@ import { initOwner, isOwner } from './owner.js';
 import { SKIN_PRESETS, SIGNATURE_SKIN, cleanSkin } from './skins.js';
 import { DEFAULT_SETUP, clampSetup } from './setup.js';
 import { autoSetup, aiQualifying, conditionsFor } from './autosetup.js';
+import { isFinal, HEAT_POINTS } from './heats.js';
 import { weekendChoice, loadCareer, newCareer, clearCareer, careerRaceSettings, recordCareerRace, careerView, nextSeason, markRead, saveCareer, SERIES } from './career.js';
 import { signSponsor, LADDER } from './manager.js';
 import { startDesign, fitPart, repairPart, scrapPart } from './parts.js';
@@ -554,6 +555,7 @@ export function createGame(container) {
   const laterInRace = (fn, ms) => { const seq = raceSeq; setTimeout(() => { if (seq === raceSeq && !disposed) fn(); }, ms); };
 
   function startRace(rs = null) {
+    garage = false;
     newRaceSeq();
     audio.init();
     audio.setMuted(!settings.sound);
@@ -1097,18 +1099,39 @@ export function createGame(container) {
   }
 
   // ------------------------------------------------------------------ career
+  let garage = false;          // the career screens show the car in its pit box
+  /** Put the next round's circuit up and park the cars in front of their garages. */
+  function enterGarage() {
+    const c = loadCareer(), tid = c && !c.champ.done ? c.champ.calendar[c.champ.round].track : track.id;
+    if (state !== 'title') quitToTitle(true);
+    if (c) careerRun = true;
+    if (tid !== track.id) loadTrack(tid);
+    const rs = raceSettings(); if (c) rs.teamId = c.teamId;
+    setupRace(rs);
+    race.cars.forEach((car) => { const s = world.pits.spot(car.team.id); car.place(s.x, s.z, s.heading); car.q = track.query(s.x, s.z, -1, car.q); car.y = car.q.h || s.y; });
+    garage = true; rig.pos.set(0, 0, 0);
+  }
+  function leaveGarage() { garage = false; rig.pos.set(0, 0, 0); }
   let careerRun = false;       // the current / next race is a career round
   let retireArmed = false;
+  /** The loaded circuit as an SVG path in a 100 x 100 box, for the career's weekend header. */
+  function trackOutline() {
+    let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; const { cx, cz, N } = track;
+    for (let i = 0; i < N; i++) { x0 = Math.min(x0, cx[i]); x1 = Math.max(x1, cx[i]); z0 = Math.min(z0, cz[i]); z1 = Math.max(z1, cz[i]); }
+    const k = 92 / Math.max(x1 - x0, z1 - z0), P = (i) => `${(50 + (cx[i] - (x0 + x1) / 2) * k).toFixed(1)} ${(50 + (cz[i] - (z0 + z1) / 2) * k).toFixed(1)}`;
+    let d = `M${P(0)}`; for (let i = 6; i < N; i += 6) d += `L${P(i)}`;
+    return { d: `${d}Z`, start: P(0).split(' ') };
+  }
   function renderCareer() {
     const c = loadCareer();
-    ui.renderCareer(c ? { ...careerView(c), confirmRetire: retireArmed } : null);
+    ui.renderCareer(c ? { ...careerView(c), confirmRetire: retireArmed, outline: trackOutline() } : null);
     if (c) markRead(c);   // shown once as new, then read
   }
   function careerAction(act, v = {}) {
     audio.init();
-    if (act === 'open') { retireArmed = false; renderCareer(); ui.show('career'); return; }
-    if (act === 'back') { retireArmed = false; careerRun = false; if (state !== 'title') quitToTitle(); else ui.show('title'); return; }
-    if (act === 'start') { newCareer({ name: v.name || settings.netName, num: v.num }); renderCareer(); return; }
+    if (act === 'open') { retireArmed = false; enterGarage(); renderCareer(); ui.show('career'); return; }
+    if (act === 'back') { retireArmed = false; careerRun = false; leaveGarage(); if (settings.track !== track.id) loadTrack(settings.track); quitToTitle(); return; }
+    if (act === 'start') { newCareer({ name: v.name || settings.netName, num: v.num }); enterGarage(); renderCareer(); return; }
     if (act === 'race') { careerRun = true; beginRace(); return; }
     if (act === 'choice') { const c = loadCareer(); if (c) { weekendChoice(c, v.k, v.v); renderCareer(); } return; }
     // team HQ: sponsors, car development, the next season
@@ -1128,10 +1151,10 @@ export function createGame(container) {
       renderCareer();
       return;
     }
-    if (act === 'season') { const c = loadCareer(); if (c && c.champ.done) { nextSeasonFor(c, v.up); renderCareer(); } return; }
+    if (act === 'season') { const c = loadCareer(); if (c && c.champ.done) { nextSeasonFor(c, v.up); enterGarage(); renderCareer(); } return; }
     if (act === 'retire') {
       if (!retireArmed) { retireArmed = true; renderCareer(); return; }
-      clearCareer(); retireArmed = false; careerRun = false; renderCareer();
+      clearCareer(); retireArmed = false; careerRun = false; enterGarage(); renderCareer();
     }
   }
   function nextSeasonFor(c, up) {
@@ -1310,6 +1333,8 @@ export function createGame(container) {
     if (me.finished && me.pos <= 3) st.podiums++;
     if (me.finished && (!prevPos || me.pos < prevPos)) st.bestPos[level] = me.pos;
     if (!flags.cheated) saveStats(st);
+    const heat = careerRace && !flags.cheated && !!loadCareer() && !isFinal(loadCareer());
+    if (heat) results.forEach((r, k) => { r.points = r.finished ? HEAT_POINTS[k] || 0 : 0; });
     ui.showResults(results, p, race.laps, newRecord);
     let champ = champRace ? loadChamp() : null;
     if (champ && !champ.done && champ.calendar[champ.round] === track.id && !flags.cheated) {
@@ -1334,7 +1359,7 @@ export function createGame(container) {
         if (info.seasonOver) ui.toast(`Season over: championship P${info.champPos}`, 'good', 3500);
       }
       if (cr) { renderChamp(cr.champ); ui.el.champTable.hidden = false; }
-      ui.setText(ui.el.againBtn, 'Career');
+      ui.setText(ui.el.againBtn, heat ? 'Service break' : 'Career');
     }
     const rows = cornerRows();
     ui.showCorners(rows);
@@ -1732,6 +1757,11 @@ export function createGame(container) {
           focus.x = p.x; focus.y = p.y || 0; focus.z = p.z;
           break;
         }
+        if (garage) {   // career: the player's car in its pit box, seen from the lane
+          rig.updateGarage(dt, world.pits.spot(p.team.id), track.vehicle === 'kart');
+          focus.x = p.x; focus.y = p.y || 0; focus.z = p.z;
+          break;
+        }
         rig.updateOrbit(dt, gridCenter, 40);
         focus.x = gridCenter.x; focus.y = gridCenter.y || 0; focus.z = gridCenter.z;
         break;
@@ -1830,6 +1860,7 @@ export function createGame(container) {
       rainFx.update(dt, rainNow, camera, p.vx, p.vz);
       camera.updateMatrixWorld();
       world.update(dt, camera, focus);
+      world.pits.update(dt, state === 'title' ? null : race.cars, models, garage ? race.player.team.id : null, camera.position);
     }
   }
 

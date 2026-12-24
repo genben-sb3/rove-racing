@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { createGame } from "./game/main.js";
 import "./game/game.css";
+import "./game/career.css";
 
 /**
  * Thin host for the Rove Racing game. The game itself is plain JavaScript

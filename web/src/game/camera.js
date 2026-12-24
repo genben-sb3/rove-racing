@@ -65,6 +65,21 @@ export class CameraRig {
     this.setNear(0.3);
   }
 
+  /** Career garage: in front of the pit box, a slow drift; the car sits right of the centre, beside the menu. */
+  updateGarage(dt, at, kart) {
+    this.time += dt;
+    const k = kart ? 0.62 : 1, sway = Math.sin(this.time * 0.12), fx = Math.sin(at.heading), fz = Math.cos(at.heading);   // forward; left of it = (fz, -fx)
+    const wide = this.camera.aspect > 1.3, ahead = (6.6 + sway * 0.8) * k, side = (5.4 + sway * 0.5) * k;
+    this.desired.set(at.x + fx * ahead + fz * side, at.y + (1.75 + Math.sin(this.time * 0.2) * 0.15) * (kart ? 0.8 : 1), at.z + fz * ahead - fx * side);
+    // the look point moves off the car so the car is shown in the free part of the screen
+    const dx = at.x - this.desired.x, dz = at.z - this.desired.z, off = (wide ? 0.42 : 0) , lift = wide ? 0.9 : -0.6;
+    this.desiredLook.set(at.x + dz * off, at.y + lift * k, at.z - dx * off);
+    const s = this.pos.lengthSq() === 0 ? 1 : 1 - Math.exp(-3 * dt);
+    this.pos.lerp(this.desired, s); this.look.lerp(this.desiredLook, s);
+    this.camera.position.copy(this.pos); this.camera.lookAt(this.look);
+    this.setFov(46, dt); this.setNear(0.2);
+  }
+
   setFov(fov, dt) {
     const cam = this.camera;
     // widen the vertical FOV on portrait / narrow screens so the horizontal view stays usable
