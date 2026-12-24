@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { drawEmblemShape, shade } from './emblems.js';
 import { finishParams } from './skins.js';
-import { createCockpit } from './cockpit.js';
+import { createCockpit, createKartCockpit } from './cockpit.js';
 import { VEHICLE } from './config.js';
 import { gltfReady, createGltfCarModel } from './carGltf.js';
 
@@ -445,7 +445,7 @@ export function createCarModel(team, num, { isPlayer = false, skin = null, vehic
   // ---- cockpit view (player only, shown only from the driver's eyes): see cockpit.js
   const cockpitGroup = new THREE.Group();
   cockpitGroup.visible = false;
-  const cockpitRig = isPlayer ? createCockpit(skin ? { ...team, color: skin.color, accent: skin.helmetAccent } : team, { carbonMat: S.carbonMat, haloMat: S.haloMat, paintMat: wingMat, suit: skin ? skin.suit : null }) : null;
+  const cockpitRig = isPlayer ? createCockpit(skin ? { ...team, num, color: skin.color, accent: skin.helmetAccent } : { ...team, num }, { carbonMat: S.carbonMat, haloMat: S.haloMat, paintMat: wingMat, suit: skin ? skin.suit : null }) : null;
   if (cockpitRig) { cockpitGroup.add(cockpitRig.group); visual.add(cockpitGroup); }
 
   // wheels: tyre + rim spin, disc / caliper stay with the upright
@@ -727,8 +727,12 @@ function createGltfModel(team, num, { isPlayer, skin, vehicle }) {
         kartDriver = createKartModel(team, num, { isPlayer, skin, driverOnly: true });
         kartDriver.group.position.set(0, 0.02, 0.02);
         visual.add(kartDriver.group);
+        if (isPlayer) {
+          cockpitRig = createKartCockpit(skin ? { ...team, num, color: skin.color, accent: skin.accent } : { ...team, num }, { carbonMat: S.carbonMat, suit: skin ? skin.suit : null });
+          cockpitGroup = new THREE.Group(); cockpitGroup.visible = false; cockpitGroup.add(cockpitRig.group); visual.add(cockpitGroup);
+        }
       } else if (isPlayer) {
-        cockpitRig = createCockpit(skin ? { ...team, color: skin.color, accent: skin.helmetAccent } : team, { carbonMat: S.carbonMat, haloMat: S.haloMat, paintMat: S.carbonMat, suit: skin ? skin.suit : null });
+        cockpitRig = createCockpit(skin ? { ...team, num, color: skin.color, accent: skin.helmetAccent } : { ...team, num }, { carbonMat: S.carbonMat, haloMat: S.haloMat, paintMat: S.carbonMat, suit: skin ? skin.suit : null });
         cockpitGroup = new THREE.Group(); cockpitGroup.visible = false; cockpitGroup.add(cockpitRig.group); visual.add(cockpitGroup);
       }
       const blob = new THREE.Mesh(new THREE.PlaneGeometry(vehicle === 'kart' ? 1.7 : 3.2, vehicle === 'kart' ? 2.3 : 6.4), new THREE.MeshBasicMaterial({ map: S.shadowTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, opacity: 0.8 }));

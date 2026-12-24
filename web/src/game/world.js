@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PIT, CURB_W } from './track.js';
 import { TEAMS, GRID_SIZE, GAME_TITLE } from './config.js';
 import { mulberry32 } from './util.js';
+import { Grandstands } from './stands.js';
 import { createNature } from './nature.js';
 import { drawEmblemShape } from './emblems.js';
 
@@ -667,7 +668,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
       const outN = (i) => [sd * track.nx[i], 0, sd * track.nz[i]];
       // wall sections (hazard 'walls') get a tall concrete face instead of the advertising boards
       runsOf(c, (k) => !track.wallZone[(s + k) % N]).forEach(([k0, kc]) => {
-        barrierGeos.ads.push(makeStrip(track, s + k0, kc, P(bar, 0), P(bar, 1.0), inN, (i, acc) => [acc / 32, 0, 1]));
+        barrierGeos.ads.push(makeStrip(track, s + k0, kc, P(bar, 0), P(bar, 1.0), inN, (i, acc) => [(-sd * acc) / 32, 0, 1]));   // readable from the track on both sides
       });
       runsOf(c, (k) => !!track.wallZone[(s + k) % N]).forEach(([k0, kc]) => {
         barrierGeos.conc.push(makeStrip(track, s + k0, kc, P(bar, 0), P(bar, 2.6), inN, (i, acc) => [acc / 6, 0, 2.6]));
@@ -865,60 +866,6 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
     }
     return true;
   };
-  const crowdGeos = [], roofGeos = [], steelGeos = [];
-  const stands = [];
-  const addStand = (s, side, len) => {
-    const i = Math.floor((((s % length) + length) % length) / (length / N)) % N;
-    const base = (side < 0 ? barL[i] : barR[i]) + 5;
-    const out = side < 0 ? 1 : -1; // local x direction away from track
-    const tiers = 6, depth = 1.9;
-    for (let k = 0; k < tiers; k++) {
-      const h = 0.7 * (k + 1);
-      const g = new THREE.BoxGeometry(depth, h, len);
-      worldUV(g, 3.2);
-      const p = track.pointAt(s, side * (base + depth * k + depth / 2));
-      g.rotateY(p.heading); g.translate(p.x, h / 2 + p.y, p.z);
-      crowdGeos.push(g);
-    }
-    const mid = base + (tiers * depth) / 2;
-    const rg = new THREE.BoxGeometry(tiers * depth + 2, 0.35, len + 3);
-    const rp = track.pointAt(s, side * mid);
-    rg.rotateY(rp.heading); rg.translate(rp.x, 7.6 + rp.y, rp.z); roofGeos.push(rg);
-    for (const e of [-1, 1]) for (const f of [0.15, 0.95]) {
-      const pg = new THREE.BoxGeometry(0.4, 7.6, 0.4);
-      const pp = track.pointAt(s + e * (len / 2 - 1), side * (base + tiers * depth * f));
-      pg.rotateY(pp.heading); pg.translate(pp.x, 3.8 + pp.y, pp.z); steelGeos.push(pg);
-    }
-    stands.push({ s, side });
-    return out;
-  };
-  // opposite the pits on the main straight
-  addStand(-95, -1, 90); addStand(105, -1, 100);
-  // find more spots on straights with clearance
-  const candidates = [];
-  for (let s = 400; s < length - 450; s += 40) candidates.push(s);
-  candidates.sort(() => rand() - 0.5);
-  let extra = 0;
-  for (const s of candidates) {
-    if (extra >= 5) break;
-    const side = rand() < 0.5 ? -1 : 1;
-    const len = 60;
-    if (!sCurvOK(s, len / 2 + 10)) continue;
-    if (stands.some((st) => { let d = Math.abs(st.s - s); d = Math.min(d, length - d); return d < 220; })) continue;
-    const i = Math.floor(s / (length / N)) % N;
-    const p = track.pointAt(s, side * ((side < 0 ? barL[i] : barR[i]) + 16));
-    if (!clearance(p.x, p.z, 75, s)) continue;
-    addStand(s, side, len); extra++;
-  }
-  if (crowdGeos.length) {
-    const crowdMesh = new THREE.Mesh(mergeGeometries(crowdGeos), new THREE.MeshStandardMaterial({ map: T.crowd, roughness: 0.9 }));
-    crowdMesh.receiveShadow = true; crowdMesh.castShadow = true; root.add(crowdMesh);
-    const roofMesh = new THREE.Mesh(mergeGeometries(roofGeos), new THREE.MeshStandardMaterial({ color: theme.roof, roughness: 0.6 }));
-    roofMesh.castShadow = true; root.add(roofMesh);
-    const steelMesh = new THREE.Mesh(mergeGeometries(steelGeos), new THREE.MeshStandardMaterial({ color: '#6b717c', roughness: 0.5, metalness: 0.5 }));
-    root.add(steelMesh);
-  }
-
   // billboards
   const boardTex = [0, 1, 2].map((k) => canvasTex(512, 160, (ctx, w, h) => {
     const [a, ca] = SPONSORS[(k * 2) % 8], [b, cb] = SPONSORS[(k * 2 + 3) % 8];
@@ -926,6 +873,47 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
     ctx.fillStyle = '#fff'; ctx.font = 'italic 900 56px "Arial Black", Arial, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(a, w / 4, h / 2); ctx.fillText(b, (3 * w) / 4, h / 2);
   }, { repeat: false }));
+  const kartTrack = track.vehicle === 'kart';
+  const grand = new Grandstands(root, track, { crowd: T.crowd, board: boardTex, roof: theme.roof });
+  const idxOf = (s) => Math.floor((((s % length) + length) % length) / (length / N)) % N;
+  const inTunnel = (s) => hz.visual.some((z) => z.type === 'tunnel' && s > z.s0 - 90 && s < z.s1 + 90);
+  /** Distance from the centre line to the front of a stand of this length, or 0 when there is no room for it. */
+  const roomFor = (s, side, len, deep) => {
+    let base = 0;
+    for (let o = -len / 2 - 4; o <= len / 2 + 4; o += 4) {
+      const i = idxOf(s + o), u = track.sToU(track.S[i]);
+      if (Math.abs(track.curv[i]) > (kartTrack ? 0.02 : 0.009) || inTunnel(track.S[i])) return 0;
+      if (side > 0 && Math.abs(u) < (kartTrack ? 125 : 330)) return 0;   // pit lane and paddock
+      base = Math.max(base, (side < 0 ? barL[i] : barR[i]) + (kartTrack ? 3.5 : 5));
+    }
+    for (let o = -len / 2; o <= len / 2; o += 6) for (const d of [base, base + deep / 2, base + deep]) {
+      const p = track.pointAt(s + o, side * d);
+      if (theme.sea && p.z > seaZ - 70) return 0;
+      if (grand.near(p.x, p.z, 26)) return 0;
+      for (let i = 0; i < N; i += 2) {   // not on another part of the circuit
+        const need = Math.max(barL[i], barR[i]) + 3, dx = p.x - track.cx[i], dz = p.z - track.cz[i];
+        if (dx * dx + dz * dz < need * need && Math.abs(((track.S[i] - s + length * 1.5) % length) - length / 2) > len) return 0;
+        if (dx * dx + dz * dz < (need - 2) ** 2) return 0;
+      }
+    }
+    return base;
+  };
+  {
+    const tryStand = (s, side, len, rows, roof) => { const base = roomFor(s, side, len, rows * 0.95 + 2); if (base) grand.add(s, side, len, base, { rows, roof }); return !!base; };
+    // opposite the pits on the main straight, then wherever there is room: big ones with a roof, open ones in between
+    if (kartTrack) { tryStand(-30, -1, 50, 7, true); tryStand(35, -1, 50, 7, true); }
+    else { tryStand(-100, -1, 100, 12, true); tryStand(20, -1, 100, 12, true); tryStand(140, -1, 100, 12, true); }
+    const spots = []; for (let s = 0; s < length; s += kartTrack ? 12 : 25) for (const side of [-1, 1]) spots.push([s, side, rand()]);
+    spots.sort((a, b) => a[2] - b[2]);
+    const max = kartTrack ? 9 : 17;
+    for (const [s, side, r] of spots) {
+      if (grand.list.length >= max) break;
+      if (grand.list.some((st) => { let d = Math.abs(st.s - s); d = Math.min(d, length - d); return d < (kartTrack ? 60 : 130); })) continue;
+      const big = grand.list.length % 5 < 3;
+      if (!(big && tryStand(s, side, kartTrack ? 30 : 70, kartTrack ? 6 : 10, true))) tryStand(s, side, kartTrack ? 20 : 40, kartTrack ? 4 : 6, r > 0.7);
+    }
+    grand.finish();
+  }
   let boards = 0;
   for (let s = 250; s < length - 100 && boards < 9; s += 330 + rand() * 120) {
     const i = Math.floor(s / (length / N)) % N;
@@ -933,7 +921,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
     if (!sCurvOK(s, 20)) continue;
     const lat = side * ((side < 0 ? barL[i] : barR[i]) + 4);
     const p = track.pointAt(s, lat);
-    if (!clearance(p.x, p.z, 30, s, 80)) continue;
+    if (!clearance(p.x, p.z, 30, s, 80) || grand.near(p.x, p.z, 22)) continue;
     const board = new THREE.Mesh(new THREE.PlaneGeometry(18, 5.6), new THREE.MeshBasicMaterial({ map: boardTex[boards % 3], side: THREE.DoubleSide }));
     // face the track: plane normal is local +z -> rotate to look along the lateral direction
     board.position.set(p.x, 5.2 + p.y, p.z);
@@ -949,6 +937,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
   // sponsor bridge on the back straight
   for (let s = length * 0.18; s < length * 0.4; s += 20) {
     if (!sCurvOK(s, 12)) continue;
+    { const a = track.pointAt(s, -20), b = track.pointAt(s, 20); if (grand.near(a.x, a.z, 20) || grand.near(b.x, b.z, 20)) continue; }
     const i = Math.floor(s / (length / N)) % N;
     const half = Math.max(barL[i], barR[i]) + 1.5;
     const bp = track.pointAt(s, 0);
@@ -956,7 +945,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
     bridge.position.set(bp.x, bp.y, bp.z); bridge.rotation.y = bp.heading;
     const deckM = new THREE.Mesh(new THREE.BoxGeometry(2 * half + 2, 1.4, 2.4), gMat); deckM.position.y = 9.2; deckM.castShadow = true;
     const ban = new THREE.Mesh(new THREE.PlaneGeometry(2 * half - 4, 2.6), new THREE.MeshBasicMaterial({ map: boardTex[0], side: THREE.DoubleSide }));
-    ban.position.set(0, 11.3, 0);
+    ban.position.set(0, 11.3, 0); ban.rotation.y = Math.PI;   // readable for the drivers coming towards it
     bridge.add(deckM, ban);
     for (const sd of [-1, 1]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(1.4, 9.2, 1.8), gMat); pl.position.set(sd * (half + 0.2), 4.6, 0); pl.castShadow = true; bridge.add(pl); }
     root.add(bridge);
@@ -1006,13 +995,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
       const need = sPit[k] ? 85 : 40;
       if (dx * dx + dz * dz < need * need) { ok = false; break; }
     }
-    if (ok) {
-      // keep stands/boards clear
-      for (const st of stands) {
-        const p = track.pointAt(st.s, st.side * 40);
-        if ((x - p.x) ** 2 + (z - p.z) ** 2 < 55 * 55) { ok = false; break; }
-      }
-    }
+    if (ok && grand.near(x, z, 17)) ok = false;   // keep the stands clear
     if (ok) treeSpots.push([x, z, 0.8 + rand() * 1.1, rand(), groundAt(x, z)]);
   }
   // roadside: more trees right behind the fences, bushes, tall grass and rocks, each at a distance from the barrier
@@ -1023,7 +1006,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
       const dx = x - sx[k], dz = z - sz[k], need = sPit[k] ? 85 : Math.max(barL[k * 2], barR[k * 2]) + gap;
       if (dx * dx + dz * dz < need * need) return false;
     }
-    return stands.every((st) => { const p = track.pointAt(st.s, st.side * 40); return (x - p.x) ** 2 + (z - p.z) ** 2 > 45 * 45; });
+    return !grand.near(x, z, 14);
   };
   const roadside = (count, gap, spread, s0, s1, extra = {}) => {
     const out = [];
@@ -1059,7 +1042,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
   // ---------------------------------------------------------------- API
   const shadowTarget = new THREE.Vector3();
   return {
-    root, sun, sunDir, startLights, stands, groundAt, fogZones,
+    root, sun, sunDir, startLights, stands: grand.list, groundAt, fogZones,
     /** 'day' | 'sunset': re-tints sun, sky, fog and clouds. */
     /** rain 0..1, wet 0..1 (average track wetness): grey sky, dim light, closer fog, glossy dark asphalt. */
     setRain(rain, wet) {
@@ -1107,6 +1090,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
     setDetail(d) { nature.detail = d; },
     update(dt, camera, focus) {
       nature.update(dt, camera);
+      grand.update(dt, camera, nature.detail);
       sky.position.copy(camera.position);
       clouds.forEach((c, i) => { c.position.x += dt * (4 + (i % 4)); if (c.position.x > 2800) c.position.x = -2800; });
       if (seaMat) { seaMat.map.offset.x += dt * 0.004; seaMat.map.offset.y += dt * 0.0025; }
@@ -1121,7 +1105,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
     },
     dispose() {
       scene.remove(root);
-      nature.dispose();
+      nature.dispose(); grand.dispose();
       if (envRT) envRT.dispose();
       if (pmrem) pmrem.dispose();
       envGround.geometry.dispose(); envGround.material.dispose(); envSky.geometry.dispose();

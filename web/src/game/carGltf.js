@@ -271,6 +271,21 @@ function paintMaterial(m, main, accent, vehicle, finish, label, ink) {
 
 const EDGE_MAT = new THREE.LineBasicMaterial({ color: '#05060a', transparent: true, opacity: 0.8, depthWrite: false });
 
+/** The kart's body without its steering wheel (one piece with the rest in the file), for the driver's view. */
+function withoutWheel(M) {
+  if (M.open) return M.open;
+  const src = M.body.index ? M.body.toNonIndexed() : M.body, p = src.getAttribute('position'), keep = [];
+  const inside = (i) => Math.abs(p.getX(i)) < 0.23 && p.getY(i) > 0.33 && p.getZ(i) > -0.03 && p.getZ(i) < 0.42;
+  for (let t = 0; t < p.count; t += 3) if (!(inside(t) && inside(t + 1) && inside(t + 2))) keep.push(t, t + 1, t + 2);
+  M.open = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(src.attributes)) {
+    const out = new a.array.constructor(keep.length * a.itemSize);
+    keep.forEach((v, n) => { for (let c = 0; c < a.itemSize; c++) out[n * a.itemSize + c] = a.array[v * a.itemSize + c]; });
+    M.open.setAttribute(name, new THREE.BufferAttribute(out, a.itemSize, a.normalized));
+  }
+  return M.open;
+}
+
 /** A car or kart from the glTF models. Interface: see carModel.js createCarModel. */
 export function createGltfCarModel(team, num, { isPlayer = false, skin = null, vehicle = 'formula', extras = null } = {}) {
   const M = MODELS[vehicle];
@@ -303,6 +318,7 @@ export function createGltfCarModel(team, num, { isPlayer = false, skin = null, v
     setCockpit(on) {
       cockpit = on;
       body.visible = !on || vehicle === 'kart';
+      if (vehicle === 'kart') { body.geometry = on ? withoutWheel(M) : M.body; lines.visible = !on; }   // the cockpit brings its own, turning wheel
       if (this.onCockpit) this.onCockpit(on);
     },
     update(car, dt, time) {
