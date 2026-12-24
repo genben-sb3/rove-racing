@@ -167,3 +167,9 @@ export function tyreGuide(track, laps, wearMult) {
   ];
   return { track: TRACK_PROFILE.name, rows, reasons, laps };
 }
+
+/** Short tyre notes for a two-lap heat (career service break). */
+export const TYRE_INFO = {
+  soft: { label: 'Soft', color: '#ff3b30', text: 'Fastest, fades on lap 2' }, medium: { label: 'Medium', color: '#ffd21f', text: 'Fast to the flag' },
+  hard: { label: 'Hard', color: '#f2f4f7', text: 'Slower, never fades' }, inter: { label: 'Inter', color: '#2bd96a', text: 'Damp track' }, wet: { label: 'Wet', color: '#3d8bff', text: 'Heavy rain' },
+};

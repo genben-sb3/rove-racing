@@ -5,7 +5,7 @@
 // teams differ in driver pace and develop their cars through the season.
 import { TRACKS, FORMULA_TRACKS } from './tracks.js';
 import { TEAMS, DRIVERS } from './config.js';
-import { seasonState, bookRound, driverTable, teamTable, roundTrack } from './champ.js';
+import { seasonState, bookRound, addPoints, driverTable, teamTable, roundTrack } from './champ.js';
 import { mulberry32 } from './util.js';
 import { BUILDINGS, hqOf, buildPrice, buildRaces, runningCost } from './facilities.js';
 import { sponsorSlots } from './manager.js';
@@ -13,6 +13,10 @@ import { LADDER, initManager, migrateManager, settleRace, settleSeason, newSeaso
 import { PART_TYPES, FOCUS, BUDGETS, AERO_SPECS, TRACK_CHARACTER, designPreview, fittedMap, perfFromParts, reliabilityCheck, repairPrice } from './parts.js';
 import { projectSlots } from './facilities.js';
 import { initStory, weekendPlan, weekendSettings, afterRace, seasonStory, rivalInfo, rivalTeam, goalText, eventInfo, bossOf, post, ENGINEER, CHAPTERS } from './story.js';
+
+import { heatsOf, weekendOf, heatOf, isFinal, heatTyre, applyHeat, collect, bookHeat, JOBS, HEAT_LAPS, FLASHBACKS } from './heats.js';
+import { POINTS } from './rules.js';
+import { TYRE_INFO } from './tyres.js';
 
 const STORE = 'rove.career.v1';
 
@@ -126,11 +130,11 @@ export function careerRaceSettings(c) {
   teamPerf[c.teamId] = perfFromParts(fittedMap(c), reliabilityCheck(c));
   const out = {
     mode: 'race', teamId: c.teamId, difficulty: s.difficulty, laps: s.laps, weather: wk.weather || e.weather, track: e.track,
-    playerName: c.name, playerCode: c.code, playerNum: c.num, aiPace: pace, teamPerf, flashbacks: 3,
+    playerName: c.name, playerCode: c.code, playerNum: c.num, aiPace: pace, teamPerf,
     sponsorNames: c.mgr.sponsors.map((s) => s.name),   // livery only
   };
-  if (wk.gridOrder) out.gridOrder = wk.gridOrder;
-  return out;
+  if (wk.gridOrder) out.gridOrder = wk.gridOrder;   // (a weekend event: the first heat)
+  return applyHeat(c, out);
 }
 
 /**
@@ -139,20 +143,28 @@ export function careerRaceSettings(c) {
  */
 export function recordCareerRace(c, trackId, results, pole, extra = {}) {
   const me = results.find((r) => r.car.isPlayer);
+  const last = isFinal(c), wk = collect(c, { ...extra, penalty: me ? me.penalty : 0 });
+  if (!last) {   // a heat: points and the next grid, the rest is settled after the final
+    const heat = bookHeat(c, results, (car, pts) => addPoints(c.champ, car, pts));
+    saveCareer(c);
+    return { heat, seasonOver: false };
+  }
   const pos = me && me.finished ? me.pos : 9;
   const goal = raceGoal(c.teamId);
   const plan = weekendPlan(c);
   const rv = results.find((r) => r.car.code === c.story.rival);
   const fastest = results.filter((r) => isFinite(r.bestLap)).sort((a, b) => a.bestLap - b.bestLap)[0];
   const d = {
-    pos, finished: !!(me && me.finished), goal, grid: extra.grid || 6, penalty: me ? me.penalty : 0, tl: extra.tl || 0,
-    flashbacks: extra.flashbacks || 0, tyreLeft: extra.tyreLeft == null ? 1 : extra.tyreLeft, wet: !!extra.wet, trackName: extra.trackName || trackId,
+    pos, finished: !!(me && me.finished), goal, grid: extra.grid || 6, penalty: wk.penalty, tl: wk.tl,
+    flashbacks: wk.used, tyreLeft: extra.tyreLeft == null ? 1 : extra.tyreLeft, wet: !!extra.wet, trackName: extra.trackName || trackId,
     fastest: !!(fastest && me && fastest.car === me.car), rivalPos: rv && rv.finished ? rv.pos : null,
     beatRival: !!(me && me.finished && (!rv || !rv.finished || me.pos < rv.pos)),
   };
   bookRound(c.champ, trackId, results, pole);
   const issue = reliabilityCheck(c);   // (before settleRace counts the race)
-  const money = settleRace(c, d, extra.damage || 0);
+  const money = settleRace(c, d, wk.damage);
+  const eng = fittedMap(c).engine;
+  if (wk.wear && eng) eng.cond = +Math.max(0, eng.cond - wk.wear).toFixed(3);   // the opened-up engine
   money.issue = issue;
   if (money.built) post(c, 'boss', bossOf(c.teamId), `${money.built} finished`, 'The builders are gone, the new facility is working. Have a look in the HQ.');
   for (const p of money.delivered) post(c, 'eng', 'Design office', `${p.name} is ready`, `Rating ${p.rating}, reliability ${p.rel} %. Fit it in the team HQ before the next race.`);
@@ -221,8 +233,29 @@ export function careerView(c) {
     drivers: driverTable(ch), teams: teamTable(ch), last: c.last,
     hq: hqView(c), vehicle: SERIES[c.tier].vehicle,
     promoted: !!c.promoted, history: c.history, titles: c.titles, wins: c.wins, podiums: c.podiums, races: c.races,
-    nextTrackId: roundTrack(ch),
+    nextTrackId: roundTrack(ch), weekend: weekendView(c),
     ...storyView(c),
+  };
+}
+
+/** The driver's choices for the next start: 'job' (one per break) or 'tyre'. */
+export function weekendChoice(c, k, v) {
+  const w = weekendOf(c);
+  if (k === 'job' && w.heat > 0 && JOBS.some((j) => j.id === v)) w.job = v;
+  if (k === 'tyre' && TYRE_INFO[v]) w.tyre = v;
+  saveCareer(c);
+}
+/** The race weekend: heats, last result, the crew's job and the tyres. */
+function weekendView(c) {
+  if (c.champ.done) return null;
+  const w = weekendOf(c), rs = careerRaceSettings(c), heats = heatsOf(c.tier), h = heatOf(c);
+  const slot = rs.gridOrder ? rs.gridOrder.indexOf('player') + 1 : 6;
+  return {
+    heats: heats.map((x, k) => { const r = w.done[k] && w.done[k].rows.find((y) => y.me); return { name: x.name, text: x.text, done: k < w.heat, now: k === w.heat, pos: r ? (r.out ? 'OUT' : `P${r.pos}`) : '', pts: r ? r.pts : 0 }; }),
+    heat: w.heat, name: h.name, final: isFinal(c), laps: HEAT_LAPS, slot, weather: rs.weather, flashbacks: Math.max(0, FLASHBACKS - w.used), flashMax: FLASHBACKS,
+    last: w.done[w.heat - 1] || null, winPts: isFinal(c) ? POINTS[0] : 8,
+    carry: Math.round(w.carry * 100), job: w.job, jobs: JOBS.map((j) => ({ ...j, off: j.id === 'repair' && w.carry < 0.03 })),
+    tyre: heatTyre(c, rs.weather), tyres: Object.entries(TYRE_INFO).map(([id, t]) => ({ id, ...t })),
   };
 }
 

@@ -7,7 +7,7 @@ globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null)
 const { buildTrack } = await import('../src/game/track.js');
 const { trackById } = await import('../src/game/tracks.js');
 const { Race } = await import('../src/game/race.js');
-const { newCareer, loadCareer, saveCareer, careerRaceSettings, recordCareerRace, nextSeason, SERIES } = await import('../src/game/career.js');
+const { weekendChoice, newCareer, loadCareer, saveCareer, careerRaceSettings, recordCareerRace, nextSeason, SERIES } = await import('../src/game/career.js');
 const { signSponsor, fmtMoney, moveUpCheck, LADDER } = await import('../src/game/manager.js');
 const { startBuilding, hqOf, buildPrice } = await import('../src/game/facilities.js');
 const { PART_TYPES, startDesign, designPreview, fitPart, repairPart, fittedParts, TRACK_CHARACTER } = await import('../src/game/parts.js');
@@ -65,6 +65,7 @@ for (let s = 0; s < seasons; s++) {
     }
     const results = race.results();
     const info = recordCareerRace(c, track.id, results, null, { grid: race.player.slot + 1, damage: race.player.damage, trackName: track.name });
+    if (info.heat) { c = loadCareer(); weekendChoice(c, "job", c.wk.carry > 0.15 ? "repair" : "setup"); console.log(`    ${info.heat.name} P${info.heat.pos} +${info.heat.pts} (grid ${race.player.slot + 1}, damage ${Math.round(info.heat.carry * 100)} %)`); continue; }
     c = loadCareer();
     const parts = fittedParts(c).map((p) => `${p.rating}@${Math.round(p.cond * 100)}`).join(' ');
     console.log(`  R${c.champ.round} ${track.id.padEnd(5)} P${info.pos}${info.money.issue ? ` (${info.money.issue} issue)` : ''} money ${info.money.total >= 0 ? '+' : ''}${fmtMoney(info.money.total)} -> ${fmtMoney(c.mgr.money)} | parts ${parts} | rep ${c.rep}`);

@@ -33,7 +33,7 @@ import { initOwner, isOwner } from './owner.js';
 import { SKIN_PRESETS, SIGNATURE_SKIN, cleanSkin } from './skins.js';
 import { DEFAULT_SETUP, clampSetup } from './setup.js';
 import { autoSetup, aiQualifying, conditionsFor } from './autosetup.js';
-import { loadCareer, newCareer, clearCareer, careerRaceSettings, recordCareerRace, careerView, nextSeason, markRead, saveCareer, SERIES } from './career.js';
+import { weekendChoice, loadCareer, newCareer, clearCareer, careerRaceSettings, recordCareerRace, careerView, nextSeason, markRead, saveCareer, SERIES } from './career.js';
 import { signSponsor, LADDER } from './manager.js';
 import { startDesign, fitPart, repairPart, scrapPart } from './parts.js';
 import { startBuilding } from './facilities.js';
@@ -1110,6 +1110,7 @@ export function createGame(container) {
     if (act === 'back') { retireArmed = false; careerRun = false; if (state !== 'title') quitToTitle(); else ui.show('title'); return; }
     if (act === 'start') { newCareer({ name: v.name || settings.netName, num: v.num }); renderCareer(); return; }
     if (act === 'race') { careerRun = true; beginRace(); return; }
+    if (act === 'choice') { const c = loadCareer(); if (c) { weekendChoice(c, v.k, v.v); renderCareer(); } return; }
     // team HQ: sponsors, car development, the next season
     if (['sponsor', 'design', 'fit', 'repair', 'scrap', 'build'].includes(act)) {
       const c = loadCareer();

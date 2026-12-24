@@ -20,13 +20,13 @@ export const fmtMoney = (k) => {
  * enter the series; part: base price of one development step; repair: cost of a fully wrecked car.
  */
 export const LADDER = [
-  { id: 'kart', name: 'Rove Kart Championship', short: 'KART', vehicle: 'kart', difficulty: 'easy', laps: 6, rounds: 4,
+  { id: 'kart', name: 'Rove Kart Championship', short: 'KART', vehicle: 'kart', difficulty: 'easy', laps: 2, rounds: 4,
     raceCost: 4, prize: [14, 9, 6, 4, 3, 2, 1, 1], season: [60, 35, 20], entry: 0, part: 8, repair: 6, slots: 2 },
-  { id: 'junior', name: 'Rove Junior Series', short: 'JUNIOR', vehicle: 'formula', difficulty: 'easy', laps: 3, rounds: 6,
+  { id: 'junior', name: 'Rove Junior Series', short: 'JUNIOR', vehicle: 'formula', difficulty: 'easy', laps: 2, rounds: 6,
     raceCost: 14, prize: [45, 30, 22, 15, 11, 8, 5, 3], season: [200, 120, 70], entry: 90, part: 28, repair: 25, slots: 2 },
-  { id: 'f2', name: 'Rove Formula 2', short: 'F2', vehicle: 'formula', difficulty: 'normal', laps: 4, rounds: 6,
+  { id: 'f2', name: 'Rove Formula 2', short: 'F2', vehicle: 'formula', difficulty: 'normal', laps: 2, rounds: 6,
     raceCost: 40, prize: [120, 80, 58, 42, 30, 22, 15, 9], season: [600, 360, 210], entry: 320, part: 85, repair: 70, slots: 3 },
-  { id: 'gp', name: 'Rove Grand Prix', short: 'GRAND PRIX', vehicle: 'formula', difficulty: 'hard', laps: 5, rounds: 6,
+  { id: 'gp', name: 'Rove Grand Prix', short: 'GRAND PRIX', vehicle: 'formula', difficulty: 'hard', laps: 2, rounds: 6,
     raceCost: 120, prize: [380, 250, 180, 125, 90, 62, 42, 26], season: [2000, 1200, 700], entry: 1100, part: 260, repair: 220, slots: 3 },
 ];
 
@@ -60,7 +60,7 @@ export const OBJECTIVES = {
   podium: { text: () => 'Finish on the podium', check: (d) => d.finished && d.pos <= 3, value: 1.6 },
   rival: { text: () => 'Beat your rival', check: (d) => d.beatRival, value: 1.2 },
   clean: { text: () => 'Clean race (no penalties)', check: (d) => d.finished && d.penalty === 0, value: 0.8 },
-  gain: { text: () => 'Gain 2 places from the grid', check: (d) => d.finished && d.grid - d.pos >= 2, value: 1.1 },
+  gain: { text: () => 'Gain 2 places in the final (or win it)', check: (d) => d.finished && (d.pos === 1 || d.grid - d.pos >= 2), value: 1.1 },
 };
 
 /**

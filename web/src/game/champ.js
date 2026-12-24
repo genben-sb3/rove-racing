@@ -36,18 +36,21 @@ export function recordRound(c, trackId, results, pole) {
   save(c);
   return c;
 }
+/** Points for a driver and their team (the first ones open the entry). Returns the driver's row. */
+export function addPoints(c, car, pts) {
+  const d = c.drivers[car.code] || (c.drivers[car.code] = { name: car.name, team: car.team.name, color: car.team.color, pts: 0, wins: 0, podiums: 0, best: 99, player: !!car.isPlayer });
+  const t = c.teams[car.team.name] || (c.teams[car.team.name] = { color: car.team.color, pts: 0 });
+  d.pts += pts; t.pts += pts;
+  return d;
+}
 /** Book a round into a season object without saving it (the career saves its own). */
 export function bookRound(c, trackId, results, pole) {
   const fastest = results.filter((r) => isFinite(r.bestLap)).sort((a, b) => a.bestLap - b.bestLap)[0];
   results.forEach((r, k) => {
-    const car = r.car;
-    const d = c.drivers[car.code] || (c.drivers[car.code] = { name: car.name, team: car.team.name, color: car.team.color, pts: 0, wins: 0, podiums: 0, best: 99, player: !!car.isPlayer });
-    d.pts += r.points || 0;
+    const d = addPoints(c, r.car, r.points || 0);
     if (r.finished && k === 0) d.wins++;
     if (r.finished && k < 3) d.podiums++;
     if (r.finished) d.best = Math.min(d.best, k + 1);
-    const t = c.teams[car.team.name] || (c.teams[car.team.name] = { color: car.team.color, pts: 0 });
-    t.pts += r.points || 0;
   });
   c.rounds.push({ track: trackId, podium: results.slice(0, 3).map((r) => r.car.code), pole: pole || null, fastest: fastest ? fastest.car.code : null });
   c.round++;

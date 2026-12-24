@@ -37,7 +37,7 @@ export function initStory(c) {
   c.story = { rival: rival.code, h2h: { me: 0, them: 0 }, inbox: [], badges: [], fans: 1200, chapterSeen: -1, streak: 0 };
   const boss = bossOf(c.teamId);
   post(c, 'boss', boss, `It is your team now, ${c.name}.`, `One kart, a trailer and sixty thousand in the bank. I run the workshop, you drive and you sign the cheques. Prize money and sponsors pay the bills; every crash comes out of the budget. Spend it on the engine, the chassis and the brakes, and win us a licence for the Junior Series.`);
-  post(c, 'eng', ENGINEER, 'Your race engineer', `I will be in your ear every lap. Three things per weekend: the target, and two bonus goals I pick for you. Hit them and the reputation follows, and the big sponsors only talk to drivers with a name. If you bin it, you have three flashbacks per race. Use them wisely.`);
+  post(c, 'eng', ENGINEER, 'Your race engineer', `I will be in your ear every lap. Three things per weekend: the target, and two bonus goals I pick for you. Hit them and the reputation follows, and the big sponsors only talk to drivers with a name. If you bin it, you have three flashbacks per weekend. Use them wisely.`);
   post(c, 'rival', rival.name, `${rival.name} has a word for you`, `They gave the seat to a nobody? Enjoy the view of my rear wing, ${c.name}.`);
   return c.story;
 }
@@ -55,22 +55,22 @@ export function post(c, kind, from, title, text) {
  *  grid: 'back' | 'front' | 'rival' | 'reverse'
  */
 export const EVENTS = {
-  gearbox: { title: 'Gearbox change', text: 'A new gearbox overnight: you start from the back of the grid.', grid: 'back' },
-  frontrow: { title: 'Sponsor showcase', text: 'The title sponsor wants you on camera: you start from the front row.', grid: 'front' },
+  gearbox: { title: 'Gearbox change', text: 'A new gearbox overnight: you start the first heat from the back of the grid.', grid: 'back' },
+  frontrow: { title: 'Sponsor showcase', text: 'The title sponsor wants you on camera: you start the first heat from the front row.', grid: 'front' },
   duel: { title: 'Grudge match', text: 'The rival lines up right next to you. The press smells blood.', grid: 'rival' },
   reverse: { title: 'Reverse grid', text: 'Championship order reversed: the leaders start at the back.', grid: 'reverse' },
-  storm: { title: 'Storm warning', text: 'Heavy rain is on the radar for the whole race.', weather: 'rain' },
+  storm: { title: 'Storm warning', text: 'Heavy rain is on the radar for the whole weekend.', weather: 'rain' },
   bonus: { title: 'Big crowd', text: 'A sell-out crowd: every goal you hit counts double today.', double: true },
 };
 
 /** Goals besides the team target. check(d) gets the race data (see recordCareerRace). */
 const GOALS = {
   rival: { text: (c) => `Finish ahead of ${rivalInfo(c.story.rival).name}`, check: (d) => d.beatRival },
-  gain: { text: () => 'Gain 3 places from your grid slot', check: (d) => d.finished && d.grid - d.pos >= 3, when: (e) => !e || e.grid !== 'front' },
-  fastest: { text: () => 'Set the fastest lap of the race', check: (d) => d.fastest },
+  gain: { text: () => 'Gain 3 places in the final (or win it)', check: (d) => d.finished && (d.pos === 1 || d.grid - d.pos >= 3) },
+  fastest: { text: () => 'Set the fastest lap of the final', check: (d) => d.fastest },
   clean: { text: () => 'Clean race: no penalties, at most 2 track-limit warnings', check: (d) => d.finished && d.penalty === 0 && d.tl <= 2 },
   noflash: { text: () => 'No flashbacks', check: (d) => d.finished && d.flashbacks === 0 },
-  podium: { text: () => 'Finish on the podium', check: (d) => d.finished && d.pos <= 3 },
+  podium: { text: () => 'Finish the final on the podium', check: (d) => d.finished && d.pos <= 3 },
   tyres: { text: () => 'Finish with at least 35 % tyre left', check: (d) => d.finished && d.tyreLeft >= 0.35 },
 };
 
