@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PIT, CURB_W } from './track.js';
 import { TEAMS, GRID_SIZE, GAME_TITLE } from './config.js';
 import { mulberry32 } from './util.js';
+import { createNature } from './nature.js';
 import { drawEmblemShape } from './emblems.js';
 
 // ---------------------------------------------------------------- textures
@@ -150,52 +151,6 @@ function makeTextures(theme) {
       for (let i = 0; i < 16; i++) { ctx.fillStyle = i % 3 ? '#27394d' : '#3f6285'; ctx.fillRect(i * 32 + 2, 6, 28, h - 12); }
     }),
   };
-}
-
-/**
- * A tree crown painted on canvas with an alpha cut-out: hundreds of small leaf / needle strokes, darker
- * inside and lower down, lit from the upper right, with the trunk showing below. kind: 'pine' | 'broad'.
- */
-function treeTexture(kind) {
-  const W = 256, H = kind === 'pine' ? 512 : 288;
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const ctx = c.getContext('2d');
-  const rnd = mulberry32(kind === 'pine' ? 7 : 11);
-  // trunk
-  ctx.fillStyle = '#4a3726';
-  if (kind === 'pine') ctx.fillRect(W / 2 - 7, H * 0.78, 14, H * 0.22);
-  else { ctx.beginPath(); ctx.moveTo(W / 2 - 10, H); ctx.lineTo(W / 2 - 5, H * 0.55); ctx.lineTo(W / 2 + 5, H * 0.55); ctx.lineTo(W / 2 + 10, H); ctx.fill(); }
-  const leaf = (x, y, r, light) => {
-    const g = Math.round(50 + light * 70), rr = Math.round(28 + light * 40), b = Math.round(22 + light * 25);
-    ctx.fillStyle = `rgb(${rr},${g},${b})`;
-    ctx.beginPath(); ctx.ellipse(x, y, r, r * (kind === 'pine' ? 0.45 : 0.8), (rnd() - 0.5) * 1.2, 0, Math.PI * 2); ctx.fill();
-  };
-  const n = kind === 'pine' ? 2600 : 2200;
-  for (let i = 0; i < n; i++) {
-    let x, y, inside, edge;
-    if (kind === 'pine') {
-      // stacked tiers of a cone, wider at the bottom, ragged edges
-      y = H * 0.04 + rnd() * H * 0.8;
-      const t = (y - H * 0.04) / (H * 0.8);
-      const half = (0.06 + 0.4 * t) * W * (0.85 + 0.15 * Math.sin(t * 38));
-      x = W / 2 + (rnd() * 2 - 1) * half;
-      edge = Math.abs(x - W / 2) / Math.max(1, half);
-      inside = 1 - edge;
-    } else {
-      // a lumpy crown of several overlapping blobs
-      const a = rnd() * Math.PI * 2, rr = Math.sqrt(rnd());
-      const lump = 1 + 0.18 * Math.sin(a * 5 + 1) + 0.1 * Math.sin(a * 9);
-      x = W / 2 + Math.cos(a) * rr * W * 0.44 * lump;
-      y = H * 0.4 + Math.sin(a) * rr * H * 0.36 * lump;
-      edge = rr; inside = 1 - rr;
-    }
-    // light from the upper right, darker inside / at the bottom
-    const light = Math.max(0, Math.min(1, 0.35 + 0.45 * ((x - W / 2) / W) - 0.35 * (y / H) + 0.25 * edge - 0.15 * inside + (rnd() - 0.5) * 0.35));
-    leaf(x, y, kind === 'pine' ? 5 + rnd() * 6 : 4 + rnd() * 6, light);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
 }
 
 function garageTexture(team, idx, wall = '#d3d7de') {
@@ -1060,64 +1015,46 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
     }
     if (ok) treeSpots.push([x, z, 0.8 + rand() * 1.1, rand(), groundAt(x, z)]);
   }
-  if (treeSpots.length && theme.trees === 'palm') {
-    // palms (every third spot is a rock or a shrub instead)
-    const trunkGeo = new THREE.CylinderGeometry(0.2, 0.34, 8, 6); trunkGeo.translate(0, 4, 0);
-    const fronds = [];
-    for (let f = 0; f < 7; f++) {
-      const b = new THREE.BoxGeometry(0.7, 0.07, 3.6);
-      b.translate(0, 0, 1.6); b.rotateX(0.55); b.rotateY((f / 7) * Math.PI * 2); b.translate(0, 8.2, 0);
-      fronds.push(b);
+  // roadside: more trees right behind the fences, bushes, tall grass and rocks, each at a distance from the barrier
+  const nr = mulberry32(4711);
+  const free = (x, z, gap) => {
+    if (theme.sea && z > seaZ - 60) return false;
+    for (let k = 0; k < sx.length; k++) {
+      const dx = x - sx[k], dz = z - sz[k], need = sPit[k] ? 85 : Math.max(barL[k * 2], barR[k * 2]) + gap;
+      if (dx * dx + dz * dz < need * need) return false;
     }
-    const nuts = new THREE.SphereGeometry(0.3, 6, 5); nuts.translate(0, 7.9, 0.3); fronds.push(nuts);
-    const frondGeo = mergeGeometries(fronds);
-    const palms = treeSpots.filter((_, k) => k % 3 !== 0), rocks = treeSpots.filter((_, k) => k % 6 === 0), shrubs = treeSpots.filter((_, k) => k % 6 === 3);
-    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: '#8a6e4a', roughness: 1 }), palms.length);
-    const leaves = new THREE.InstancedMesh(frondGeo, new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true, side: THREE.DoubleSide }), palms.length);
-    const m4 = new THREE.Matrix4(), col = new THREE.Color(), q = new THREE.Quaternion();
-    palms.forEach(([x, z, sc2, r, gy], k) => {
-      q.setFromEuler(new THREE.Euler((r - 0.5) * 0.2, r * 6.28, (r - 0.5) * 0.2));   // palms lean a little
-      m4.compose(new THREE.Vector3(x, gy, z), q, new THREE.Vector3(sc2, sc2 * (0.85 + r * 0.5), sc2));
-      trunks.setMatrixAt(k, m4); leaves.setMatrixAt(k, m4);
-      leaves.setColorAt(k, col.setHSL(0.24 + r * 0.06, 0.5, 0.26 + r * 0.1));
-    });
-    const rockMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1.4, 0), new THREE.MeshStandardMaterial({ color: '#8f8a80', roughness: 1, flatShading: true }), rocks.length);
-    rocks.forEach(([x, z, sc2, r, gy], k) => { q.setFromEuler(new THREE.Euler(r * 3, r * 6.28, 0)); m4.compose(new THREE.Vector3(x, gy + 0.3, z), q, new THREE.Vector3(sc2 * 1.4, sc2 * 0.8, sc2)); rockMesh.setMatrixAt(k, m4); });
-    const shrubMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1.1, 7, 5), new THREE.MeshStandardMaterial({ roughness: 1, flatShading: true }), shrubs.length);
-    shrubs.forEach(([x, z, sc2, r, gy], k) => { m4.makeScale(sc2 * 1.5, sc2 * 0.8, sc2 * 1.3); m4.setPosition(x, gy + 0.3, z); shrubMesh.setMatrixAt(k, m4); shrubMesh.setColorAt(k, col.setHSL(0.2 + r * 0.05, 0.35, 0.3)); });
-    root.add(trunks, leaves, rockMesh, shrubMesh);
-  } else if (treeSpots.length) {
-    // painted trees: a pine and a broadleaf crown drawn on canvas (alpha cut-out), each on three crossed
-    // planes; the parkland mixes both, the mountains are all pines
-    const kinds = theme.trees === 'conifer' && theme.mountains === 'all' && theme.hillScale > 1.2 ? ['pine'] : ['pine', 'broad'];
-    const crossed = (w, h) => {
-      const planes = [0, 1, 2].map((k) => { const g = new THREE.PlaneGeometry(w, h); g.translate(0, h / 2, 0); g.rotateY((k * Math.PI) / 3); return g; });
-      const g = mergeGeometries(planes);
-      // normals pointing up and out: the crowns are lit like a volume, not like flat cards
-      const n = g.attributes.normal, p = g.attributes.position;
-      for (let i = 0; i < n.count; i++) { const v = new THREE.Vector3(p.getX(i), Math.max(0.2, p.getY(i) / h) * 0.9, p.getZ(i)).normalize(); n.setXYZ(i, v.x, v.y, v.z); }
-      return g;
-    };
-    const m4 = new THREE.Matrix4(), col = new THREE.Color(), q = new THREE.Quaternion();
-    for (const kind of kinds) {
-      const spots = treeSpots.filter((_, k) => kinds.length === 1 || (kind === 'pine' ? k % 5 < 2 : k % 5 >= 2));
-      if (!spots.length) continue;
-      const tex = treeTexture(kind);
-      const mat = new THREE.MeshStandardMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.95, metalness: 0 });
-      const geo = kind === 'pine' ? crossed(7.5, 15) : crossed(10, 11);
-      const mesh = new THREE.InstancedMesh(geo, mat, spots.length);
-      spots.forEach(([x, z, sc2, r, gy], k) => {
-        q.setFromEuler(new THREE.Euler(0, r * 6.28, 0));
-        const s = sc2 * (0.8 + r * 0.45);
-        m4.compose(new THREE.Vector3(x, gy - 0.2, z), q, new THREE.Vector3(s, s * (0.9 + r * 0.3), s));
-        mesh.setMatrixAt(k, m4);
-        mesh.setColorAt(k, col.setHSL(0.27 + (r - 0.5) * 0.06, 0.18 + r * 0.12, 0.78 + r * 0.22));
-      });
-      mesh.castShadow = false; mesh.receiveShadow = false;
-      root.add(mesh);
-      disposables.push(tex);
+    return stands.every((st) => { const p = track.pointAt(st.s, st.side * 40); return (x - p.x) ** 2 + (z - p.z) ** 2 > 45 * 45; });
+  };
+  const roadside = (count, gap, spread, s0, s1, extra = {}) => {
+    const out = [];
+    for (let a = 0; a < count * 4 && out.length < count; a++) {
+      const i = Math.floor(nr() * N), side = nr() < 0.5 ? -1 : 1, d = (side > 0 ? barR[i] : barL[i]) + gap + nr() * nr() * spread;
+      const x = track.cx[i] + track.nx[i] * d * side, z = track.cz[i] + track.nz[i] * d * side;
+      if (free(x, z, gap)) out.push({ x, z, y: groundAt(x, z) - 0.12, s: s0 + nr() * (s1 - s0), r: nr(), ...extra });
     }
-  }
+    return out;
+  };
+  /** Tall grass at the foot of the barriers, on the side the drivers see (not on gravel, tarmac or the pit side). */
+  const verge = (count) => {
+    const out = [];
+    for (let a = 0; a < count * 3 && out.length < count; a++) {
+      const i = Math.floor(nr() * N), side = nr() < 0.5 ? -1 : 1, bar = side > 0 ? barR[i] : barL[i];
+      const room = bar - track.hw[i] - 1.6, d = bar - 0.35 - nr() * nr() * Math.min(3, room);
+      if (room < 1.2 || (side > 0 ? track.gravelR[i] : track.gravelL[i]) > 0 || track.wallZone[i] || Math.abs(track.sToU(track.S[i])) < 330) continue;
+      const x = track.cx[i] + track.nx[i] * d * side, z = track.cz[i] + track.nz[i] * d * side;
+      out.push({ x, z, y: track.h[i] - 0.04, s: 0.45 + nr() * 0.6, r: nr() });
+    }
+    return out;
+  };
+  const palm = theme.trees === 'palm', big = track.length > 2500;
+  const nature = createNature(root, {
+    kinds: palm ? ['palm'] : theme.mountains === 'all' && theme.hillScale > 1.2 ? ['pine', 'pine', 'ash'] : ['oak', 'ash', 'pine'],
+    trees: [...treeSpots.filter((_, k) => !palm || k % 3 !== 0).map(([x, z, s, r, y]) => ({ x, z, y: y - 0.25, s: s * (palm ? 1 : 0.8), r })), ...roadside(palm ? 260 : big ? 620 : 240, 8, 70, 0.7, 1.25)],
+    bushes: roadside(big ? 420 : 200, 3.5, 26, 0.6, 1.5),
+    grass: [...roadside(big ? 3000 : 1500, 0.8, 14, 0.8, 1.9), ...verge(big ? 5200 : 2200)],
+    rocks: roadside(palm ? 130 : theme.hillScale > 1.2 ? 170 : 45, 4, 40, 0.3, palm ? 1.3 : 1.7, { tilt: 0.8 }),
+    grassColor: palm ? '#8f9a55' : theme.hillScale > 1.2 ? '#54743a' : '#5c8a3c',
+  });
 
   // ---------------------------------------------------------------- API
   const shadowTarget = new THREE.Vector3();
@@ -1166,7 +1103,10 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
       sun.castShadow = on;
       scene.traverse((o) => { if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.needsUpdate = true; }); } });
     },
+    /** 0.6 .. 1.3: how far 3D trees and grass reach. */
+    setDetail(d) { nature.detail = d; },
     update(dt, camera, focus) {
+      nature.update(dt, camera);
       sky.position.copy(camera.position);
       clouds.forEach((c, i) => { c.position.x += dt * (4 + (i % 4)); if (c.position.x > 2800) c.position.x = -2800; });
       if (seaMat) { seaMat.map.offset.x += dt * 0.004; seaMat.map.offset.y += dt * 0.0025; }
@@ -1181,6 +1121,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
     },
     dispose() {
       scene.remove(root);
+      nature.dispose();
       if (envRT) envRT.dispose();
       if (pmrem) pmrem.dispose();
       envGround.geometry.dispose(); envGround.material.dispose(); envSky.geometry.dispose();

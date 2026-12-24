@@ -7,6 +7,7 @@ import { buildTrack, wrapAngle } from './track.js';
 import { buildWorld } from './world.js';
 import { Race } from './race.js';
 import { createCarModel } from './carModel.js';
+import { DriveAssist, ASSIST_LEVELS } from './driveAssist.js';
 import { preloadCarModels } from './carGltf.js';
 import { SAFETY_CAR_TEAM } from './raceControl.js';
 import { CameraRig } from './camera.js';
@@ -65,7 +66,7 @@ function loadSettings() {
     laps: 3, difficulty: 'normal', teamId: TEAMS[0].id, quality: 'auto', sound: true, controls: 'swipe', autoGas: true,
     mode: 'race', line: true, tod: 'day', tiltSens: 'normal', music: true, track: DEFAULT_TRACK,
     physics: 'sim', tc: true, abs: true, stab: true, wear: 'race', damage: true, startTyre: 'medium', gearbox: 'auto',
-    padRange: 'full', pad: null, keys: null, weather: 'dry', setups: {}, autoSetup: false, quali: 'off', coach: true,
+    padRange: 'full', pad: null, keys: null, weather: 'dry', setups: {}, autoSetup: false, quali: 'off', coach: true, assist: 'light',
   };
   try {
     const s = JSON.parse(localStorage.getItem(STORE_SETTINGS) || '{}');
@@ -78,6 +79,7 @@ function loadSettings() {
       mode: ['trial', 'champ'].includes(s.mode) ? s.mode : 'race',
       setups: s.setups && typeof s.setups === 'object' ? s.setups : {},
       autoSetup: s.autoSetup === true, quali: s.quali === 'on' ? 'on' : 'off', coach: s.coach !== false,
+      assist: ASSIST_LEVELS.includes(s.assist) ? s.assist : def.assist,
       skin: cleanSkin(s.skin),
       track: TRACKS.some((t) => t.id === s.track) ? s.track : DEFAULT_TRACK,
       tod: s.tod === 'sunset' ? 'sunset' : 'day',
@@ -274,6 +276,7 @@ export function createGame(container) {
     ui.buildMinimap(track);
     ui.setMedals(medalsOf(profile));
     world = buildWorld(scene, track, { shadows: settings.quality !== 'low' && shadowsOn, shadowSize: IS_MOBILE ? 1024 : 2048, renderer });
+    world.setDetail(sceneDetail());
     racingLine = createRacingLine(scene, track);
     gridCenter = track.pointAt(-42, 0);
     applyTimeOfDay();
@@ -320,6 +323,7 @@ export function createGame(container) {
   let prRaised = false;   // a raise that has to be taken back marks the device's limit
   let prMax = 0;   // highest pixel ratio the adaptive quality may return to
   let mirrorsOff = false;   // cockpit mirrors switched off by the auto quality (it needed the frames)
+  function sceneDetail() { const q = settings.quality; return q === 'low' ? 0.6 : q === 'high' ? 1.3 : IS_MOBILE ? 0.75 : 1; }
   function applyQuality(reset) {
     const q = settings.quality;
     if (reset || !pixelRatio) {
@@ -329,6 +333,7 @@ export function createGame(container) {
     }
     const wantShadows = q === 'low' ? false : q === 'high' ? true : (reset ? true : shadowsOn);
     if (wantShadows !== shadowsOn || reset) { shadowsOn = wantShadows; renderer.shadowMap.enabled = shadowsOn; world.setShadows(shadowsOn); }
+    world.setDetail(sceneDetail());
     renderer.setPixelRatio(pixelRatio);
     resize();
   }
@@ -819,8 +824,17 @@ export function createGame(container) {
   const frameHooks = [];
   const flags = { cheated: false };
   const SUB = 1 / 120;
+  const assist = new DriveAssist();
+  let assistCar = null;
+  /** The driver's controls, smoothed by the drive assist. */
+  function readDriver(dt) {
+    const p = race.player;
+    if (assistCar !== p.id + race.settings.seed) { assistCar = p.id + race.settings.seed; assist.reset(); }
+    assist.level = settings.assist;
+    return assist.apply(input.read(), p, track, dt);
+  }
   function simulate(dt) {
-    const ctl = state === 'finishing' ? NO_INPUT : input.read();
+    const ctl = state === 'finishing' ? NO_INPUT : readDriver(dt);
     lastCtl = ctl;
     const steps = Math.max(1, Math.ceil(dt / SUB));
     const h = dt / steps;
@@ -1632,7 +1646,7 @@ export function createGame(container) {
     let first = -1, adv;
     while (netAccum >= TICK && n < 30) {
       const me = race.player;
-      const ctl = state === 'finishing' || me.finished ? NO_INPUT : netMenu ? autopilotCtl() : input.read();
+      const ctl = state === 'finishing' || me.finished ? NO_INPUT : netMenu ? autopilotCtl() : readDriver(TICK);
       if (!s.dropped.has(s.localId) && !s.inputs.get(s.localId).has(s.tick + s.delay)) {   // taken over by the AI: no more inputs
         const [k, packed] = s.localInput(ctl, netGame.commands.shift());
         if (first < 0) first = k;
