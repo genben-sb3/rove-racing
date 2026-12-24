@@ -104,7 +104,7 @@ void aiStrategy(Race& race, Car& car) {
   const double u = car.q.u;
   const Damage& dm = car.dmg;
   const bool urgent = dm.punct[0] > 0 || dm.punct[1] > 0 || dm.punct[2] > 0 || dm.punct[3] > 0 || dm.wingL > 0.4 || dm.wingR > 0.4 || dm.rear > 0.4;
-  if (urgent && !p.want && race.laps - car.lapsDone >= 1 && (u < -350 || u > 0)) { p.want = true; return; }
+  if (urgent && !p.want && race.laps - car.lapsDone > 1 && (u < -350 || u > 0)) { p.want = true; return; }
   // ---- weather: slicks on a wet road, or rain tyres on a drying one, get swapped at the next entry
   const double w = car.wet, rain = race.weather.rain;
   const bool onRain = isRainTyre(car.tyres.compound);
@@ -120,7 +120,7 @@ void aiStrategy(Race& race, Car& car) {
     if (hasWx && p.plan != wxPlan && (isRainTyre(wxPlan) || isRainTyre(p.plan))) p.plan = wxPlan;
     return;
   }
-  if (p.wxTimer > 5 && race.laps - car.lapsDone >= 1) {
+  if (p.wxTimer > 5 && race.laps - car.lapsDone > 1) {
     p.plan = wxPlan; p.want = true; p.wxTimer = 0;
     return;
   }

@@ -282,7 +282,7 @@ export class Race {
       let best = 0;
       if (car.speed > 30) {
         for (const o of this.cars) {
-          if (o === car) continue;
+          if (o === car || o.recovered) continue;
           let dso = o.q.s - car.q.s;
           if (dso > L / 2) dso -= L; else if (dso < -L / 2) dso += L;
           if (dso > 4 && dso < 30 && Math.abs(o.q.d - car.q.d) < 2.6) best = Math.max(best, 1 - (dso - 4) / 26);
@@ -335,8 +335,22 @@ export class Race {
     this.events.push({ type: 'respawn', car });
   }
 
+  /** Longest time the rest of the race may take: even a slow lap in the rain stays well below 200 s. */
+  finishCap() { return Math.max(150, isFinite(this.laps) ? this.laps * 200 : 0); }
+
+  /** finishAll in slices, so a long rest of the race does not freeze the game. Returns true when done. */
+  finishSome(ms) {
+    const end = performance.now() + ms, idle = { steer: 0, throttle: 0, brake: 0, handbrake: false };
+    this.ffTime = this.ffTime || 0;
+    while (this.ffTime < this.finishCap() && this.cars.some((c) => !c.finished && !c.retired)) {
+      if (performance.now() > end) return false;
+      this.step(1 / 60, idle); this.ffTime += 1 / 60; this.events.length = 0;
+    }
+    return true;
+  }
+
   /** Quickly simulate until every car has finished (used when the player is done). */
-  finishAll(maxSeconds = 150, dt = 1 / 60) {
+  finishAll(maxSeconds = this.finishCap(), dt = 1 / 60) {
     let t = 0;
     const idle = { steer: 0, throttle: 0, brake: 0, handbrake: false };
     while (t < maxSeconds && this.cars.some((c) => !c.finished && !c.retired)) {

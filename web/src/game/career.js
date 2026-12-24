@@ -4,7 +4,7 @@
 // the next series and the entry fee buys the place. Your car is as good as the parts you develop; the AI
 // teams differ in driver pace and develop their cars through the season.
 import { TRACKS, FORMULA_TRACKS } from './tracks.js';
-import { TEAMS } from './config.js';
+import { TEAMS, DRIVERS } from './config.js';
 import { seasonState, bookRound, driverTable, teamTable, roundTrack } from './champ.js';
 import { mulberry32 } from './util.js';
 import { BUILDINGS, hqOf, buildPrice, buildRaces, runningCost } from './facilities.js';
@@ -34,6 +34,13 @@ export function loadCareer() {
   try {
     const c = JSON.parse(localStorage.getItem(STORE) || 'null');
     if (c && c.v === 1) {
+      const code = freeCode(c.code);
+      if (code !== c.code) {   // careers from before the check: your points were booked together with an AI driver's
+        const row = c.champ && c.champ.drivers[c.code];
+        if (row) c.champ.drivers[code] = { ...row, name: c.name, player: true, team: teamById(c.teamId).name, color: teamById(c.teamId).color };
+        if (row) row.player = false;
+        c.code = code; saveCareer(c);
+      }
       if (!c.story) { initStory(c); saveCareer(c); }   // careers from before the story
       if (!c.mgr) {
         // careers from before the manager: the karts come first now, the team gets a budget for its series
@@ -78,10 +85,17 @@ function startSeason(c) {
   c.last = null;
 }
 
+/** The standings are kept by driver code, so yours must differ from every AI driver's (Brandon -> BRX, not BRA). */
+function freeCode(code) {
+  const taken = (c) => DRIVERS.some((d) => d.code === c);
+  if (!taken(code)) return code;
+  return [...'XZQYABCDEFGHIJKLMNOPRSTUVW'].map((l) => code.slice(0, 2) + l).find((c) => !taken(c));
+}
+
 /** A new career: your own little kart team (in the colours of one of the two weakest teams), $60k in the bank. */
 export function newCareer({ name, num }) {
   const clean = String(name || 'Driver').trim().slice(0, 16) || 'Driver';
-  const code = (clean.toUpperCase().replace(/[^A-Z]/g, '') + 'XXX').slice(0, 3);
+  const code = freeCode((clean.toUpperCase().replace(/[^A-Z]/g, '') + 'XXX').slice(0, 3));
   const c = {
     v: 1, name: clean, code, num: Math.max(2, Math.min(99, Number(num) || 21)),
     tier: 0, year: 1, rep: 30, teamId: TEAM_RANK[TEAM_RANK.length - 1 - (Date.now() % 2)],
@@ -166,7 +180,7 @@ export function recordCareerRace(c, trackId, results, pole, extra = {}) {
     const champion = champPos === 1;
     if (champion) c.titles++;
     c.history.push({ year: c.year, series: SERIES[c.tier].name, team: teamById(c.teamId).name, pos: champPos, pts: (table[champPos - 1] || {}).pts || 0 });
-    c.license = champPos <= 3 && c.tier < SERIES.length - 1;
+    c.license = champPos >= 1 && champPos <= 3 && c.tier < SERIES.length - 1;
     c.promoted = c.license;   // (story wording: a licence for the next series)
     c.rep = Math.max(0, Math.min(100, c.rep + (champion ? 8 : champPos <= 3 ? 4 : champPos >= 6 ? -6 : 0)));
     money.season = settleSeason(c, champPos);

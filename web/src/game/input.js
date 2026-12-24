@@ -14,6 +14,8 @@ export function setKeyBinds(binds) {
 setKeyBinds(null);
 let keyCapture = null;   // callback while the menu waits for a key to bind
 export function captureKey(cb) { keyCapture = cb; }
+/** Stop waiting for a key; true if a menu was waiting. */
+export function cancelCapture() { const was = !!keyCapture; keyCapture = null; return was; }
 
 // Tilt steering: degrees of "steering wheel" rotation for full lock, and dead zone.
 const TILT_FULL_DEG = 24;

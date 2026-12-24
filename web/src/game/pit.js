@@ -107,7 +107,7 @@ export function aiStrategy(race, car) {
   const u = car.q.u;
   // puncture or broken wing: box as soon as the pit entry comes up
   const dmUrgent = car.dmg && (car.dmg.punct.some((x) => x > 0) || car.dmg.wingL > 0.4 || car.dmg.wingR > 0.4 || car.dmg.rear > 0.4);
-  if (dmUrgent && !p.want && race.laps - car.lapsDone >= 1 && (u < -350 || u > 0)) { p.want = true; p.plan = p.plan || car.tyres.compound; return; }
+  if (dmUrgent && !p.want && race.laps - car.lapsDone > 1 && (u < -350 || u > 0)) { p.want = true; p.plan = p.plan || car.tyres.compound; return; }
   // ---- weather: slicks on a wet road, or rain tyres on a drying one, get swapped at the next entry
   const wx = race.weather, w = car.wet || 0, rain = wx ? wx.rain : 0, onRain = isRainTyre(car.tyres.compound);
   const wantRain = !onRain && (w > 0.35 || (rain > 0.5 && w > 0.2));
@@ -122,7 +122,7 @@ export function aiStrategy(race, car) {
     if (wxPlan && p.plan !== wxPlan && (isRainTyre(wxPlan) || isRainTyre(p.plan))) p.plan = wxPlan;
     return;
   }
-  if (p.wxTimer > 5 && race.laps - car.lapsDone >= 1) {
+  if (p.wxTimer > 5 && race.laps - car.lapsDone > 1) {
     p.plan = wxPlan; p.want = true; p.wxTimer = 0;
     return;
   }

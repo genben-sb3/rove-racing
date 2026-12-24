@@ -12,7 +12,7 @@ import { SAFETY_CAR_TEAM } from './raceControl.js';
 import { CameraRig } from './camera.js';
 import { CarEffects } from './fx.js';
 import { GameAudio } from './audio.js';
-import { Input, DEFAULT_PAD, DEFAULT_KEYS, setKeyBinds, captureKey } from './input.js';
+import { Input, DEFAULT_PAD, DEFAULT_KEYS, setKeyBinds, captureKey, cancelCapture } from './input.js';
 import { UI } from './ui.js';
 import { GRID_SIZE, TEAMS, DIFFICULTY } from './config.js';
 import { TRACKS, DEFAULT_TRACK, trackById, medalsOf, medalFor } from './tracks.js';
@@ -146,9 +146,9 @@ export function createGame(container) {
   let booted = false;
 
   const cb = {
-    start: () => beginRace(),
+    start: () => { careerRun = false; beginRace(); },
     // the hub's big button: a race with the current settings (never a time trial / championship round)
-    quick: () => { if (settings.mode !== 'race') { settings.mode = 'race'; saveSettings(settings); ui.syncSettings(); syncChamp(); } beginRace(); },
+    quick: () => { careerRun = false; if (settings.mode !== 'race') { settings.mode = 'race'; saveSettings(settings); ui.syncSettings(); syncChamp(); } beginRace(); },
     welcome: (act, v) => welcomeAction(act, v),
     restart: () => { audio.init(); if (netGame || (lobby && lobby.status === 'lobby')) { netBackToLobby(); return; } if (careerRun) { careerAction('open'); return; } beginRace(); },
     career: (act, v) => careerAction(act, v),
@@ -183,6 +183,7 @@ export function createGame(container) {
       });
       if (ok) { padCapture = what; padStatus(); }
     },
+    keyCancel: () => { if (cancelCapture()) keyStatus(); },   // left the menu while it waited for a key
     keyAssign: (act, slot) => {
       keyStatus(`${act}:${slot}`);
       captureKey((code) => {
@@ -888,7 +889,8 @@ export function createGame(container) {
           if (me(e.car)) { rig.addShake(0.8); vibrate([40, 30, 80]); }
           break;
         case 'penalty':
-          if (me(e.car)) { ui.toast(`${e.seconds} SECOND PENALTY  •  ${e.reason.toUpperCase()}`, 'bad', 4000); vibrate([60, 40, 60]); audio.beep(300, 0.4, 0.2); }
+          if (race.trial) { if (me(e.car)) ui.toast('TRACK LIMITS', 'yellow', 2200); }   // penalties only exist in a race
+          else if (me(e.car)) { ui.toast(`${e.seconds} SECOND PENALTY  •  ${e.reason.toUpperCase()}`, 'bad', 4000); vibrate([60, 40, 60]); audio.beep(300, 0.4, 0.2); }
           else if (state === 'racing') ui.toast(`${e.car.code}  •  ${e.seconds}s PENALTY  •  ${e.reason.toUpperCase()}`, 'yellow', 2600);
           break;
         case 'giveBack':
@@ -909,6 +911,9 @@ export function createGame(container) {
             finishTimer = 0;
             input.capture = false; input.clear();
             ui.banner(`RETIRED  —  ${e.reason.toUpperCase()}`, 'warn');
+            // a crash ends the qualifying session (the best lap so far counts), a time trial just starts again
+            if (quali) laterInRace(() => quali && endQuali(), 1800);
+            else if (race.trial) laterInRace(() => beginRace(), 1800);
           } else if (!me(e.car) && state === 'racing') {
             ui.toast(`${e.car.code} OUT  •  ${e.reason}`, 'bad', 2600);
           }
@@ -922,7 +927,7 @@ export function createGame(container) {
   let suView = { running: false, progress: null, result: null };
   let suStop = false;
   // the weather this race will have: the title screen's, or the career round's
-  const raceWeather = () => { const cr = careerRun && loadCareer(); const e = cr && !cr.champ.done && cr.champ.calendar[cr.champ.round]; return e ? e.weather : settings.weather; };
+  const raceWeather = () => { const cr = careerRun && loadCareer(); const e = cr && !cr.champ.done && cr.champ.calendar[cr.champ.round]; return e ? careerRaceSettings(cr).weather || e.weather : settings.weather; };
   const condOf = () => conditionsFor(raceWeather(), settings.startTyre);
   const autoKey = () => [track.id, raceWeather(), settings.startTyre, settings.physics, settings.tc, settings.abs, settings.stab].join('|');
   const curSetup = () => clampSetup(settings.setups[track.id] || DEFAULT_SETUP);
@@ -1099,7 +1104,7 @@ export function createGame(container) {
   function careerAction(act, v = {}) {
     audio.init();
     if (act === 'open') { retireArmed = false; renderCareer(); ui.show('career'); return; }
-    if (act === 'back') { retireArmed = false; careerRun = false; if (state === 'results') quitToTitle(); else ui.show('title'); return; }
+    if (act === 'back') { retireArmed = false; careerRun = false; if (state !== 'title') quitToTitle(); else ui.show('title'); return; }
     if (act === 'start') { newCareer({ name: v.name || settings.netName, num: v.num }); renderCareer(); return; }
     if (act === 'race') { careerRun = true; beginRace(); return; }
     // team HQ: sponsors, car development, the next season
@@ -1162,6 +1167,9 @@ export function createGame(container) {
       if (!c || c.done) c = newChamp(settings);
       const tid = roundTrack(c);
       if (tid !== track.id) { if (state !== 'title') quitToTitle(); settings.track = tid; saveSettings(settings); ui.syncSettings(); loadTrack(tid); }
+    } else if (settings.track !== track.id) {   // a career round left its own circuit loaded
+      if (state !== 'title') quitToTitle();
+      loadTrack(settings.track);
     }
     if (settings.autoSetup && mode !== 'trial') {
       const cached = loadAutoCache()[autoKey()];
@@ -1210,7 +1218,7 @@ export function createGame(container) {
     const total = grid.cars.filter((c) => !c.human).length;
     qView = { running: true, myTime: q.best, done: 0, total };
     ui.renderQuali(qView); ui.show('quali');
-    const ai = await aiQualifying(grid, { trackId: track.id, tyre: cond.tyre, wet: cond.wet, rain: cond.rain, seed: q.rs.seed }, (done) => { qView.done = done; if (state === 'quali') ui.renderQuali(qView); });
+    const ai = await aiQualifying(grid, { trackId: track.id, tyre: cond.tyre, wet: cond.wet, rain: cond.rain, seed: q.rs.seed, teamPerf: q.rs.teamPerf }, (done) => { qView.done = done; if (state === 'quali') ui.renderQuali(qView); });
     if (disposed || state !== 'quali') return;
     const times = [...ai, { id: grid.player.id, code: grid.player.code, time: q.best }]
       .sort((a, b) => a.time - b.time);
@@ -1278,8 +1286,8 @@ export function createGame(container) {
   function finalizeRace() {
     // multiplayer: the rest of the race is fast-forwarded in the shared tick from a confirmed state, so every
     // client arrives at the same classification whenever it gets here
-    if (!netGame) race.finishAll();
-    else if (netAllDone()) race.finishAll(150, TICK);
+    if (!netGame) race.finishAll();   // (usually done already, see finishSome)
+    else if (netAllDone()) race.finishAll(race.finishCap(), TICK);
     if (netGame) { ui.banner(''); netGame.lobby.racing = false; }
     const results = race.results();
     const p = race.player;
@@ -1291,11 +1299,12 @@ export function createGame(container) {
     // career stats
     const st = loadStats();
     const me = results.find((r) => r.car === p);
-    const prevPos = st.bestPos[settings.difficulty];
+    const level = race.settings.difficulty || settings.difficulty;   // career and season races have their own
+    const prevPos = st.bestPos[level];
     st.races++;
     if (me.finished && me.pos === 1) st.wins++;
     if (me.finished && me.pos <= 3) st.podiums++;
-    if (me.finished && (!prevPos || me.pos < prevPos)) st.bestPos[settings.difficulty] = me.pos;
+    if (me.finished && (!prevPos || me.pos < prevPos)) st.bestPos[level] = me.pos;
     if (!flags.cheated) saveStats(st);
     ui.showResults(results, p, race.laps, newRecord);
     let champ = champRace ? loadChamp() : null;
@@ -1326,8 +1335,8 @@ export function createGame(container) {
     const rows = cornerRows();
     ui.showCorners(rows);
     try { localStorage.setItem('rove.telemetry.v1' + storeSuffix, JSON.stringify({ date: Date.now(), track: track.id, laps: race.laps, best: p.bestLap, corners: rows })); } catch (e) { /* ignore */ }
-    const lvl = (DIFFICULTY[settings.difficulty] || DIFFICULTY.normal).label;
-    const bp = st.bestPos[settings.difficulty];
+    const lvl = (DIFFICULTY[level] || DIFFICULTY.normal).label;
+    const bp = st.bestPos[level];
     if (bp) ui.el.resMsg.textContent += ` Best on ${lvl}: P${bp}${prevPos && bp < prevPos ? ' (new!)' : ''}.`;
     ui.showHUD(false); ui.hideLights();
     ui.show('results');
@@ -1772,7 +1781,8 @@ export function createGame(container) {
         }
         if (state === 'finishing') {
           finishTimer += dt;
-          if (finishTimer > 3.6 && (!netGame || (netAllDone() && netConfirmed()) || finishTimer > 120)) finalizeRace();
+          if (!netGame && finishTimer > 3.6 && !race.finishSome(40)) ui.banner('CALCULATING THE RESULT…', 'info');
+          else if (finishTimer > 3.6 && (!netGame || (netAllDone() && netConfirmed()) || finishTimer > 120)) finalizeRace();
           else if (netGame && finishTimer > 3.6) ui.banner(`WAITING FOR ${netWaitingFor()}`, 'info');
         }
         followCamera(dt, p);

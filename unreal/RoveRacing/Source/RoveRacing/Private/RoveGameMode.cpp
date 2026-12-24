@@ -312,7 +312,8 @@ void ARoveGameMode::CyclePitPlan()
 
 void ARoveGameMode::ResetPlayer()
 {
-	if (Race && Phase == ERovePhase::Racing && !Race->player->finished && Race->player->pit.phase == rove::PitState::Phase::None)
+	if (Race && Phase == ERovePhase::Racing && !Race->player->finished && Race->player->pit.phase == rove::PitState::Phase::None
+		&& !Race->player->limiter)  // not in the pit lane: that would skip the rest of it
 		Race->respawn(*Race->player);
 }
 

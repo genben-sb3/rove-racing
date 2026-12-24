@@ -1068,7 +1068,7 @@ export class UI {
   /** Qualifying screen: AI laps in progress, then the grid. */
   renderQuali(v) {
     if (v.running) { this.el.qBody.innerHTML = `<p class="lb-wait">Your best lap: <b>${isFinite(v.myTime) ? formatTime(v.myTime) : 'no valid lap'}</b></p><p class="lb-wait">The other drivers are qualifying… ${v.done}/${v.total}</p>`; return; }
-    const rows = v.grid.map((g, k) => `<div class="lb-player${g.me ? ' me' : ''}"><b>P${k + 1}</b><i style="background:${g.color}"></i><span>${g.code} ${g.name}</span><small>${isFinite(g.time) ? formatTime(g.time) : 'no time'}${k ? ` · +${(g.time - v.grid[0].time).toFixed(3)}` : ' · POLE'}</small></div>`).join('');
+    const rows = v.grid.map((g, k) => `<div class="lb-player${g.me ? ' me' : ''}"><b>P${k + 1}</b><i style="background:${g.color}"></i><span>${g.code} ${g.name}</span><small>${isFinite(g.time) ? formatTime(g.time) : 'no time'}${k && isFinite(g.time) ? ` · +${(g.time - v.grid[0].time).toFixed(3)}` : k ? '' : ' · POLE'}</small></div>`).join('');
     this.el.qBody.innerHTML = `<div class="lb-players">${rows}</div><div class="menu"><button class="btn primary" data-act="qStart">Start the race from P${v.myPos}</button></div>`;
   }
 
@@ -1232,6 +1232,7 @@ export class UI {
 
   /** Title screen: the hub (big choices) or the full custom-race settings. */
   setTitleView(v) {
+    this.cb.keyCancel();
     const p = this.root.querySelector('.title-panel');
     p.classList.toggle('hub-mode', v === 'hub');
     p.classList.toggle('custom-mode', v === 'custom');
@@ -1302,6 +1303,7 @@ export class UI {
 
   // ------------------------------------------------------------- screens
   show(name) {
+    this.cb.keyCancel();
     ['title', 'pause', 'results', 'pitmenu', 'lobby', 'setup', 'quali', 'skin', 'career', 'welcome'].forEach((n) => { this.el[n].hidden = n !== name; });
     this.root.classList.toggle('has-screen', !!name);   // the forecast card waits behind menus
     const target = name && this.el[name];

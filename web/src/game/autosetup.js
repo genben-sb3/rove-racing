@@ -102,7 +102,7 @@ function lapOnceOn(opts) {
   const aids = opts.aids || {};
   const race = new Race(track, {
     mode: 'trial', teamId: opts.teamId || 'vortex', seed: opts.seed || 7, weather: 'dry', wear: 'off', damage: true,
-    physics: opts.physics || 'sim', tc: aids.tc, abs: aids.abs, stab: aids.stab, startTyre: opts.tyre || 'medium', setup,
+    physics: opts.physics || 'sim', tc: aids.tc, abs: aids.abs, stab: aids.stab, startTyre: opts.tyre || 'medium', setup, teamPerf: opts.teamPerf,
   });
   race.weather = null;                                 // fixed conditions for the whole lap
   track.wet.fill(opts.wet || 0);
@@ -204,7 +204,7 @@ export async function aiQualifying(race, opts, onProgress = () => {}) {
   for (const c of ais) {
     await new Promise((r) => setTimeout(r, 0));
     const form = 1 + (((opts.seed * 9301 + k * 49297) % 233280) / 233280 - 0.5) * 0.012;
-    const r = simulateLap({ trackId: opts.trackId, tyre: opts.tyre, wet: opts.wet, rain: opts.rain, teamId: c.team.id, skill: Math.min(1, c.ai.skill * 1.035), margins: false, margin: 0.94, aiLine: true });
+    const r = simulateLap({ trackId: opts.trackId, tyre: opts.tyre, wet: opts.wet, rain: opts.rain, teamId: c.team.id, teamPerf: opts.teamPerf, skill: Math.min(1, c.ai.skill * 1.035), margins: false, margin: 0.94, aiLine: true });
     out.push({ id: c.id, code: c.code, time: r.time * form + (r.ok ? 0 : 0.8) });
     k++;
     onProgress(k, ais.length);

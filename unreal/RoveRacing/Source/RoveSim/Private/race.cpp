@@ -255,7 +255,7 @@ void Race::updateSlipstream(double dt) {
     double best = 0;
     if (car->speed > 30) {
       for (Car* o : cars) {
-        if (o == car) continue;
+        if (o == car || o->recovered) continue;
         double dso = o->q.s - car->q.s;
         if (dso > L / 2) dso -= L; else if (dso < -L / 2) dso += L;
         if (dso > 4 && dso < 30 && std::abs(o->q.d - car->q.d) < 2.6) best = std::max(best, 1 - (dso - 4) / 26);
@@ -306,6 +306,8 @@ void Race::respawn(Car& car) {
 }
 
 void Race::finishAll(double maxSeconds) {
+  // long enough for the whole distance: even a slow lap in the rain stays well below 200 s
+  if (maxSeconds <= 0) maxSeconds = std::max(150.0, std::isfinite(laps) ? laps * 200 : 0.0);
   const double dt = 1.0 / 60;
   double t = 0;
   auto anyRunning = [&] { for (Car* c : cars) if (!c->finished && !c->retired) return true; return false; };

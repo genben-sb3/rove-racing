@@ -145,6 +145,9 @@ void updateRaceControl(Race& race, double dt, bool playerDrs) {
     }
   }
 
+  // marshals sweep up a piece after a while (the sector would stay yellow until the end of the race)
+  rc.debris.erase(std::remove_if(rc.debris.begin(), rc.debris.end(), [](const Debris& d) { return d.age > 25; }), rc.debris.end());
+
   // ---- yellow flags
   std::array<bool, SECTORS> incident{};
   for (const Car* c : race.cars) {
@@ -171,7 +174,8 @@ void updateRaceControl(Race& race, double dt, bool playerDrs) {
   // ---- safety car
   if (rc.scCar) {
     Car& sc = *rc.scCar;
-    if (!rc.scIn && race.time > rc.scClearAt && sc.q.u > -1500 && sc.q.u < -700) {
+    const double scK = std::min(1.0, track.length / 3000);  // short circuits (kart): the window before the pit entry shrinks
+    if (!rc.scIn && race.time > rc.scClearAt && sc.q.u > -1500 * scK && sc.q.u < -700 * scK) {
       rc.scIn = true; sc.pit.want = true;
       clearIncidents(race);
       say(rc, "SAFETY CAR IN THIS LAP", "sc");

@@ -62,6 +62,8 @@ function spawnDebris(race, e) {
   });
 }
 
+const DEBRIS_TIME = 25;   // s
+
 function deploySafetyCar(race) {
   const rc = race.rc, track = race.track;
   if (rc.vsc) rc.vsc = null;
@@ -118,6 +120,9 @@ export function updateRaceControl(race, dt, drsOf) {
     }
   }
 
+  // marshals sweep up a piece after a while (the sector would stay yellow until the end of the race)
+  for (let k = rc.debris.length - 1; k >= 0; k--) if (rc.debris[k].age > DEBRIS_TIME) rc.debris.splice(k, 1);
+
   // ---- yellow flags where cars are stopped / retired or debris lies on the track
   const incident = new Uint8Array(SECTORS);
   for (const c of cars) {
@@ -144,8 +149,8 @@ export function updateRaceControl(race, dt, drsOf) {
   // ---- safety car
   const sc = rc.sc;
   if (sc) {
-    const scCar = sc.car;
-    if (sc.phase === 'out' && race.time > sc.clearAt && scCar.q.u > -1500 && scCar.q.u < -700) {
+    const scCar = sc.car, scK = Math.min(1, L / 3000);   // short circuits (kart): the window before the pit entry shrinks
+    if (sc.phase === 'out' && race.time > sc.clearAt && scCar.q.u > -1500 * scK && scCar.q.u < -700 * scK) {
       sc.phase = 'in'; scCar.pit.want = true;
       clearIncidents(race);
       say(rc, 'SAFETY CAR IN THIS LAP', 'sc');
@@ -185,7 +190,6 @@ export function updateRaceControl(race, dt, drsOf) {
     if (!c.drsAvail || c.brake > 0.05) c.drsOpen = false;
     else if (c.human ? humanDrs(c) : Math.abs(c.steer) < 0.25) c.drsOpen = true;
   }
-  void L;
 }
 
 /** Time gap (s) to the nearest car physically ahead on track (any car, lapped or not). */

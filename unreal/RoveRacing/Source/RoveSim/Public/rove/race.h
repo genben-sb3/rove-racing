@@ -90,7 +90,7 @@ class ROVESIM_API Race {
   std::vector<RaceEvent> drainEvents();
   void step(double dt, const Controls& playerCtl);
   void respawn(Car& car);
-  void finishAll(double maxSeconds = 150);
+  void finishAll(double maxSeconds = 0);  // 0: as long as the distance needs
   std::vector<RaceResult> results() const;
 
  private:
