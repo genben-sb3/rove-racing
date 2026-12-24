@@ -113,6 +113,18 @@ function rod(a, b, r = 0.014) {
   return g;
 }
 
+/** Rounded limb from a to b (radius ra -> rb), optionally flattened front to back. */
+function limb(a, b, ra, rb, flat = 1) {
+  const va = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(va), len = d.length(), pts = [];
+  for (let i = 0; i <= 4; i++) { const t = -Math.PI / 2 + (i / 4) * Math.PI / 2; pts.push(new THREE.Vector2(Math.cos(t) * ra + 1e-4, Math.sin(t) * ra)); }
+  for (let i = 0; i <= 4; i++) { const t = (i / 4) * Math.PI / 2; pts.push(new THREE.Vector2(Math.cos(t) * rb + 1e-4, len + Math.sin(t) * rb)); }
+  const g = new THREE.LatheGeometry(pts, 12);
+  g.scale(1, 1, flat);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+  g.translate(va.x, va.y, va.z);
+  return g;
+}
+
 /** Flat vertex colour on a geometry, so parts with different colours can share one material / draw call. */
 function tint(g, color) {
   const c = new THREE.Color(color); const n = g.attributes.position.count; const arr = new Float32Array(n * 3);
@@ -121,11 +133,11 @@ function tint(g, color) {
 }
 const mv = (g, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { if (rx) g.rotateX(rx); if (ry) g.rotateY(ry); if (rz) g.rotateZ(rz); g.translate(x, y, z); return g; };
 // extruded shapes are non-indexed, lofts / primitives are indexed: unify before merging
-const merged = (list) => {
+const merged = (list, smooth = false) => {
   const flat = list.map((g) => (g.index ? g.toNonIndexed() : g));
   const m = mergeGeometries(flat, false);
   list.forEach((g) => g.dispose()); flat.forEach((g) => { if (!list.includes(g)) g.dispose(); });
-  m.computeVertexNormals();
+  if (!smooth) m.computeVertexNormals();   // smooth: keep the round shapes' own normals
   return m;
 };
 
@@ -631,11 +643,17 @@ function buildKartShared() {
   const chainGuard = mv(new THREE.BoxGeometry(0.04, 0.2, 0.24), -0.29, 0.16, -0.48);
   // driver: torso, legs forward to the pedals, arms to the wheel (suit colour comes from the material)
   const driver = merged([
-    mv(new THREE.BoxGeometry(0.34, 0.4, 0.22), 0, 0.42, -0.24, -0.28),
-    mv(new THREE.CylinderGeometry(0.065, 0.06, 0.62, 8), 0.1, 0.17, 0.2, Math.PI / 2 - 0.25),
-    mv(new THREE.CylinderGeometry(0.065, 0.06, 0.62, 8), -0.1, 0.17, 0.2, Math.PI / 2 - 0.25),
-    rod([0.17, 0.56, -0.2], [0.15, 0.48, 0.18], 0.045), rod([-0.17, 0.56, -0.2], [-0.15, 0.48, 0.18], 0.045),
-  ]);
+    limb([0, 0.27, -0.21], [0, 0.5, -0.26], 0.15, 0.17, 0.72), limb([-0.12, 0.555, -0.265], [0.12, 0.555, -0.265], 0.072, 0.072),
+    limb([0, 0.55, -0.26], [0, 0.66, -0.22], 0.06, 0.055),
+    ...[1, -1].flatMap((s) => [
+      limb([s * 0.17, 0.55, -0.26], [s * 0.225, 0.42, -0.07], 0.056, 0.046), limb([s * 0.225, 0.42, -0.07], [s * 0.14, 0.5, 0.1], 0.045, 0.034),
+      limb([s * 0.085, 0.2, -0.2], [s * 0.13, 0.3, 0.14], 0.078, 0.06), limb([s * 0.13, 0.3, 0.14], [s * 0.1, 0.14, 0.42], 0.058, 0.042),
+    ]),
+  ], true);
+  // gloves and boots
+  const driverGear = merged([1, -1].flatMap((s) => [
+    limb([s * 0.14, 0.495, 0.09], [s * 0.125, 0.53, 0.125], 0.038, 0.034), limb([s * 0.1, 0.11, 0.42], [s * 0.1, 0.17, 0.5], 0.042, 0.036),
+  ]), true);
   const swGeo = merged([new THREE.TorusGeometry(0.13, 0.016, 6, 22), mv(new THREE.BoxGeometry(0.24, 0.03, 0.02), 0, 0, 0)]);
   const wheel = (R, W) => {
     const prof = [];
@@ -651,7 +669,7 @@ function buildKartShared() {
     return { wheelGeo: merged([tyre]), rimGeo: merged([rim, dish, hub]), R, W };
   };
   return {
-    frame, nose, panel, podL, podR, bumper, seat, engine, driver, swGeo, radiator, chainGuard,
+    frame, nose, panel, podL, podR, bumper, seat, engine, driver, driverGear, swGeo, radiator, chainGuard,
     wheelF: wheel(0.13, 0.13), wheelR: wheel(0.14, 0.2),
     plasticMat: new THREE.MeshStandardMaterial({ color: '#202227', roughness: 0.7, metalness: 0.05 }),
     chromeMat: new THREE.MeshStandardMaterial({ color: '#c9ced6', roughness: 0.25, metalness: 0.95 }),
@@ -739,7 +757,7 @@ function createKartModel(team, num, { isPlayer = false, skin = null, sponsors = 
   const livery = kartLiveryTexture({ ...team, num: num || 1 }, skin, sponsors);
   const paintMat = new THREE.MeshPhysicalMaterial({ map: livery, ...fin, roughness: Math.max(fin.roughness, 0.25) });
   const accentMat = new THREE.MeshStandardMaterial({ color: A, roughness: 0.45, metalness: 0.2 });
-  const suitMat = new THREE.MeshStandardMaterial({ color: skin ? skin.suit : shade(P, -0.35), roughness: 0.8 });
+  const suitMat = new THREE.MeshStandardMaterial({ color: skin ? skin.suit : shade(P, -0.2), roughness: 0.8 });
   const frameMat = new THREE.MeshStandardMaterial({ color: shade(A === '#ffffff' || A === '#f4f4f4' ? '#b8bec8' : A, -0.1), roughness: 0.35, metalness: 0.7 });
   const ownMats = [paintMat, accentMat, suitMat, frameMat];
 
@@ -761,13 +779,13 @@ function createKartModel(team, num, { isPlayer = false, skin = null, sponsors = 
   const helmetAcc = skin ? skin.helmetAccent : helmetCol === P ? A : P;
   const design = skin ? skin.helmetDesign : 'stripe';
   const hParts = [
-    tint(new THREE.SphereGeometry(0.15, 18, 14), helmetCol),
-    tint(new THREE.SphereGeometry(0.152, 18, 10, Math.PI * 0.75, Math.PI * 0.5, Math.PI * 0.35, Math.PI * 0.22), '#08090b'),
+    tint(new THREE.SphereGeometry(0.15, 28, 20), helmetCol),
+    tint(new THREE.SphereGeometry(0.153, 24, 10, Math.PI * 0.2, Math.PI * 0.6, Math.PI * 0.35, Math.PI * 0.22), '#08090b'),
   ];
   if (design === 'stripe' || design === 'cross') hParts.push(tint(mv(new THREE.TorusGeometry(0.151, 0.012, 6, 24, Math.PI), 0, 0, 0, 0, Math.PI / 2), helmetAcc));
   if (design === 'cross') hParts.push(tint(new THREE.TorusGeometry(0.151, 0.012, 6, 24, Math.PI), helmetAcc));
   if (design === 'split') hParts.push(tint(new THREE.SphereGeometry(0.1505, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.42), helmetAcc));
-  const helmetGeo = merged(hParts);
+  const helmetGeo = merged(hParts, true);
   const helmetMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.25, metalness: 0.2, clearcoat: 0.8 });
   ownMats.push(helmetMat);
   helmet.add(new THREE.Mesh(helmetGeo, helmetMat));
@@ -787,7 +805,7 @@ function createKartModel(team, num, { isPlayer = false, skin = null, sponsors = 
   // only the driver (for the glTF kart, which has its own steering wheel)
   if (driverOnly) {
     const group = new THREE.Group();
-    group.add(driverMesh, helmet);
+    group.add(driverMesh, mesh(K.driverGear, K.plasticMat, false), helmet);
     return { group, dispose() { ownMats.forEach((m) => m.dispose()); livery.dispose(); helmetGeo.dispose(); } };
   }
 

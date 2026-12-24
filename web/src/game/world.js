@@ -353,6 +353,26 @@ const THEMES = {
   },
 };
 
+/** Three stacked kart tyres; the top one shows its hole. Vertex colours keep all but the top tyre's paint black. */
+function tyreStackGeometry() {
+  const parts = [];
+  const lathe = (prof, seg, y, dx, shade) => {
+    const g = new THREE.LatheGeometry(prof.map(([r, h]) => new THREE.Vector2(r, h)), seg);
+    const col = new Float32Array(g.attributes.position.count * 3);
+    for (let i = 0; i < col.length; i++) col[i] = shade(Math.floor(i / 3) % prof.length);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.translate(dx, y, 0);
+    parts.push(g);
+  };
+  const side = [[0.29, -0.12], [0.33, 0], [0.29, 0.12]];
+  lathe(side, 8, 0, 0, () => 0.012);
+  lathe(side, 8, 0.25, 0.03, () => 0.012);
+  lathe([...side, [0.18, 0.115], [0.16, 0.0], [0.001, -0.02]], 10, 0.5, -0.015, (k) => (k < 4 ? 1 : 0.01));
+  const g = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  return g;
+}
+
 export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, renderer = null } = {}) {
   const theme = THEMES[track.profile && track.profile.theme] || THEMES.park;
   const T = makeTextures(theme);
@@ -749,27 +769,30 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
     inst.castShadow = false; inst.receiveShadow = true;
     root.add(inst);
   } else if (tyreSpots.length) {
-    const tyreGeo = kart ? new THREE.CylinderGeometry(0.33, 0.33, 0.24, 12) : new THREE.CylinderGeometry(0.52, 0.52, 0.36, 14);
-    const tyreMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
+    let tyreGeo = kart ? new THREE.CylinderGeometry(0.33, 0.33, 0.24, 12) : new THREE.CylinderGeometry(0.52, 0.52, 0.36, 14);
+    if (kart) { tyreGeo.dispose(); tyreGeo = tyreStackGeometry(); }
+    const tyreMat = new THREE.MeshStandardMaterial({ roughness: 0.9, vertexColors: kart });
+    const per = kart ? 1 : 3;   // kart: one instance is a whole stack
     // in stretches, so that the stacks out of view are culled (a kart circuit has ~10,000 tyres)
     const CHUNK = 150;
     let inst = null;
     const cols = ['#1a1a1c', '#f2f2f2', '#1a1a1c', '#e53935', '#1a1a1c', '#1f6bff'];
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
+    const tilt = kart ? 0.03 : 0.08;
     let n = 0;
     tyreSpots.forEach(([x, z, i], k) => {
       if (k % CHUNK === 0) {
-        inst = new THREE.InstancedMesh(tyreGeo, tyreMat, Math.min(CHUNK, tyreSpots.length - k) * 3);
+        inst = new THREE.InstancedMesh(tyreGeo, tyreMat, Math.min(CHUNK, tyreSpots.length - k) * per);
         inst.castShadow = false; inst.receiveShadow = true;
         root.add(inst);
         n = 0;
       }
-      for (let h = 0; h < 3; h++) {
-        q.setFromEuler(new THREE.Euler((rand() - 0.5) * 0.08, rand() * 3, (rand() - 0.5) * 0.08));
-        m4.compose(new THREE.Vector3(x + (rand() - 0.5) * 0.1, track.h[i] + (kart ? 0.13 + h * 0.25 : 0.2 + h * 0.37), z + (rand() - 0.5) * 0.1), q, new THREE.Vector3(1, 1, 1));
+      for (let h = 0; h < per; h++) {
+        q.setFromEuler(new THREE.Euler((rand() - 0.5) * tilt, rand() * 6.28, (rand() - 0.5) * tilt));
+        m4.compose(new THREE.Vector3(x + (rand() - 0.5) * 0.1, track.h[i] + (kart ? 0.12 : 0.2 + h * 0.37), z + (rand() - 0.5) * 0.1), q, new THREE.Vector3(1, 1, 1));
         inst.setMatrixAt(n, m4);
         // kart circuits: the top tyre of every stack painted, alternating red and white blocks
-        inst.setColorAt(n, c.set(kart ? (h === 2 ? (Math.floor(k / 4) % 2 ? '#e53935' : '#f2f2f2') : '#1a1a1c') : cols[Math.floor(i / 6 + h) % cols.length]));
+        inst.setColorAt(n, c.set(kart ? (Math.floor(k / 4) % 2 ? '#e53935' : '#f2f2f2') : cols[Math.floor(i / 6 + h) % cols.length]));
         n++;
       }
     });

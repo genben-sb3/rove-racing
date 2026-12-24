@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { createWheelMesh, setCompound } from './wheels.js';
 import formulaUrl from './models/formula.glb?url';
 import kartUrl from './models/kart.glb?url';
 
@@ -45,7 +46,7 @@ function bakeGeometry(root) {
  * at the axles; the run around the highest point at the front and at the rear is a wheel (it touches the
  * ground, so its radius is half its height). The wheel's width is where those vertices thin out going inwards.
  */
-function findWheels(geo, widths = null) {
+function findWheels(geo, widths = null, rearMax = 0) {
   const p = geo.getAttribute('position'), n = p.count;
   let minY = Infinity, maxAbsX = 0;
   for (let i = 0; i < n; i++) { minY = Math.min(minY, p.getY(i)); maxAbsX = Math.max(maxAbsX, Math.abs(p.getX(i))); }
@@ -56,7 +57,7 @@ function findWheels(geo, widths = null) {
     const top = new Map();
     for (let i = 0; i < n; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-      if (Math.abs(x) < 0.75 * maxAbsX || (z > 0) !== front) continue;
+      if (Math.abs(x) < 0.75 * maxAbsX || (z > 0) !== front || (!front && z > rearMax)) continue;
       const b = Math.round(z / BIN);
       top.set(b, Math.max(top.get(b) || 0, y));
     }
@@ -85,17 +86,18 @@ function findWheels(geo, widths = null) {
   return wheels;
 }
 
-/** Cut the wheels out of the body: triangles whose three corners lie inside a wheel's cylinder. */
+/** Cut the wheels out of the body: triangles whose centre lies inside a wheel's cylinder. */
 function splitWheels(geo, wheels) {
   const p = geo.getAttribute('position'), idx = geo.index.array;
-  const inside = (i, w) => {
-    const dx = Math.abs(p.getX(i) - w.x), dy = p.getY(i) - w.y, dz = p.getZ(i) - w.z;
+  const inside = (a, b, c, w) => {
+    const mid = (g) => (g.call(p, a) + g.call(p, b) + g.call(p, c)) / 3;
+    const dx = Math.abs(mid(p.getX) - w.x), dy = mid(p.getY) - w.y, dz = mid(p.getZ) - w.z;
     return dx <= w.width / 2 + 0.012 && dy * dy + dz * dz <= w.r * w.r * 1.04;
   };
   const bodyIdx = [], wheelIdx = wheels.map(() => []);
   for (let t = 0; t < idx.length; t += 3) {
     const a = idx[t], b = idx[t + 1], c = idx[t + 2];
-    const k = wheels.findIndex((w) => inside(a, w) && inside(b, w) && inside(c, w));
+    const k = wheels.findIndex((w) => inside(a, b, c, w));
     (k >= 0 ? wheelIdx[k] : bodyIdx).push(a, b, c);
   }
   const sub = (list, w) => {
@@ -112,10 +114,26 @@ function splitWheels(geo, wheels) {
 
 function prepare(root, vehicle, extras) {
   const { geo, material } = bakeGeometry(root);
-  const wheels = findWheels(geo, extras.wheelWidth || null);
+  const wheels = findWheels(geo, extras.wheelWidth || null, vehicle === 'kart' ? -0.64 : 0);   // the kart's side pods reach as far out as its rear wheels
   const split = splitWheels(geo, wheels);
   if (typeof window !== "undefined" && window.__roveDebugModels) console.info("car model", vehicle, JSON.stringify(split.wheels.map((w) => ({ x: +w.x.toFixed(3), y: +w.y.toFixed(3), z: +w.z.toFixed(3), r: +w.r.toFixed(3), width: +w.width.toFixed(3), tris: w.geo.attributes.position.count / 3 }))));
-  return { vehicle, body: split.body, wheels: split.wheels, map: material.map, normalMap: material.normalMap, ormMap: material.roughnessMap || material.metalnessMap };
+  return { vehicle, body: split.body, edges: featureLines(split.body, wheels), wheels: split.wheels, map: material.map, normalMap: material.normalMap, ormMap: material.roughnessMap || material.metalnessMap };
+}
+
+/** Fine dark lines along the sharp creases of the bodywork, a hair outside the surface. */
+function featureLines(geo, wheels) {
+  const e = new THREE.EdgesGeometry(geo, 42), a = e.attributes.position.array, keep = [];
+  for (let i = 0; i < a.length; i += 6) {
+    const x = (a[i] + a[i + 3]) / 2, y = (a[i + 1] + a[i + 4]) / 2, z = (a[i + 2] + a[i + 5]) / 2;
+    // not around the wheels: there the edges are only the rim of the cut
+    if (wheels.some((w) => Math.abs(x - w.x) < w.width / 2 + 0.05 && (y - w.y) ** 2 + (z - w.z) ** 2 < w.r * w.r * 1.35)) continue;
+    for (let k = 0; k < 6; k++) keep.push(a[i + k]);
+  }
+  e.dispose();
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
+  g.computeBoundingSphere();
+  return g;
 }
 
 // ------------------------------------------------------------------ paint: team colours in the shader
@@ -124,16 +142,96 @@ function prepare(root, vehicle, extras) {
  * of the original and swaps the hue: red -> the main colour (kart) / the accent (formula), the formula car's
  * grey bodywork -> the main colour. Near-black (carbon, tyres) and light grey / silver stay as they are.
  */
-function paintMaterial(m, main, accent, vehicle, finish) {
+const LABEL_FONT = '"Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+/** Lettering atlas of one car: the team name (upper half) and the start number (lower left). */
+function labelTexture(name, num, ink) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const x = c.getContext('2d');
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  // transparent pixels carry the ink colour too: no dark fringe when the texture is minified
+  x.fillStyle = ink; x.globalAlpha = 0.004; x.fillRect(0, 0, 1024, 512); x.globalAlpha = 1;
+  const text = String(name).toUpperCase();
+  let px = 200;
+  do { px -= 6; x.font = `italic 900 ${px}px ${LABEL_FONT}`; } while (x.measureText(text).width > 960 && px > 60);
+  x.fillText(text, 512, 134);
+  x.font = `italic 900 ${num > 9 ? 200 : 240}px ${LABEL_FONT}`;
+  x.fillText(String(num || ''), 122, 392);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+const luma = (hex) => { const c = new THREE.Color(hex); return 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; };
+
+/**
+ * Graphics drawn from the position on the car (metres), so their edges stay sharp at any distance:
+ * accent areas with a pinstripe, panel gaps, the team name on both flanks and the number.
+ */
+const GRAPHICS = {
+  formula: `
+    float side = step(0.45, abs(vObjN.x));
+    float ax = abs(vObj.x);
+    // accent: a rising sweep along the flank, the nose stripe, both wings' end plates
+    float sweep = vObj.y - (0.30 + 0.10 * clamp(-vObj.z, -0.4, 2.2));
+    float zone = band(-sweep) * band(0.75 - vObj.z) * band(vObj.z + 1.95);
+    float pin = line(sweep, 0.011) * band(0.75 - vObj.z) * band(vObj.z + 1.95);
+    float nose = band(0.055 - ax) * band(vObj.z - 0.75) * band(vObjN.y - 0.2);
+    pin = max(pin, line(ax - 0.066, 0.006) * band(vObj.z - 0.75) * band(vObjN.y - 0.2));
+    zone = max(zone, nose);
+    zone = max(zone, band(-2.1 - vObj.z) * band(vObj.y - 0.5) * band(ax - 0.44));
+    zone = max(zone, band(vObj.z - 1.95) * band(ax - 0.9));
+    paintC = mix(paintC, uAccent, zone * paintA);
+    paintC = mix(paintC, uInk, pin * paintA);
+    // panel gaps
+    float gap = max(line(vObj.z + 0.62, 0.005), line(vObj.z + 1.42, 0.005)) * band(vObj.y - 0.3);
+    gap = max(gap, line(vObj.z - 1.02, 0.005) * band(vObj.y - 0.2));
+    gap = max(gap, line(vObj.z - 1.98, 0.005) * band(0.2 - ax));
+    paintC *= 1.0 - 0.85 * gap * paintA;
+    vec2 nameUv = vec2((vObj.x > 0.0 ? -1.0 : 1.0) * (vObj.z + 0.80) / 1.10 + 0.5, (vObj.y - 0.555) / 0.275 + 0.5);
+    lab = label(nameUv, vec4(0.0, 0.5, 1.0, 0.5)) * side;
+    vec2 numUv = vec2((vObj.x > 0.0 ? -1.0 : 1.0) * (vObj.z + 1.08) / 0.24 + 0.5, (vObj.y - 0.83) / 0.24 + 0.5);
+    lab = max(lab, label(numUv, vec4(0.0, 0.0, 0.25, 0.5)) * side);
+  `,
+  kart: `
+    float side = step(0.6, abs(vObjN.x));
+    float ax = abs(vObj.x);
+    float pod = band(ax - 0.40) * band(0.10 - vObj.z) * band(vObj.z + 0.64);
+    float cut = vObj.z + 0.44 - (vObj.y - 0.15) * 0.5;
+    float zone = pod * band(-cut);
+    float pin = pod * line(cut - 0.012, 0.005);
+    float nose = band(vObj.z - 0.6);
+    float wing = ax - 0.30 - (vObj.y - 0.1) * 0.4;
+    zone = max(zone, nose * band(wing));
+    pin = max(pin, nose * line(wing + 0.012, 0.004));
+    paintC = mix(paintC, uAccent, zone * paintA);
+    paintC = mix(paintC, uInk, pin * paintA);
+    vec2 nameUv = vec2((vObj.x > 0.0 ? -1.0 : 1.0) * (vObj.z + 0.185) / 0.44 + 0.5, (vObj.y - 0.145) / 0.11 + 0.5);
+    lab = label(nameUv, vec4(0.0, 0.5, 1.0, 0.5)) * side * pod;
+    vec2 numUv = vec2(-vObj.x / 0.2 + 0.5, (vObj.y - 0.415) / 0.17 + 0.5);
+    lab = max(lab, label(numUv, vec4(0.0, 0.0, 0.25, 0.5)) * band(vObj.z - 0.3) * band(vObjN.y));
+  `,
+};
+const GRAPHICS_LIB = `
+  uniform vec3 uMain; uniform vec3 uAccent; uniform vec3 uInk; uniform sampler2D uLabel;
+  varying vec3 vObj; varying vec3 vObjN;
+  float band(float d) { float w = max(fwidth(d), 1e-5); return clamp(d / w + 0.5, 0.0, 1.0); }
+  // a line keeps its strength but never gets thinner than a pixel; far away it fades instead of flickering
+  float line(float d, float h) { float w = max(fwidth(d), 1e-5); return clamp((h - abs(d)) / w + 0.5, 0.0, 1.0) * clamp(4.0 * h / w, 0.0, 1.0); }
+  float label(vec2 uv, vec4 r) { vec2 c = clamp(uv, 0.0, 1.0); float a = texture2D(uLabel, r.xy + c * r.zw).a; return uv == c ? a : 0.0; }
+`;
+
+function paintMaterial(m, main, accent, vehicle, finish, label, ink) {
   const mat = new THREE.MeshPhysicalMaterial({
     map: m.map, normalMap: m.normalMap, roughnessMap: m.ormMap, metalnessMap: m.ormMap,
     roughness: 1, metalness: 1, clearcoat: finish === 'matte' ? 0 : 0.8, clearcoatRoughness: 0.12, envMapIntensity: 1,
   });
   mat.userData.uMain = { value: new THREE.Color(main) };
   mat.userData.uAccent = { value: new THREE.Color(accent) };
+  const uInk = { value: new THREE.Color(ink) }, uLabel = { value: label };
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uMain = mat.userData.uMain; sh.uniforms.uAccent = mat.userData.uAccent;
-    sh.fragmentShader = 'uniform vec3 uMain;\nuniform vec3 uAccent;\n' + sh.fragmentShader;
+    sh.uniforms.uInk = uInk; sh.uniforms.uLabel = uLabel;
+    sh.vertexShader = 'varying vec3 vObj; varying vec3 vObjN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vObj = position; vObjN = normal;');
+    sh.fragmentShader = GRAPHICS_LIB + sh.fragmentShader;
     sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
       #ifdef USE_MAP
         vec4 texel = texture2D( map, vMapUv );
@@ -146,16 +244,32 @@ function paintMaterial(m, main, accent, vehicle, finish) {
     ? `// all painted bodywork (grey and the red airbrush alike) in the main colour; only the light and dark of
         // the texture are kept, squeezed so the airbrush smudges do not show; carbon black and silver stay
         float body = smoothstep(0.03, 0.075, lum) * (1.0 - smoothstep(0.55, 0.75, lum)) * (1.0 - smoothstep(0.5, 0.8, lum - sat));
-        vec3 shade = uMain * clamp(0.62 + 0.38 * lum / 0.2, 0.45, 1.3);
-        c = mix(c, shade, body);`
+        // clean flanks: the paint ends in a smooth line above the floor (no soot, no ragged seam from the texture)
+        float inMid = step(-1.65, vObj.z) * step(vObj.z, 0.42) * step(abs(vObj.x), 0.78);
+        float rise = vObj.y - (0.225 + 0.16 * clamp(-vObj.z - 0.7, 0.0, 1.2));
+        float cockpitHole = step(abs(vObj.x), 0.27) * step(-0.42, vObj.z);
+        float inlet = step(0.0, vObj.z) * step(0.45, vObjN.z);
+        float flank = inMid * band(rise) * (1.0 - cockpitHole) * (1.0 - inlet);
+        float floorC = inMid * band(-rise);
+        body = max(body, flank);   // clean flanks: no soot from the texture
+        vec3 shade = uMain * clamp(0.62 + 0.38 * lum / 0.2, 0.7, 1.25);
+        c = mix(c, shade, body);
+        c = mix(c, vec3(0.012, 0.013, 0.016), floorC);
+        float paintA = max(flank, smoothstep(0.02, 0.05, lum) * smoothstep(0.16, 0.18, vObj.y) * (1.0 - floorC));`
     : `vec3 shadeM = clamp(lum / 0.42, 0.0, 1.5) * uMain;
-        c = mix(c, shadeM, red);`}
+        c = mix(c, shadeM, red);
+        float paintA = red;`}
+        vec3 paintC = c; float lab = 0.0;
+        ${GRAPHICS[vehicle]}
+        c = mix(paintC, uInk, lab * paintA);
         diffuseColor *= vec4(c, texel.a);
       #endif`);
   };
-  mat.customProgramCacheKey = () => `rove-paint-${vehicle}`;
+  mat.customProgramCacheKey = () => `rove-paint2-${vehicle}`;
   return mat;
 }
+
+const EDGE_MAT = new THREE.LineBasicMaterial({ color: '#05060a', transparent: true, opacity: 0.8, depthWrite: false });
 
 /** A car or kart from the glTF models. Interface: see carModel.js createCarModel. */
 export function createGltfCarModel(team, num, { isPlayer = false, skin = null, vehicle = 'formula', extras = null } = {}) {
@@ -163,24 +277,26 @@ export function createGltfCarModel(team, num, { isPlayer = false, skin = null, v
   const main = skin ? (skin.pattern === 'blackout' ? '#1a1c21' : skin.color) : team.color;
   const accent = skin ? skin.accent : team.accent;
   const own = [];
-  const paint = paintMaterial(M, main, accent, vehicle, skin ? skin.finish : 'gloss'); own.push(paint);
-  const wheelMat = new THREE.MeshStandardMaterial({ map: M.map, normalMap: M.normalMap, roughnessMap: M.ormMap, metalnessMap: M.ormMap, roughness: 1, metalness: 1 });
-  own.push(wheelMat);
+  const ink = luma(main) > 0.42 ? '#0c0d10' : '#ffffff';   // lettering that reads on the main colour
+  const label = labelTexture(team.name, num, ink); own.push(label);
+  const paint = paintMaterial(M, main, accent, vehicle, skin ? skin.finish : 'gloss', label, ink); own.push(paint);
 
   const root = new THREE.Group(), visual = new THREE.Group();
   root.add(visual);
   const body = new THREE.Mesh(M.body, paint); body.castShadow = true; visual.add(body);
+  const lines = new THREE.LineSegments(M.edges, EDGE_MAT); body.add(lines);   // hidden with the body in the cockpit view
   const wheels = M.wheels.map((w) => {
     const pivot = new THREE.Group(); pivot.position.set(w.x, w.y, w.z);
-    const spin = new THREE.Group(); const m = new THREE.Mesh(w.geo, wheelMat); m.castShadow = true;
+    const spin = new THREE.Group(); const m = createWheelMesh(w.r, w.width, vehicle, skin);
+    if (w.x < 0) m.rotation.y = Math.PI;   // the lettering faces outwards on both sides
     spin.add(m); pivot.add(spin); visual.add(pivot);
-    return { pivot, spin, R: w.r, front: w.front, x: w.x };
+    return { pivot, spin, mesh: m, R: w.r, front: w.front, x: w.x };
   });
   // extras from the procedural builder: the kart's driver + helmet, the cockpit rig, decals, the shadow blob
   if (extras) extras(visual, root, own);
   const blob = root.children.find((o) => o.userData && o.userData.blob);
 
-  let cockpit = false;
+  let cockpit = false, compound = '';
   return {
     root, visual, isPlayer, gltf: true,
     setMirrorTexture(tex) { if (this.cockpitRig) this.cockpitRig.setMirrorTexture(tex); },
@@ -206,6 +322,8 @@ export function createGltfCarModel(team, num, { isPlayer = false, skin = null, v
         w.spin.rotation.x += (car.vf / w.R) * dt;
         if (w.front) w.pivot.rotation.y = steerVis;
       }
+      const cmp = car.tyres ? car.tyres.compound : 'medium';
+      if (cmp !== compound) { compound = cmp; wheels.forEach((w) => setCompound(w.mesh, cmp)); }
       if (this.onUpdate) this.onUpdate(car, dt, time, cockpit);
       const dm = car.dmg;
       if (dm) wheels.forEach((w, i) => {
