@@ -1205,3 +1205,10 @@
 .gx .pick-sec h3 { font-family: var(--font); }
 
 .has-screen .forecast { display: none; }
+
+/* Custom race: the columns share the panel's width; choices that do not fit wrap instead of being cut off */
+.title-panel .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.title-panel .grid2 .seg { flex-wrap: wrap; }
+.title-panel .grid2 .seg button { flex: 1 1 auto; }
+@media (max-width: 640px) { .title-panel .grid2 { grid-template-columns: minmax(0, 1fr); } }
+@media (pointer: coarse) { .touch-on .title-panel .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -186,7 +186,7 @@ const TEMPLATE = `
     </div>
 
     <div class="grid2">
-      <div class="field">
+      <div class="field tyre-guide-field">
         <label id="lbl-track">Track</label>
         <div class="seg" role="radiogroup" aria-labelledby="lbl-track" data-seg="track">
           ${TRACKS.map((t) => `<button role="radio" data-v="${t.id}" title="${t.blurb}">${t.name}</button>`).join('')}
