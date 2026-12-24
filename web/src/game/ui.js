@@ -282,12 +282,6 @@ const TEMPLATE = `
         </div>
       </div>
       <div class="field">
-        <label id="lbl-assist">Drive assist</label>
-        <div class="seg" role="radiogroup" aria-labelledby="lbl-assist" data-seg="assist" title="Smooths your steering, helps through corners and brakes softly when you are too fast">
-          <button role="radio" data-v="off">Off</button><button role="radio" data-v="light">Light</button><button role="radio" data-v="strong">Strong</button>
-        </div>
-      </div>
-      <div class="field">
         <label id="lbl-aids">Driver aids</label>
         <div class="seg chips" role="group" aria-labelledby="lbl-aids">
           <button data-tog="tc" aria-pressed="true" title="Traction control">TC</button><button data-tog="abs" aria-pressed="true" title="Anti-lock brakes">ABS</button><button data-tog="stab" aria-pressed="true" title="Stability control">Stability</button>

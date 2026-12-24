@@ -65,7 +65,7 @@ export function initReport(api) {
 
   function settingsLine() {
     const s = api.settings || {};
-    const pick = ['track', 'mode', 'laps', 'difficulty', 'weather', 'controls', 'autoGas', 'tiltSens', 'quality', 'physics', 'gearbox', 'assist', 'tc', 'abs', 'stab', 'wear', 'damage'];
+    const pick = ['track', 'mode', 'laps', 'difficulty', 'weather', 'controls', 'autoGas', 'tiltSens', 'quality', 'physics', 'gearbox', 'tc', 'abs', 'stab', 'wear', 'damage'];
     return pick.filter((k) => s[k] !== undefined).map((k) => `${k}=${s[k]}`).join(' · ');
   }
 
