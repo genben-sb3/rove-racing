@@ -125,14 +125,16 @@ export class CameraRig {
 
     // shake: curbs/off-road, speed buzz, impacts
     this.shake = Math.max(0, this.shake - dt * 2.2);
-    let amp = this.shake * 0.35 + sp * sp * 0.012;
-    if (car.surface === 'curb') amp += 0.02 * sp;
-    else if (car.surface === 'grass' || car.surface === 'gravel') amp += 0.035 * sp;
+    let amp = this.shake * 0.35 + sp * sp * 0.004;
+    if (car.surface === 'curb') amp += 0.012 * sp;
+    else if (car.surface === 'grass' || car.surface === 'gravel') amp += 0.022 * sp;
     if (mode >= 2) amp *= 0.7;
+    // a rolling movement instead of a new random place every frame: a buzz, not a flicker
+    const w = this.time * 38;
     cam.position.set(
-      this.pos.x + (Math.random() - 0.5) * amp,
-      this.pos.y + (Math.random() - 0.5) * amp,
-      this.pos.z + (Math.random() - 0.5) * amp,
+      this.pos.x + amp * 0.5 * Math.sin(w) * Math.cos(w * 0.37),
+      this.pos.y + amp * 0.5 * Math.sin(w * 1.31 + 1) * Math.cos(w * 0.23),
+      this.pos.z + amp * 0.5 * Math.sin(w * 0.83 + 2) * Math.cos(w * 0.41),
     );
     cam.lookAt(this.look);
     if (mode >= 2) cam.rotateZ(clamp(car.accelLat * 0.0007, -0.035, 0.035));

@@ -188,7 +188,7 @@ function stepSim(car, dt, surf) {
   const uAbs = Math.max(Math.abs(u), 5);
   const vFa = v - r * SIM.a, vRa = v + r * SIM.b;  // sideways speed at the axles
   const betaF = datan2(vFa, uAbs), betaR = datan2(vRa, uAbs);
-  if (car.assist.stab && u > 3) delta = clamp(delta, betaF - 0.13, betaF + 0.13);
+  if (car.assist.stab && u > 3) delta = clamp(delta, betaF - 0.1, betaF + 0.1);
   // slip angles: direction of the tyre's sideways sliding relative to where it points
   const aF = betaF - delta * (u >= 0 ? 1 : -1);
   const aR = betaR;
@@ -279,8 +279,8 @@ function stepSim(car, dt, surf) {
     Ff -= 0.5 * fs;
   }
   if (car.assist.stab && u > 5) {
-    const ex = aR - clamp(aR, -0.08, 0.08);            // rear sliding towards / beyond the peak
-    Mr += 150000 * ex;
+    const ex = aR - clamp(aR, -0.03, 0.03);            // caught early: the rear never swings, it leans
+    Mr += 600000 * ex;
   }
   // rolling resistance (applied with the brakes below so it cannot reverse the car)
   const roll = m * PHYS.rolling;

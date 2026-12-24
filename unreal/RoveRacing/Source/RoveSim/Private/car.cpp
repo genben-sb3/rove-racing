@@ -155,7 +155,7 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
   const double uAbs = std::max(std::abs(u), 5.0);
   const double vFa = v - r * SIM.a, vRa = v + r * SIM.b;
   const double betaF = datan2(vFa, uAbs), betaR = datan2(vRa, uAbs);
-  if (car.assist.stab && u > 3) delta = clampd(delta, betaF - 0.13, betaF + 0.13);
+  if (car.assist.stab && u > 3) delta = clampd(delta, betaF - 0.1, betaF + 0.1);
   const double aF = betaF - delta * (u >= 0 ? 1 : -1);
   const double aR = betaR;
 
@@ -241,8 +241,8 @@ void stepSim(Car& car, double dt, const SurfaceInfo& surf) {
     Ff -= 0.5 * fs;
   }
   if (car.assist.stab && u > 5) {
-    double ex = aR - clampd(aR, -0.08, 0.08);
-    Mr += 150000 * ex;
+    double ex = aR - clampd(aR, -0.03, 0.03);
+    Mr += 600000 * ex;
   }
   const double roll = m * PHYS.rolling;
 
