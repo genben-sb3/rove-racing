@@ -49,6 +49,7 @@ export class GhostCar {
       if (!o.isMesh || !o.material) return;
       o.castShadow = false; o.receiveShadow = false;
       const m = o.material.clone();
+      m.onBeforeCompile = o.material.onBeforeCompile; m.customProgramCacheKey = o.material.customProgramCacheKey;   // clone() drops the team-colour shader
       m.transparent = true;
       m.opacity = (m.opacity ?? 1) * 0.38;
       m.depthWrite = false;

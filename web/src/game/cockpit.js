@@ -180,6 +180,7 @@ export function createCockpit(team, { carbonMat, haloMat, paintMat, suit: suitCo
   }
   // mirrors on stalks, glass gets the live texture when the game provides one
   const mirrorGlass = [];
+  let mirrorLive = null, mirrorPlain = null;
   for (const sx of [-1, 1]) {
     const housing = new THREE.Mesh(rounded(0.17, 0.085, 0.05, 0.02), dark); housing.position.set(sx * 0.63, 0.86, 0.64); housing.rotation.y = sx * 0.3; group.add(housing);
     const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.012, 0.24, 8), carbonMat); stalk.position.set(sx * 0.52, 0.78, 0.62); stalk.rotation.z = sx * 0.95; group.add(stalk);
@@ -273,9 +274,11 @@ export function createCockpit(team, { carbonMat, haloMat, paintMat, suit: suitCo
     /** Live mirror image (render target texture, viewed from behind the driver); null restores the plain glass. */
     setMirrorTexture(tex) {
       if (tex) { tex.repeat.set(-1, 1); tex.offset.set(1, 0); }   // a mirror flips left and right
-      mirrorGlass.forEach((g) => {
-        g.material = tex ? own(new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })) : own(new THREE.MeshStandardMaterial({ color: '#8fa0b8', roughness: 0.05, metalness: 1.0 }));
-      });
+      // one live and one plain material, swapped on every camera change
+      if (tex && !mirrorLive) mirrorLive = own(new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+      if (tex) mirrorLive.map = tex;
+      else if (!mirrorPlain) mirrorPlain = own(new THREE.MeshStandardMaterial({ color: '#8fa0b8', roughness: 0.05, metalness: 1.0 }));
+      mirrorGlass.forEach((g) => { g.material = tex ? mirrorLive : mirrorPlain; });
     },
     dispose() {
       disposables.forEach((m) => m.dispose());

@@ -564,6 +564,7 @@ export function createCarModel(team, num, { isPlayer = false, skin = null, vehic
       ownMats.forEach((m) => m.dispose());
       livery.dispose();
       numTex.dispose(); logoTex.dispose(); numMat.dispose(); logoMat.dispose(); numGeo.dispose(); logoGeo.dispose(); helmetGeo.dispose();
+      blob.geometry.dispose(); blob.material.dispose();
       if (cockpitRig) cockpitRig.dispose();
       // shared geometry stays alive for the other cars; only per-car meshes (decals, cockpit, helmet) go
     },
@@ -881,6 +882,7 @@ function createKartModel(team, num, { isPlayer = false, skin = null, sponsors = 
     dispose() {
       ownMats.forEach((m) => m.dispose());
       livery.dispose(); numTex.dispose(); numMat.dispose(); numGeo.dispose(); helmetGeo.dispose();
+      blob.geometry.dispose(); blob.material.dispose();
     },
   };
 }

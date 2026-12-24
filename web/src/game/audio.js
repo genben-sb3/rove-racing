@@ -134,10 +134,13 @@ export class GameAudio {
     for (const o of cars) {
       if (o === car) continue;
       let v = this.others.get(o.id);
-      if (!v) { v = this.makeEngine(false); this.others.set(o.id, v); }
+      if (v) v.seen = t;
+      if (!v) { v = this.makeEngine(false); this.others.set(o.id, v); v.seen = t; }
       const dx = o.x - cx, dz = o.z - cz;
       const dist = Math.hypot(dx, dz);
       const vol = dist > 150 ? 0 : 0.045 / (1 + (dist / 24) ** 2);
+      if (vol === 0) { if (!v.silent) { v.silent = true; v.out.gain.setTargetAtTime(0, t, 0.08); } continue; }   // out of earshot
+      v.silent = false;
       const rr = o.rpmNorm;
       const fo = VEHICLE === 'kart' ? 82 + rr * 540 : 50 + rr * 380;
       // simple doppler from closing speed
@@ -153,6 +156,8 @@ export class GameAudio {
         v.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, p)), t, 0.1);
       }
     }
+    // voices of cars that are not in this race (any more) must not drone on
+    for (const v of this.others.values()) if (v.seen !== t && !v.silent) { v.silent = true; v.out.gain.setTargetAtTime(0, t, 0.08); }
   }
 
   noiseBurst(dur, vol, freq, q = 1, type = 'bandpass', dest = null) {

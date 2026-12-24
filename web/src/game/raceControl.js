@@ -82,6 +82,15 @@ function deploySafetyCar(race) {
   say(rc, 'SAFETY CAR DEPLOYED', 'sc');
 }
 
+// Debris soon lies still: search the track again only after it moved (same result, no per-step full search).
+const debrisQ = new WeakMap();
+function debrisQuery(track, d) {
+  let e = debrisQ.get(d);
+  if (!e) debrisQ.set(d, e = { x: NaN, z: NaN, track: null, q: {} });
+  if (e.x !== d.x || e.z !== d.z || e.track !== track) { e.x = d.x; e.z = d.z; e.track = track; track.query(d.x, d.z, -1, e.q); }
+  return e.q;
+}
+
 /** Per-step update: debris, flags, neutralisation, DRS. `playerDrs` = player pressed DRS this step. */
 /** drsOf(car): whether a human car's driver wants DRS this step (boolean = the single player's choice). */
 export function updateRaceControl(race, dt, drsOf) {
@@ -117,7 +126,7 @@ export function updateRaceControl(race, dt, drsOf) {
     if ((c.retired && onTrack) || (c.stuckTimer > 1 && c.speed < 6)) incident[sectorOf(race, c.q.s)] = 1;
   }
   for (const d of rc.debris) {
-    const q = track.query(d.x, d.z, -1);
+    const q = debrisQuery(track, d);
     if (Math.abs(q.d) < q.hw + 2) incident[sectorOf(race, q.s)] = 1;
   }
   for (let k = 0; k < SECTORS; k++) {

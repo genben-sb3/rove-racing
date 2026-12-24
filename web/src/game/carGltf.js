@@ -221,8 +221,9 @@ export function createGltfCarModel(team, num, { isPlayer = false, skin = null, v
       if (part.startsWith('wheel')) { const s = wheels[+part.slice(5)].spin.clone(); s.position.set(0, 0, 0); s.rotation.set(0, 0, 0); g.add(s); return g; }
       // a broken wing / bodywork piece: a dark carbon plate in the team colour
       const m = new THREE.Mesh(new THREE.BoxGeometry(vehicle === 'kart' ? 0.4 : 0.9, 0.04, vehicle === 'kart' ? 0.25 : 0.4), new THREE.MeshStandardMaterial({ color: main, roughness: 0.4 }));
+      m.userData.own = true;   // made for this piece only: freed with it
       g.add(m); return g;
     },
-    dispose() { own.forEach((m) => m.dispose()); if (this.onDispose) this.onDispose(); },
+    dispose() { own.forEach((m) => m.dispose()); if (blob) { blob.geometry.dispose(); blob.material.dispose(); } if (this.onDispose) this.onDispose(); },
   };
 }

@@ -751,11 +751,19 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
   } else if (tyreSpots.length) {
     const tyreGeo = kart ? new THREE.CylinderGeometry(0.33, 0.33, 0.24, 12) : new THREE.CylinderGeometry(0.52, 0.52, 0.36, 14);
     const tyreMat = new THREE.MeshStandardMaterial({ roughness: 0.9 });
-    const inst = new THREE.InstancedMesh(tyreGeo, tyreMat, tyreSpots.length * 3);
+    // in stretches, so that the stacks out of view are culled (a kart circuit has ~10,000 tyres)
+    const CHUNK = 150;
+    let inst = null;
     const cols = ['#1a1a1c', '#f2f2f2', '#1a1a1c', '#e53935', '#1a1a1c', '#1f6bff'];
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), c = new THREE.Color();
     let n = 0;
     tyreSpots.forEach(([x, z, i], k) => {
+      if (k % CHUNK === 0) {
+        inst = new THREE.InstancedMesh(tyreGeo, tyreMat, Math.min(CHUNK, tyreSpots.length - k) * 3);
+        inst.castShadow = false; inst.receiveShadow = true;
+        root.add(inst);
+        n = 0;
+      }
       for (let h = 0; h < 3; h++) {
         q.setFromEuler(new THREE.Euler((rand() - 0.5) * 0.08, rand() * 3, (rand() - 0.5) * 0.08));
         m4.compose(new THREE.Vector3(x + (rand() - 0.5) * 0.1, track.h[i] + (kart ? 0.13 + h * 0.25 : 0.2 + h * 0.37), z + (rand() - 0.5) * 0.1), q, new THREE.Vector3(1, 1, 1));
@@ -765,8 +773,6 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
         n++;
       }
     });
-    inst.castShadow = false; inst.receiveShadow = true;
-    root.add(inst);
   }
 
   // ---------------- pit wall, garages, race control
@@ -1156,6 +1162,7 @@ export function buildWorld(scene, track, { shadows = true, shadowSize = 2048, re
       if (pmrem) pmrem.dispose();
       envGround.geometry.dispose(); envGround.material.dispose(); envSky.geometry.dispose();
       if (scene.environment === (envRT && envRT.texture)) scene.environment = null;
+      sun.dispose();   // frees the shadow map as well
       root.traverse((o) => {
         if (o.geometry) o.geometry.dispose();
         if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { m.map && m.map.dispose(); m.dispose(); });

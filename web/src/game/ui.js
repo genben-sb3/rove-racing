@@ -1303,6 +1303,7 @@ export class UI {
   // ------------------------------------------------------------- screens
   show(name) {
     ['title', 'pause', 'results', 'pitmenu', 'lobby', 'setup', 'quali', 'skin', 'career', 'welcome'].forEach((n) => { this.el[n].hidden = n !== name; });
+    this.root.classList.toggle('has-screen', !!name);   // the forecast card waits behind menus
     const target = name && this.el[name];
     if (target) {
       const first = target.querySelector('[data-act="wcNext"], [data-act="wcStart"], [data-act="quick"], [data-act="start"], [data-act="resume"], [data-act="again"], [data-act="pmDone"], [data-act="qStart"], [data-act="suDone"], [data-act="skDone"], [data-act="crRace"], [data-act="crStart"]');

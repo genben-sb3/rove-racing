@@ -281,6 +281,7 @@ export function createGame(container) {
   }
   function applyTimeOfDay() {
     world.setTimeOfDay(settings.tod);
+    rainShown = wetShown = -1;   // the dry look is back: apply the race's rain again
     world.fogBase = null;
     renderer.toneMappingExposure = world.exposure;
   }
@@ -295,8 +296,8 @@ export function createGame(container) {
     disposeGhostCar();
     if (!ghost) return;
     const team = TEAMS.find((t) => t.id === ghost.teamId) || race.player.team;
-    const tq = {};
-    ghostCar = new GhostCar(scene, ghost, team, (x, z) => track.query(x, z, -1, tq).h || 0);
+    const tq = { i: -1 };
+    ghostCar = new GhostCar(scene, ghost, team, (x, z) => track.query(x, z, tq.i, tq).h || 0);
   }
 
   // ------------------------------------------------------------------ quality / resize
@@ -313,6 +314,7 @@ export function createGame(container) {
     const budget = Math.sqrt((IS_MOBILE ? 1.6e6 : 2.3e6) / css);
     return Math.max(0.6, Math.min(dpr(), IS_MOBILE ? 1.25 : 1.5, budget));
   }
+  let prRaised = false;   // a raise that has to be taken back marks the device's limit
   let prMax = 0;   // highest pixel ratio the adaptive quality may return to
   let mirrorsOff = false;   // cockpit mirrors switched off by the auto quality (it needed the frames)
   function applyQuality(reset) {
@@ -320,7 +322,7 @@ export function createGame(container) {
     if (reset || !pixelRatio) {
       // phones have tiny pixels and small GPUs: render below native density
       pixelRatio = q === 'high' ? Math.min(dpr(), 2) : q === 'low' ? Math.min(dpr(), 1) * 0.85 : autoPixelRatio();
-      prMax = pixelRatio; mirrorsOff = false;
+      prMax = pixelRatio; prRaised = false; mirrorsOff = false;
     }
     const wantShadows = q === 'low' ? false : q === 'high' ? true : (reset ? true : shadowsOn);
     if (wantShadows !== shadowsOn || reset) { shadowsOn = wantShadows; renderer.shadowMap.enabled = shadowsOn; world.setShadows(shadowsOn); }
@@ -399,10 +401,19 @@ export function createGame(container) {
   const debrisVis = new Map();   // debris id -> { g, y, vy, base, tumble }
   const debrisQ = {};
   let scModel = null, scLights = null;
+  const SC_ON = new THREE.Color('#ffb000'), SC_OFF = new THREE.Color('#3a2600');
+  function removeDebris(v) {
+    scene.remove(v.g);
+    v.g.traverse((o) => { if (o.userData.own) { o.geometry.dispose(); o.material.dispose(); } });
+  }
+  function removeSafetyCar() {
+    scene.remove(scModel.root); scModel.dispose(); scModel = null;
+    scLights.forEach((m) => { m.geometry.dispose(); m.material.dispose(); }); scLights = null;
+  }
   function clearRaceControlVisuals() {
-    debrisVis.forEach((v) => scene.remove(v.g));
+    debrisVis.forEach(removeDebris);
     debrisVis.clear();
-    if (scModel) { scene.remove(scModel.root); scModel.dispose(); scModel = null; }
+    if (scModel) removeSafetyCar();
   }
   function syncRaceControl(dt) {
     const rc = race.rc;
@@ -416,7 +427,7 @@ export function createGame(container) {
         if (!src) continue;
         const g = src.partMesh(d.part);
         const wheel = d.part.startsWith('wheel');
-        v = { g, base: wheel ? 0.34 : 0.08, y: wheel ? 0.4 : 0.35, vy: wheel ? 6 : 3.5, tumble: 0, wheel };
+        v = { g, base: wheel ? 0.34 : 0.08, y: wheel ? 0.4 : 0.35, vy: wheel ? 6 : 3.5, tumble: 0, wheel, q: { i: -1 } };
         scene.add(g);
         debrisVis.set(d.id, v);
         fx.sparks(d.x, d.z, 16, 0, 0, track.query(d.x, d.z, -1, debrisQ).h || 0);
@@ -426,10 +437,10 @@ export function createGame(container) {
       if (v.y < v.base) { v.y = v.base; v.vy = Math.abs(v.vy) > 1.2 ? -v.vy * 0.35 : 0; }
       const airborne = v.y > v.base + 0.01;
       v.tumble += (airborne ? 9 : Math.hypot(d.vx, d.vz) * 1.5) * dt;
-      v.g.position.set(d.x, v.y + (track.query(d.x, d.z, -1, debrisQ).h || 0), d.z);
+      v.g.position.set(d.x, v.y + (track.query(d.x, d.z, v.q.i, v.q).h || 0), d.z);
       v.g.rotation.set(v.wheel ? 0 : Math.sin(v.tumble) * 0.6, d.rot, v.wheel ? Math.PI / 2 : v.tumble * 0.4);
     }
-    debrisVis.forEach((v, id) => { if (!alive.has(id)) { scene.remove(v.g); debrisVis.delete(id); } });
+    debrisVis.forEach((v, id) => { if (!alive.has(id)) { removeDebris(v); debrisVis.delete(id); } });
 
     // safety car with flashing light bar
     const sc = rc.sc && rc.sc.car;
@@ -440,12 +451,12 @@ export function createGame(container) {
       scLights.forEach((m, i) => { m.position.set(i ? -0.18 : 0.18, 1.08, -0.38); scModel.visual.add(m); });
       scene.add(scModel.root);
     }
-    if (!sc && scModel) { scene.remove(scModel.root); scModel.dispose(); scModel = null; }
+    if (!sc && scModel) removeSafetyCar();
     if (scModel) {
       scModel.update(sc, dt, timeAcc);
       const on = Math.floor(timeAcc * 4) % 2;
-      scLights[0].material.color.set(on ? '#ffb000' : '#3a2600');
-      scLights[1].material.color.set(on ? '#3a2600' : '#ffb000');
+      scLights[0].material.color.copy(on ? SC_ON : SC_OFF);
+      scLights[1].material.color.copy(on ? SC_OFF : SC_ON);
     }
     // retired cars are craned away once the track is cleared
     for (const c of race.cars) { const m = models.get(c.id); if (m) m.root.visible = !c.recovered; }
@@ -531,7 +542,13 @@ export function createGame(container) {
   }
   function closeForecast() { cd.wait = false; ui.showForecast(null); }
 
+  // timers of an earlier race must not touch the next one
+  let raceSeq = 0;
+  function newRaceSeq() { raceSeq++; ui.banner(''); }
+  const laterInRace = (fn, ms) => { const seq = raceSeq; setTimeout(() => { if (seq === raceSeq && !disposed) fn(); }, ms); };
+
   function startRace(rs = null) {
+    newRaceSeq();
     audio.init();
     audio.setMuted(!settings.sound);
     saveSettings(settings);
@@ -566,6 +583,7 @@ export function createGame(container) {
     if (lobby && lobby.status !== 'closed' && lobby.status !== 'idle') { ui.show('lobby'); ui.renderLobby(lobbyView(lobby)); }
   }
   function quitToTitle(keepCareer = false) {
+    newRaceSeq();
     ui.showForecast(null);
     tut = null;   // an unfinished tutorial starts over next time
     ui.root.classList.remove('tutorial');
@@ -837,7 +855,7 @@ export function createGame(container) {
             audio.lap();
             const tag = e.fastest ? 'FASTEST LAP' : e.personalBest ? 'PERSONAL BEST' : '';
             ui.toast(`LAP ${e.lap}  ${formatTime(e.time)}${tag ? '  •  ' + tag : ''}`, e.fastest ? 'purple' : e.personalBest ? 'good' : '', 3200);
-            if (e.lap === race.laps - 1) setTimeout(() => state === 'racing' && ui.banner('FINAL LAP', 'info'), 900), setTimeout(() => ui.banner(''), 3000);
+            if (e.lap === race.laps - 1) { laterInRace(() => state === 'racing' && ui.banner('FINAL LAP', 'info'), 900); laterInRace(() => ui.banner(''), 3000); }
           }
           break;
         case 'finish':
@@ -1161,8 +1179,8 @@ export function createGame(container) {
     quali = { laps: 0, best: Infinity, max: 3, rs };
     disposeGhostCar(); ghost = null;
     ui.setTrial(true, Infinity, Infinity);
-    setTimeout(() => quali && ui.banner('QUALIFYING  •  3 LAPS  •  BEST LAP COUNTS', 'info'), 600);
-    setTimeout(() => quali && ui.banner(''), 3600);
+    laterInRace(() => quali && ui.banner('QUALIFYING  •  3 LAPS  •  BEST LAP COUNTS', 'info'), 600);
+    laterInRace(() => quali && ui.banner(''), 3600);
   }
   function onQualiLap(e) {
     recorder.reset();
@@ -1173,7 +1191,7 @@ export function createGame(container) {
     if (pb) quali.best = e.time;
     ui.toast(`LAP ${quali.laps}/${quali.max}  ${formatTime(e.time)}${pb ? '  •  BEST' : ''}`, pb ? 'good' : '', 2600);
     ui.setTrial(true, Infinity, quali.best);
-    if (quali.laps >= quali.max) setTimeout(() => quali && endQuali(), 1200);
+    if (quali.laps >= quali.max) laterInRace(() => quali && endQuali(), 1200);
   }
   let qView = null;
   async function endQuali() {
@@ -1467,7 +1485,7 @@ export function createGame(container) {
       onStart: (msg) => startNetRace(msg),
       onInput: (id, k, list, a) => {
         if (!Array.isArray(list)) return;
-        if (!netGame) { list.forEach((p, j) => netEarly.push([id, k + j, p])); return; }
+        if (!netGame) { list.forEach((p, j) => netEarly.push([id, k + j, p, performance.now()])); if (netEarly.length > 2000) netEarly.splice(0, 1000); return; }
         const s = netGame.session;
         if (s.dropped.has(id)) return;   // the AI drives that car now
         list.forEach((p, j) => s.receive(id, k + j, p));
@@ -1516,6 +1534,7 @@ export function createGame(container) {
   }
 
   function startNetRace(msg) {
+    newRaceSeq();
     audio.init(); audio.setMuted(!settings.sound);
     const rs = msg.settings;
     if (rs.track !== track.id) loadTrack(rs.track);
@@ -1543,7 +1562,8 @@ export function createGame(container) {
     };
     fb.left = 0; ui.setFlashbacks(0);   // no flashbacks in a shared race
     lobby.onPitCmd = (cmd) => { pitCmds.push(cmd); if (cmd.k < session.tick) session.rollbackFrom = Math.min(session.rollbackFrom, cmd.k); };
-    for (const [id, k, p] of netEarly) session.receive(id, k, p);
+    // only the last moments: older ones belong to a race the others were still driving
+    for (const [id, k, p, at] of netEarly) if (performance.now() - at < 1500) session.receive(id, k, p);
     netEarly = [];
     state = 'countdown';
     cd = { t: 0, hold: 0, lights: 0, out: false };
@@ -1667,7 +1687,7 @@ export function createGame(container) {
   const netWaitingFor = () => netHumans().filter((c) => !(c.finished || c.retired || c.autopilot)).map((c) => c.code).join(', ');
   function endNetRace() {
     smooth.clear();
-    netGame = null; setNetMenu(false);
+    netGame = null; netEarly = []; setNetMenu(false);
   }
 
   // ------------------------------------------------------------------ main loop
@@ -1733,7 +1753,7 @@ export function createGame(container) {
           input.calibrateTilt();
           if (!netGame) race.start();
           state = 'racing';
-          setTimeout(() => { if (state !== 'title') ui.hideLights(); }, 1400);
+          laterInRace(() => ui.hideLights(), 1400);
         }
         followCamera(dt, p);
         updateHud(dt);
@@ -1834,11 +1854,11 @@ export function createGame(container) {
     if (lowFpsTime >= 2) {
       lowFpsTime = 0;
       if (mirrorsLive && fps < 45) { mirrorsOff = true; updateCockpitVisibility(); }
-      else if (pixelRatio > 0.65) { pixelRatio = Math.max(0.6, pixelRatio - (fps < 35 ? 0.2 : 0.1)); applyQuality(false); }
+      else if (pixelRatio > 0.65) { pixelRatio = Math.max(0.6, pixelRatio - (fps < 35 ? 0.2 : 0.1)); if (prRaised) prMax = pixelRatio; applyQuality(false); }
       else if (shadowsOn) { shadowsOn = false; renderer.shadowMap.enabled = false; world.setShadows(false); }
     } else if (goodTime >= 5 && pixelRatio < prMax - 0.01) {
       goodTime = 0;
-      pixelRatio = Math.min(prMax, pixelRatio + 0.1); applyQuality(false);
+      pixelRatio = Math.min(prMax, pixelRatio + 0.1); prRaised = true; applyQuality(false);
     }
   }
 

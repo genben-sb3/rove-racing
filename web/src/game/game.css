@@ -1203,3 +1203,5 @@
 .gx .pick-card:hover, .gx .pick-card:focus-visible { background: #20202a; }
 .gx .pick-card[aria-checked="true"] { background: #23232c; border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
 .gx .pick-sec h3 { font-family: var(--font); }
+
+.has-screen .forecast { display: none; }
