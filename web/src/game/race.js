@@ -302,6 +302,11 @@ export class Race {
   }
 
   /** Put a car back on the racing surface, facing along the track. */
+  /** May this driver ask to be put back on track? Not in the pit lane: that would skip the rest of it. */
+  canReset(car) {
+    return this.state === 'racing' && !car.finished && !car.retired && !(car.pit && car.pit.state !== 'none') && !this.track.inPitLane(car.q);
+  }
+
   respawn(car) {
     const { track, cars } = this;
     const L = track.length;

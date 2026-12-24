@@ -6,6 +6,9 @@
 // ticks, so a lost one is filled in by the next.
 import { Peer } from 'peerjs';
 
+const VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
+const CONNECT_TIMEOUT = 20000;
+
 const PREFIX = 'rove-racing-';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const makeCode = () => Array.from({ length: 5 }, () => ALPHABET[Math.floor(Math.random() * ALPHABET.length)]).join('');
@@ -46,6 +49,7 @@ export class Lobby {
     this.hashes = new Map();     // host: tick -> hash (own) for desync checks
     this.pings = new Map();      // playerId -> round trip ms
     this.nextId = 1;
+    this.early = [];             // host: guest hashes of ticks we have not confirmed yet [tick, hash, id]
     this.hashChecks = 0;         // host: how many guest hashes were compared (diagnostics)
     this.lastSeen = new Map();   // host: playerId -> time of the last message; guest: 'host' -> time
     this.watchdog = setInterval(() => this.checkAlive(), 1000);
@@ -69,6 +73,7 @@ export class Lobby {
     this.update();
     this.peer = new Peer(PREFIX + this.code, this.peerOptions());
     this.peer.on('open', () => {
+      if (this.localId) return;   // back on the matchmaking server: the room is still the same
       this.localId = 'h0';
       this.players = [{ id: 'h0', name, code: driverCode(name, new Set()), teamId: profile.teamId, host: true, profile }];
       this.status = 'lobby';
@@ -78,10 +83,17 @@ export class Lobby {
     });
     this.peer.on('connection', (conn) => this.acceptGuest(conn));
     this.peer.on('error', (err) => {
+      // The room lives on its direct connections. Losing the matchmaking server (or one guest failing to
+      // connect) only means that nobody new can join until it is back (see 'disconnected').
+      if (this.status !== 'connecting') return;
       if (err.type === 'unavailable-id') { this.peer.destroy(); this.host(name, profile, settings); return; }   // code taken: new code
       this.fail(`Network: ${err.type || err.message}`);
     });
-    this.peer.on('disconnected', () => { if (this.status === 'lobby' || this.status === 'racing') this.peer.reconnect(); });
+    this.peer.on('disconnected', () => {
+      if (this.status !== 'lobby' && this.status !== 'racing') return;
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = setTimeout(() => { const p = this.peer; if (p && p.disconnected && !p.destroyed) p.reconnect(); }, 3000);
+    });
   }
 
   acceptGuest(conn) {
@@ -126,6 +138,9 @@ export class Lobby {
     this.lastSeen.set(conn.playerId, performance.now());
     switch (msg.t) {
       case 'hello': {
+        if (conn.playerId) return;
+        // different versions simulate the race differently: they would drift apart
+        if (msg.v !== VERSION) { conn.send({ t: 'refused', reason: `different game versions (host ${VERSION}, you ${msg.v || 'older'})` }); setTimeout(() => conn.close(), 300); return; }
         if (this.racing) { conn.send({ t: 'refused', reason: 'race already running' }); setTimeout(() => conn.close(), 300); return; }
         if (this.players.length >= MAX_PLAYERS) { conn.send({ t: 'refused', reason: 'room is full' }); setTimeout(() => conn.close(), 300); return; }
         const id = `h${this.nextId++}`;
@@ -149,21 +164,28 @@ export class Lobby {
         this.sendFast(msg, conn.playerId);
         break;
       case 'hash': {
+        if ((this.players.find((x) => x.id === conn.playerId) || {}).left) break;   // no longer drives in this race
         const mine = this.hashes.get(msg.k);
-        if (mine !== undefined) this.hashChecks++;
-        if (mine !== undefined && mine !== msg.h) {
-          this.desyncs++; (this.desyncTicks = this.desyncTicks || []).push(msg.k); this.sendAll({ t: 'desync', k: msg.k }); this.opts.onDesync && this.opts.onDesync(msg.k); }
+        // the guest got there first: compare as soon as our own hash of that tick is known
+        if (mine === undefined) { if (this.early.length < 200) this.early.push([msg.k, msg.h, conn.playerId]); } else this.checkHash(msg.k, mine, msg.h);
         break;
       }
-      case 'pit':
-        if (msg.cmd && msg.cmd.id === conn.playerId) { this.onPitCmd && this.onPitCmd(msg.cmd); this.relay(msg, conn.playerId); }
-        break;
-      case 'pong': this.pings.set(conn.playerId, Math.round(performance.now() - msg.at)); this.update(); break;
+      case 'pong': this.pings.set(conn.playerId, Math.round(performance.now() - msg.at)); if (!this.racing) this.update(); break;
       default: break;
     }
   }
 
+  checkHash(tick, mine, theirs) {
+    this.hashChecks++;
+    if (mine === theirs) return;
+    this.desyncs++; (this.desyncTicks = this.desyncTicks || []).push(tick);
+    if (this.desyncTold) return;   // said once per race
+    this.desyncTold = true;
+    this.sendAll({ t: 'desync', k: tick }); this.opts.onDesync && this.opts.onDesync(tick);
+  }
+
   guestLeft(conn) {
+    if (this.status === 'closed') return;
     const id = conn.playerId;
     if (!id || !this.conns.has(id)) return;
     this.conns.delete(id);
@@ -186,11 +208,12 @@ export class Lobby {
     const p = this.players.find((x) => x.id === id);
     if (!p || p.left || p.host) return;
     p.left = true;
-    const tick = (this.opts.currentTick ? this.opts.currentTick() : 0) + 30;
+    const c = this.opts.confirmedOf ? this.opts.confirmedOf(id) : null;   // their last input everyone will have
+    const tick = Math.max((this.opts.currentTick ? this.opts.currentTick() : 0) + 30, (c ?? -1) + 1);
+    const tail = this.opts.tailOf && c != null ? this.opts.tailOf(id, c) : null;   // their last inputs, for whoever missed some
     (this.dropLog = this.dropLog || []).push(`${p.code} ${reason} @${tick}`);   // diagnostics (Problem Report)
-    const c = this.opts.confirmedOf ? this.opts.confirmedOf(id) : null;   // their last input everyone has
-    this.sendAll({ t: 'drop', id, k: tick, why: reason, c });
-    this.opts.onDrop && this.opts.onDrop(id, tick, reason, c);
+    this.sendAll({ t: 'drop', id, k: tick, why: reason, c, tail });
+    this.opts.onDrop && this.opts.onDrop(id, tick, reason, c, tail);
     this.update();
   }
 
@@ -199,7 +222,6 @@ export class Lobby {
   setSettings(settings) { this.settings = settings; if (this.isHost && this.status === 'lobby') this.broadcastLobby(); }
 
   sendAll(msg) { for (const c of this.conns.values()) if (c.open) c.send(msg); }
-  relay(msg, exceptId) { for (const [id, c] of this.conns) if (id !== exceptId && c.open) c.send(msg); }
   /** Inputs: over the unordered channel where it is open, else the reliable one. */
   sendFast(msg, exceptId) {
     for (const [id, c] of this.conns) {
@@ -224,7 +246,7 @@ export class Lobby {
     const delay = Math.max(3, Math.min(7, 3 + Math.round(rtt / 50)));
     const msg = { t: 'start', settings: { ...this.settings, mode: 'race', seed, humans }, startTick, delay };
     this.racing = true; this.status = 'racing';
-    this.hashes.clear();
+    this.hashes.clear(); this.early = []; this.desyncTold = false;
     for (const id of this.conns.keys()) this.lastSeen.set(id, performance.now());
     this.sendAll(msg);
     this.opts.onStart({ ...msg, localId: this.localId });
@@ -245,16 +267,20 @@ export class Lobby {
     this.status = 'connecting';
     this.update();
     this.peer = new Peer(this.peerOptions());
+    // the matchmaking server or the host may never answer
+    clearTimeout(this.joinTimer);
+    this.joinTimer = setTimeout(() => { if (this.status === 'connecting') this.fail('Could not connect (check the code and your network)'); }, CONNECT_TIMEOUT);
     this.peer.on('open', () => {
       const conn = this.peer.connect(PREFIX + this.code, { reliable: true });
       this.conns.set('host', conn);
       const t0 = setTimeout(() => { if (this.status === 'connecting') this.fail('Room not found (check the code)'); }, 12000);
-      conn.on('open', () => { clearTimeout(t0); conn.send({ t: 'hello', name, profile }); });
+      conn.on('open', () => { clearTimeout(t0); conn.send({ t: 'hello', name, profile, v: VERSION }); });
       conn.on('data', (msg) => this.guestReceive(msg));
       conn.on('close', () => this.fail(this.status === 'closed' ? this.error : 'The host left the room'));
       conn.on('error', () => this.fail('Connection to the host lost'));
     });
-    this.peer.on('error', (err) => this.fail(err.type === 'peer-unavailable' ? 'Room not found (check the code)' : `Network: ${err.type || err.message}`));
+    // once in the room only the direct connection to the host counts
+    this.peer.on('error', (err) => this.status === 'connecting' && this.fail(err.type === 'peer-unavailable' ? 'Room not found (check the code)' : `Network: ${err.type || err.message}`));
   }
 
   guestReceive(msg) {
@@ -265,9 +291,8 @@ export class Lobby {
       case 'lobby': this.players = msg.players; this.settings = msg.settings; this.status = this.racing ? 'racing' : 'lobby'; this.update(); break;
       case 'start': this.lastSeen.set('host', performance.now()); this.racing = true; this.status = 'racing'; this.opts.onStart({ ...msg, localId: this.localId }); this.update(); break;
       case 'in': this.opts.onInput(msg.id, msg.k, msg.p, msg.a); break;
-      case 'drop': this.opts.onDrop && this.opts.onDrop(msg.id, msg.k, msg.why, msg.c); { const p = this.players.find((x) => x.id === msg.id); if (p) p.left = true; } this.update(); break;
+      case 'drop': this.opts.onDrop && this.opts.onDrop(msg.id, msg.k, msg.why, msg.c, msg.tail); { const p = this.players.find((x) => x.id === msg.id); if (p) p.left = true; } this.update(); break;
       case 'desync': this.opts.onDesync && this.opts.onDesync(msg.k); break;
-      case 'pit': this.onPitCmd && this.onPitCmd(msg.cmd); break;
       case 'end': this.racing = false; this.status = 'lobby'; this.opts.onEnd && this.opts.onEnd(); this.update(); break;
       case 'ping': { const c = this.conns.get('host'); if (c && c.open) c.send({ t: 'pong', at: msg.at }); break; }
       default: break;
@@ -298,15 +323,12 @@ export class Lobby {
     this.sendFast(msg);
   }
 
-  /** A pit-stop choice (tyres, repairs, box call) applied by everyone at tick cmd.k. */
-  sendPitCmd(cmd) {
-    const msg = { t: 'pit', cmd };
-    if (this.isHost) this.sendAll(msg);
-    else { const c = this.conns.get('host'); if (c && c.open) c.send(msg); }
-  }
-
   sendHash(tick, h) {
-    if (this.isHost) { this.hashes.set(tick, h); for (const k of this.hashes.keys()) if (k < tick - 1200) this.hashes.delete(k); return; }
+    if (this.isHost) {
+      this.early = this.early.filter(([k, g, id]) => { if (k !== tick) return k > tick; if (!(this.players.find((x) => x.id === id) || {}).left) this.checkHash(k, h, g); return false; });
+      this.hashes.set(tick, h); for (const k of this.hashes.keys()) if (k < tick - 1200) this.hashes.delete(k);
+      return;
+    }
     const c = this.conns.get('host'); if (c && c.open) c.send({ t: 'hash', k: tick, h });
   }
 
@@ -322,6 +344,8 @@ export class Lobby {
   }
 
   close() {
+    this.status = 'closed';   // our own closing connections must not report 'the host left'
+    clearTimeout(this.reconnectTimer); clearTimeout(this.joinTimer);
     if (this.pingTimer) { clearInterval(this.pingTimer); this.pingTimer = null; }
     if (this.watchdog) { clearInterval(this.watchdog); this.watchdog = null; }
     for (const c of [...this.conns.values(), ...this.fast.values()]) { try { c.close(); } catch (e) { /* ignore */ } }

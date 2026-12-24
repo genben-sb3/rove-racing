@@ -24,7 +24,7 @@ import { forecast, WEATHER_MODES } from './weather.js';
 import { compoundsUsed, TL_FREE } from './rules.js';
 import { stintLaps } from './pit.js';
 import { Lobby } from './net/lobby.js';
-import { RollbackSession, TICK } from './net/rollback.js';
+import { RollbackSession, TICK, CMD } from './net/rollback.js';
 import { hashRace, saveRace, loadRace } from './net/snapshot.js';
 import { repairTime } from './damage.js';
 import { formatTime } from './util.js';
@@ -212,9 +212,11 @@ export function createGame(container) {
       if (key === 'tiltSens') applySteerSensitivity();
       if (key === 'tod') applyTimeOfDay();
       if (key === 'line') updateLineVisibility();
-      if ((key === 'tc' || key === 'abs' || key === 'stab') && race) race.player.assist[key] = s[key];
+      const aids = key === 'tc' || key === 'abs' || key === 'stab' || key === 'gearbox';
+      if (aids && netGame) netGame.command(CMD.aids({ ...s, manual: s.gearbox === 'manual' }));
+      else if (aids && key !== 'gearbox' && race) race.player.assist[key] = s[key];
       if (key === 'padRange') applyPad();
-      if (key === 'gearbox' && race) { race.player.manual = s.gearbox === 'manual'; race.player.manualGear = Math.max(1, race.player.gear); }
+      if (key === 'gearbox' && race && !netGame) { race.player.manual = s.gearbox === 'manual'; race.player.manualGear = Math.max(1, race.player.gear); }
       if (key === 'mode') syncChamp();
       if ((key === 'team' || key === 'mode') && state === 'title') setupRace();
       if (key === 'track' && state === 'title') { loadTrack(s.track); setupRace(); rig.updateOrbit(0.016, gridCenter, 40); }
@@ -803,7 +805,9 @@ export function createGame(container) {
 
   function resetPlayer() {
     if (state !== 'racing' || race.player.finished) return;
-    race.respawn(race.player);
+    if (!race.canReset(race.player)) { ui.toast('Not in the pit lane', '', 1200); return; }
+    if (netGame) netGame.command(CMD.reset());   // the shared race: everyone does it at the same tick
+    else race.respawn(race.player);
     rig.snapTo(race.player);
     if (tut) tut.resetUsed = true;
   }
@@ -877,7 +881,7 @@ export function createGame(container) {
           }
           break;
         case 'respawn':
-          if (me(e.car)) ui.toast('Back on track', '', 1200);
+          if (me(e.car)) { ui.toast('Back on track', '', 1200); rig.snapTo(e.car); }
           break;
         case 'part':
           fx.sparks(e.x, e.z, 18, 0, 0, e.car.y || 0);
@@ -1492,14 +1496,15 @@ export function createGame(container) {
         if (a !== undefined) s.remoteAdv.set(id, a);
       },
       confirmedOf: (id) => (netGame ? netGame.session.confirmed.get(id) : null),
-      onDrop: (id, k, why, conf) => {
+      tailOf: (id, c) => (netGame ? netGame.session.tail(id, c) : null),
+      onDrop: (id, k, why, conf, tail) => {
         if (!netGame) return;
         const s = netGame.session;
-        netGame.drops.push([id, k]); s.dropHuman(id);
+        netGame.drops.push([id, k]);
+        // same inputs of that car on every client, the AI from the same tick (even if we are already past it)
+        if (!s.dropHuman(id, k, conf, tail)) netGame.diverged = true;
         const c = race.cars.find((x) => x.id === id);
         if (id === s.localId) {
-          // our inputs after `conf` never reached the host: drop them so this race matches everyone else's
-          if (conf != null && !s.forgetAfter(id, conf)) netGame.diverged = true;
           ui.toast('YOUR CONNECTION WAS TOO SLOW  •  THE AI DRIVES YOUR CAR', 'bad', 6000);
         }
         else ui.toast(`${c ? c.code : id} ${why === 'lag' ? 'LAGGING' : 'LEFT'}  •  AI TAKES OVER`, 'bad', 3500);
@@ -1542,26 +1547,21 @@ export function createGame(container) {
     setupRace({ ...rs, localId: msg.localId });
     const humanIds = rs.humans.map((h) => h.id);
     const drops = [];
-    const pitCmds = [];
     const session = new RollbackSession(race, humanIds, msg.localId, {
       delay: msg.delay || 3, maxRollback: 60,
       onTick: (r, t) => {
         if (t === msg.startTick) r.start();
         for (const [id, k] of drops) if (k === t) { const c = r.cars.find((x) => x.id === id); if (c) c.autopilot = true; }
-        for (const cmd of pitCmds) if (cmd.k === t) { const c = r.cars.find((x) => x.id === cmd.id); if (c && c.pit) Object.assign(c.pit, cmd.pit); }
       },
     });
     netGame = {
-      lobby, session, drops, pitCmds, startTick: msg.startTick, lastHash: -1,
-      // a pit choice changes the race: applied on every client at the same tick (sent like an input)
-      sendPit(pit) {
-        const cmd = { id: msg.localId, k: session.tick + 30, pit: { plan: pit.plan, fixWing: pit.fixWing, fixRear: pit.fixRear, want: pit.want } };
-        pitCmds.push(cmd);
-        lobby.sendPitCmd(cmd);
-      },
+      lobby, session, drops, startTick: msg.startTick, lastHash: -1,
+      // pit choices, resets and driver aids change the race: a command travels inside the next input, so everyone applies it at the same tick
+      commands: [],
+      command(c) { this.commands.push(c); },
+      sendPit(pit) { this.command(CMD.pit(pit)); },
     };
     fb.left = 0; ui.setFlashbacks(0);   // no flashbacks in a shared race
-    lobby.onPitCmd = (cmd) => { pitCmds.push(cmd); if (cmd.k < session.tick) session.rollbackFrom = Math.min(session.rollbackFrom, cmd.k); };
     // only the last moments: older ones belong to a race the others were still driving
     for (const [id, k, p, at] of netEarly) if (performance.now() - at < 1500) session.receive(id, k, p);
     netEarly = [];
@@ -1625,7 +1625,7 @@ export function createGame(container) {
       const me = race.player;
       const ctl = state === 'finishing' || me.finished ? NO_INPUT : netMenu ? autopilotCtl() : input.read();
       if (!s.dropped.has(s.localId) && !s.inputs.get(s.localId).has(s.tick + s.delay)) {   // taken over by the AI: no more inputs
-        const [k, packed] = s.localInput(ctl);
+        const [k, packed] = s.localInput(ctl, netGame.commands.shift());
         if (first < 0) first = k;
         out.push(packed);
         if (k % 15 === 0) adv = s.advantage();

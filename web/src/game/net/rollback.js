@@ -2,6 +2,7 @@
 // a fixed tick (1/120 s). Only the human drivers' Control States travel over the network. Inputs that have
 // not arrived yet are predicted (the driver's last known input); when the real one differs, the race is
 // rolled back to that tick and simulated forward again.
+import { COMPOUNDS } from '../tyres.js';
 import { saveRace, loadRace, hashRace } from './snapshot.js';
 
 export const TICK = 1 / 120;
@@ -11,7 +12,38 @@ const IDLE = Object.freeze({ steer: 0, throttle: 0, brake: 0, handbrake: false, 
 /** Control State <-> compact array (what goes over the wire). */
 export const packCtl = (c) => [Math.round(c.steer * 1000) / 1000, Math.round(c.throttle * 100) / 100, Math.round(c.brake * 100) / 100, (c.handbrake ? 1 : 0) | (c.drs ? 2 : 0) | (c.shiftUp ? 4 : 0) | (c.shiftDown ? 8 : 0)];
 export const unpackCtl = (a) => ({ steer: a[0], throttle: a[1], brake: a[2], handbrake: !!(a[3] & 1), drs: !!(a[3] & 2), shiftUp: !!(a[3] & 4), shiftDown: !!(a[3] & 8) });
-const sameCtl = (a, b) => a === b || (a && b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3]);
+// a fifth element is a command given at that very tick (see CMD); it counts once and is never predicted
+const sameCtl = (a, b) => a === b || (a && b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] && a[4] === b[4]);
+const noCmd = (a) => (a && a.length > 4 ? a.slice(0, 4) : a);
+/**
+ * Commands: things a driver does besides driving. They change the shared race, so they travel inside an input
+ * and every client carries them out at the same tick.
+ */
+export const CMD = {
+  /** Pit choice: the tyre and three yes/no choices. */
+  pit: (p) => `p:${p.plan}:${p.fixWing ? 1 : 0}:${p.fixRear ? 1 : 0}:${p.want ? 1 : 0}`,
+  /** Back on track. */
+  reset: () => 'r',
+  /** Driver aids and gearbox. */
+  aids: (a) => `a:${a.tc ? 1 : 0}:${a.abs ? 1 : 0}:${a.stab ? 1 : 0}:${a.manual ? 1 : 0}`,
+};
+function runCommand(race, id, cmd) {
+  const c = race.cars.find((x) => x.id === id), [k, ...a] = String(cmd).split(':');
+  if (!c) return;
+  if (k === 'p' && c.pit) {
+    if (Object.hasOwn(COMPOUNDS, a[0])) c.pit.plan = a[0];
+    c.pit.fixWing = a[1] === '1'; c.pit.fixRear = a[2] === '1'; c.pit.want = a[3] === '1';
+  } else if (k === 'r') { if (race.canReset(c)) race.respawn(c); }
+  else if (k === 'a') {
+    c.assist = { tc: a[0] === '1', abs: a[1] === '1', stab: a[2] === '1' };
+    c.manual = a[3] === '1'; c.manualGear = Math.max(1, c.gear);
+  }
+}
+/** Ticks of old inputs kept for a player who is taken over by the AI (see tail). */
+const KEEP_INPUTS = 120;
+
+/** Delete a map's oldest ticks. Keys are inserted (nearly) in order, so stop at the first one to keep. */
+function prune(map, before) { for (const k of map.keys()) { if (k >= before) break; map.delete(k); } }
 
 export class RollbackSession {
   /**
@@ -48,9 +80,10 @@ export class RollbackSession {
   }
 
   /** Local driver input for the next tick (applied `delay` ticks later). Returns [tick, packed] to send. */
-  localInput(ctl) {
+  localInput(ctl, cmd = null) {
     const t = this.tick + this.delay;
     const p = packCtl(ctl);
+    if (cmd) p.push(cmd);
     this.receive(this.localId, t, p);
     return [t, p];
   }
@@ -82,7 +115,7 @@ export class RollbackSession {
     // prediction: last known input at or before t
     let best = null;
     for (let k = Math.min(t, this.confirmed.get(id)); k >= 0 && best === null; k--) if (m.has(k)) best = m.get(k);
-    return best || this.last.get(id) || packCtl(IDLE);
+    return noCmd(best || this.last.get(id)) || packCtl(IDLE);
   }
 
   /** Lowest tick up to which every human's inputs are known. */
@@ -110,6 +143,7 @@ export class RollbackSession {
       const p = this.inputFor(id, t);
       this.used.get(id).set(t, p);
       byId[id] = unpackCtl(p);
+      if (p.length > 4) runCommand(this.race, id, p[4]);
     }
     this.race.step(TICK, { byId });
     const ev = this.race.drainEvents();
@@ -138,9 +172,9 @@ export class RollbackSession {
     this.tick++;
     // forget what can no longer be rolled back to
     const keep = Math.min(this.minConfirmed(), this.tick - 1) - 2 - SNAP_EVERY;
-    for (const k of this.snaps.keys()) if (k < keep) this.snaps.delete(k);
-    for (const k of this.hashes.keys()) if (k < keep - 600) this.hashes.delete(k);
-    for (const id of this.humanIds) { const u = this.used.get(id); for (const k of u.keys()) if (k < keep) u.delete(k); const m = this.inputs.get(id); for (const k of m.keys()) if (k < keep - 1) m.delete(k); }
+    prune(this.snaps, keep);
+    prune(this.hashes, keep - 600);
+    for (const id of this.humanIds) { prune(this.used.get(id), keep); prune(this.inputs.get(id), keep - KEEP_INPUTS); }
     return true;
   }
 
@@ -194,6 +228,26 @@ export class RollbackSession {
     return this.snaps.has(from - (from % SNAP_EVERY));
   }
 
-  /** A human left: from now on its car is driven by the AI (deterministically from a given tick). */
-  dropHuman(id) { this.dropped.add(id); }
+  /** The newest inputs of a human up to tick c, as [first tick, list]: what everyone must have when it is dropped. */
+  tail(id, c) {
+    const m = this.inputs.get(id); let from = c + 1;
+    while (m.has(from - 1)) from--;
+    const list = []; for (let k = from; k <= c; k++) list.push(m.get(k));
+    return [from, list];
+  }
+
+  /**
+   * A human left: its car is driven by the AI from tick `at` on (set by onTick). Every client must have used
+   * exactly the same inputs of it: `tail` fills in what this client is still missing up to tick c, and
+   * whatever arrived beyond c is forgotten. Returns false if that reaches back too far (this race diverged).
+   */
+  dropHuman(id, at = Infinity, c = null, tail = null) {
+    let ok = true;
+    if (this.dropped.has(id)) return ok;
+    if (tail && c != null) tail[1].forEach((p, j) => this.receive(id, tail[0] + j, p));
+    if (c != null) ok = this.forgetAfter(id, c);
+    this.dropped.add(id);
+    if (at < this.tick) { this.rollbackFrom = Math.min(this.rollbackFrom, at); ok = ok && this.snaps.has(at - (at % SNAP_EVERY)); }
+    return ok;
+  }
 }
